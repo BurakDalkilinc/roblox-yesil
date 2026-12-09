@@ -136,12 +136,12 @@ Workspace
     Ground (Folder)  600x600 kum zemini, tepeler, kayalar
     Oasis (Model)    içinde "WaterArea" (silindir, dolum bölgesi, CanCollide=false, saydam)
     Zones (Folder)
-      Zone_1 (Model)  Tiles (Folder, M2: 20x20 karo, Attribute Index)
-                      Bounds (Part, görünmez bölge kutusu, yükseklik 12)
-                      BillboardGui (Adornee = Bounds) > Label (TextLabel)
+      Zone_1 (Model)  Tiles (Folder, 20x20 = 400 karo, 4 stud, Attribute Index satır-sütun 1..400)
+                      Bounds (Part, görünmez bölge kutusu, 80x12x80)
+                      Edges (Folder, 4 ince çarpışmasız sınır şeridi)
+                      BillboardGui (Adornee = Bounds) > Panel > Title, Status, ProgressText, ProgressBar
                       Attributes: ZoneId, Ring, Required, Progress, Completed
-                      (M1'deki Border ve Unlocked G09'da kaldırılır)
-      Zone_2 ...
+      Zone_2 ... Zone_12
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
     SpawnLocation
 ```
@@ -154,7 +154,7 @@ Workspace
 
 ### 5.2.1 Config modüllerinin yapısı (G01'de kuruldu)
 - `ContainersConfig.List` (sıralı dizi), `ContainersConfig.ById[id]`, `ContainersConfig.GetNext(id)` (son kapta `nil`). Kaşık'ın fiyatı 0.
-- `ZonesConfig.List`, `ZonesConfig.ById[id]`.
+- `ZonesConfig.List`, `ZonesConfig.ById[id]`. G09'dan beri her bölge: `Id`, `DisplayName`, `Ring`, `Cell` (Vector2, X = dünya X, Y = dünya Z), `Required`. Yardımcılar: `GetCenter(def)` (= `Cell * ZoneCellSize`), `GetGridSize()` (kenar başına karo). `ZonesConfig`, `GameConfig`'i require eder.
 - `GameConfig`: `PourRange`, `CompletionBonusRatio`, `AutosaveInterval`, `PourCooldown`, `StartingContainer`.
 - Harita parçaları normal Part'tır. **ProceduralModel kullanılmaz**, çünkü attribute değişince modeli yeniden kurar ve karo boyamayı (G04) bozar.
 - Karolar zeminden 0–0.6 stud yüksektir. Bölge içi kontrolü `Bounds` kutusuyla yapılır, karo yüksekliğine güvenilmez.
@@ -210,6 +210,14 @@ Workspace
 - ScreenGui katmanları (DisplayOrder): HUD 0, PourButton 0, Shop 5, Notifications 10 (toast, "+N", afiş). Yeni menüler 5 civarında olur, bildirimler her zaman en üsttedir.
 - Leaves'i yetmeyen oyuncu gri "Buy" butonuna tıklayabilir, "Not enough Leaves" görür. Karar yine sunucudadır.
 
+### 5.5.5 Elmas harita (G09'da kuruldu)
+- 12 bölge, hücre 80 stud, karo 4 stud (toplam 4.800 karo). Numaralar: halka 1 = 1 (1,0), 2 (0,1), 3 (-1,0), 4 (0,-1); halka 2 = 5 (2,0)'dan başlayıp aynı yönde döner, 12 (1,-1)'de biter.
+- `GameConfig`: `ZoneCellSize = 80`, `ZoneTileSize = 4`, `ZoneSignMaxDistance = 90`, `PlantsPerZone` 12–19.
+- Kilit sistemi tamamen kalktı. `Notify` hata anahtarları: `"Empty" | "NotInZone" | "ZoneComplete"`.
+- Çöl verisinin eksik bölgelerini `DataService`'in `reconcile` fonksiyonu varsayılanla ekler.
+- Halka 3 için elmasın çevresi boş bırakıldı, tepeler dışarı taşındı.
+- Performans (Studio, 4 stud): Heartbeat 0.46 ms, 5.070 primitive. Telefonda FPS henüz ölçülmedi. Sorun çıkarsa `ZoneTileSize = 5` + harita yeniden kurulumu.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye oyundan çıkıp girince geri geliyor mu (G02 test 5)
@@ -238,8 +246,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ✅ bitti |
 | G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ✅ bitti |
 | G08 | Rojo kurulumu: script'ler repo'da `.luau` dosyası | Opus 5.5 | ✅ bitti |
-| G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ⏳ sırada |
-| G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | bekliyor |
+| G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ✅ bitti |
+| G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ⏳ sırada |
 | G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | bekliyor |
 | G12 | Yeşillenme efektleri ve halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | bekliyor |
@@ -249,7 +257,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 **M1 durumu: ✅ tamamlandı** (2026-12-10). Kullanıcının yapacağı açık işler:
 - [ ] Yayınlama ve 5.6'daki yayın testleri
 - [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
-- [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma ve mağaza
+- [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza ve (G09'dan) 4.800 karolu haritada FPS
 
 ## 8. M2 planı (2026-12-10)
 
