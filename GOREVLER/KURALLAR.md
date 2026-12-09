@@ -7,6 +7,7 @@
 4b. **Oyuncunun gördüğü tüm metinler İngilizce** (UI, BillboardGui, ProximityPrompt, bildirimler, Kick mesajları, DisplayName'ler). Kısa ve sade cümleler kur, Roblox bunları otomatik çeviriyor. Sayıları metne gömme, ayrı etikette göster. Kod yorumları Türkçe olabilir.
 5. Görevin kapsamı dışındaki sistemleri yazma.
 6. Servis kalıbı: her servis bir ModuleScript'tir ve `Init()` (bağımlılıkları kurar, yield etmez) ile `Start()` (dinleyicileri bağlar) fonksiyonları vardır. `ServerScriptService/Main` önce tüm `Init`'leri, sonra tüm `Start`'ları çağırır. İstemci tarafı `ClientMain` + Controllers için de aynısı geçerlidir.
+6b. **Test yöntemi:** `execute_luau` (Edit/eklenti bağlamı) içinden `require` edilen modül, oyundakiyle aynı kopya değildir ve önbellekten eski kodu dönebilir. Servisleri test ederken Play modunda **geçici bir Script** oluşturup testi orada çalıştır, sonucu `print` ile al (`get_console_output`) ve test bitince Script'i sil. Kaynağı doğrulamak için modülün `.Source`'unu oku.
 7. `PLAN.md`'yi değiştirme. Plan değişikliği sadece planlama sohbetinde yapılır.
 8. Bitince Studio'yu kaydet (`save_place`).
 9. **Git:** Commit mesajlarında, PR'larda ve dosyalarda hiçbir Claude/AI izi olmayacak ("Co-Authored-By: Claude", "Generated with Claude Code" vb. **ekleme**). Commit mesajı kısa ve Türkçe olsun, örneğin `G02: kayıt sistemi`. Yazar kimliğini değiştirme. Commit at ama **push yapma**; push'u kullanıcı veya planlama sohbeti yapar.

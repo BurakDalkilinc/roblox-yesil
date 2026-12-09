@@ -102,6 +102,7 @@ ReplicatedStorage
       GameConfig         (ModuleScript) genel sabitler (dökme menzili, bonus oranı, autosave süresi)
     Util
       Format             (ModuleScript) sayı biçimleme: 1500 -> "1.5K"
+      Signal             (ModuleScript) paylaşılan olay sınıfı: Signal.new(), :Connect, :Fire, :Wait (G03)
   Remotes (Folder)
     PourRequest   (RemoteEvent)  istemci -> sunucu
     BuyContainer  (RemoteFunction) istemci -> sunucu
@@ -150,7 +151,8 @@ Workspace
 - Karolar zeminden 0–0.6 stud yüksektir. Bölge içi kontrolü `Bounds` kutusuyla yapılır, karo yüksekliğine güvenilmez.
 
 ### 5.3 Oyuncu durumunu tutma
-- Anlık durum (kaptaki su, kuşanılan kap) sunucuda tutulur ve `Player` üzerinde **Attribute** olarak yayınlanır: `Water`, `Capacity`, `Container`. Yaprak `leaderstats` + Attribute `Leaves`.
+- Anlık durum (kaptaki su, kuşanılan kap) sunucuda tutulur ve `Player` üzerinde **Attribute** olarak yayınlanır: `Container` (Id), `Capacity`, `FillTime`, `Water`. Yaprak `leaderstats` + Attribute `Leaves`. Yükleme bitince `DataLoaded = true`.
+- Workspace attribute'ları: `HostUserId`, `DesertLoaded`.
 - Bölge ilerlemesi `Zone_X` modelinde Attribute olarak tutulur: `Progress`, `Required`, `Unlocked`, `Completed`. İstemci UI'ı bunları dinler, ayrı remote gerekmez.
 
 ### 5.4 Veri şemaları
@@ -161,6 +163,19 @@ Workspace
 -- desert_<UserId>  (host'un çölü)
 { Version = 1, Zones = { ["1"] = { Progress = 0, Completed = false } }, Structures = {} }
 ```
+
+### 5.5 Kayıt sistemi kararları (G02'de kuruldu)
+- Arayüz: `DataService` (`ProfileLoaded`, `GetData`, `WaitForData`, `MarkDirty`, `AddLeaves`, `TrySpendLeaves`, `LoadDesert`, `GetDesert`, `MarkDesertDirty`, `SaveDesert`) ve `SessionService` (`DesertLoaded`, `GetHostUserId`, `IsHost`). Diğer servisler sadece bunları kullanır.
+- Veri 3 denemede yüklenemezse oyuncu atılır (varsayılan veriyle oyuna almak gerçek kaydın üstüne yazabilir).
+- Çöl kilitlenemezse salt okunur açılır. Kilit her ~150 sn'de yenilenir. Studio'da `JobId` boş olduğu için yedek oturum kimliği kullanılır.
+- Teknik sabitler (kilit süresi, deneme bekleyişi) DataService'in başındadır. Denge sayıları değildir, Config'e taşınmaz.
+- `PlaceId == 0` iken bellek içi mock depo kullanılır.
+
+### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
+- [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
+- [ ] Kalıcılık testi: bakiye oyundan çıkıp girince geri geliyor mu (G02 test 5)
+- [ ] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl
+- [ ] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `player_{UserId}`, `desert_{UserId}`
 
 ## 6. Kilometre taşları
 - **M1 — Oynanabilir çekirdek:** harita iskeleti, vaha, 3 bölge, doldur/dök, Yaprak, 3 kap, mağaza, kayıt.
@@ -177,8 +192,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | Görev | Konu | Model | Durum |
 |---|---|---|---|
 | G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | — | ✅ bitti |
-| G02 | DataService + SessionService (kayıt) | Opus 5.5 | ⏳ hazır |
-| G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | planlanacak |
+| G02 | DataService + SessionService (kayıt) | Opus 5.5 | ✅ bitti (yayın testi bekliyor) |
+| G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | ⏳ hazır |
 | G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | planlanacak |
 | G05 | HUD | Sonnet 5.5 | planlanacak |
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | planlanacak |
