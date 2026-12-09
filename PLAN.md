@@ -190,6 +190,14 @@ Workspace
 - Ortak animasyon yardımcıları: `StarterPlayerScripts/UI/UIAnim` (tween, sayı sayma, pop).
 - `Notify`'ı sadece `HUDController` dinler. Diğer controller'lar HUD'a ihtiyaç duyarsa HUDController'ın fonksiyonlarını kullanır (ör. `HUDController:Toast(key)`).
 - Telefonda Pour butonu zıplama butonunun üstündedir.
+- **StyleSheet kural önceliği:** İstemcide kurallar rastgele sırayla gelebilir. Çakışan kurallar `Priority` ile sabitlenir: `.Text` = 0; `.Dark`, `.Round`, `.Leaf`, `.WaterFill`, `.GrassFill` = 1; `.Gray`, `.Green` = 2. Yeni kural eklerken önceliği bilinçli ver.
+
+### 5.5.4 Mağaza (G06'da kuruldu)
+- `ShopService`: `BuyContainer` → her zaman `{ Ok, ContainerId? , Error? }`. Error: `Invalid`, `Owned`, `Locked`, `NotEnough`. Kaplar sırayla alınır, oyuncu başına işlem kilidi vardır.
+- Player attribute'ları: `OwnedContainers` (virgüllü Id listesi), `TotalPoured`.
+- `ReplicatedStorage/InputContexts/Menu` (Priority 2000, Sink) mağaza açıkken döküm tuşlarını yutar. Gameplay Priority 1000'dir. Yeni menüler de aynı Menu context'i kullanır.
+- Escape Roblox menüsünü açtığı için mağaza `GuiService.MenuOpened` ile kapanır. `Close` aksiyonu gamepad B içindir.
+- ScreenGui katmanları (DisplayOrder): HUD 0, PourButton 0, Shop 5. Bildirimler her zaman en üstte olmalıdır (G07'de düzeltilecek).
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -216,5 +224,5 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | ✅ bitti |
 | G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | ✅ bitti |
 | G05 | HUD | Sonnet 5.5 | ✅ bitti |
-| G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ⏳ hazır |
-| G07 | M1 test turu ve denge | Opus 5.5 | planlanacak |
+| G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ✅ bitti |
+| G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ⏳ hazır |
