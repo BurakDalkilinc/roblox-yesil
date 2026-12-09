@@ -185,6 +185,12 @@ Workspace
 - Tabela: `BillboardGui` > `Title`, `Status` (yüzde / "Locked" / "Complete"), `ProgressText`, `ProgressBar`.
 - Kilit kenarı sadece görseldir, oyuncu kilitli bölgeye girebilir ama döküm reddedilir. Bu bilinçli bir tercih.
 
+### 5.5.3 Arayüz (G05'te kuruldu)
+- Tüm UI stili tek StyleSheet'tedir: `ReplicatedStorage/HUDStyle`. Yeni UI'lar (mağaza vb.) de buna bağlanır, yeni renk/font gerekiyorsa oraya eklenir. Not: Properties penceresi stil değerlerini göstermez, görsel doğrulama ekran görüntüsüyle yapılır.
+- Ortak animasyon yardımcıları: `StarterPlayerScripts/UI/UIAnim` (tween, sayı sayma, pop).
+- `Notify`'ı sadece `HUDController` dinler. Diğer controller'lar HUD'a ihtiyaç duyarsa HUDController'ın fonksiyonlarını kullanır (ör. `HUDController:Toast(key)`).
+- Telefonda Pour butonu zıplama butonunun üstündedir.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye oyundan çıkıp girince geri geliyor mu (G02 test 5)
@@ -209,6 +215,6 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G02 | DataService + SessionService (kayıt) | Opus 5.5 | ✅ bitti (yayın testi bekliyor) |
 | G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | ✅ bitti |
 | G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | ✅ bitti |
-| G05 | HUD | Sonnet 5.5 | ⏳ hazır |
-| G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | planlanacak |
+| G05 | HUD | Sonnet 5.5 | ✅ bitti |
+| G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ⏳ hazır |
 | G07 | M1 test turu ve denge | Opus 5.5 | planlanacak |
