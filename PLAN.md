@@ -178,6 +178,13 @@ Workspace
 - Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca dökme `PourCooldown + 0.05` sn aralıkla tekrarlanır.
 - `Notify` yükü: `{ Type = "Poured", Amount, ZoneId }` veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneLocked" | "ZoneComplete" }`.
 
+### 5.5.2 Bölge görselleri (G04'te kuruldu)
+- Karo renkleri **istemcide** (`ZoneController`) çizilir. Sunucu sadece bölge attribute'larını günceller. Karo sırası `Random.new(zoneId)` ile her yerde aynıdır. İstemci, karoların replike olmasını bekler.
+- Tamamlanınca: bonus o an sunucudaki herkese verilir, `Notify:FireAllClients({ Type = "ZoneCompleted", ZoneId, Bonus })`, bitkiler `Zone_X/Plants`'e tohumlu konumlarla kurulur, `ZoneService.ZoneCompleted` ateşlenir.
+- Görsel sabitler `GameConfig`'tedir: `SandColor`, `GrassColors`, `TileTweenTime`, `PlantsPerZone`, bitki ve kenar ayarları.
+- Tabela: `BillboardGui` > `Title`, `Status` (yüzde / "Locked" / "Complete"), `ProgressText`, `ProgressBar`.
+- Kilit kenarı sadece görseldir, oyuncu kilitli bölgeye girebilir ama döküm reddedilir. Bu bilinçli bir tercih.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye oyundan çıkıp girince geri geliyor mu (G02 test 5)
@@ -201,7 +208,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | — | ✅ bitti |
 | G02 | DataService + SessionService (kayıt) | Opus 5.5 | ✅ bitti (yayın testi bekliyor) |
 | G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | ✅ bitti |
-| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | ⏳ hazır |
-| G05 | HUD | Sonnet 5.5 | planlanacak |
+| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | ✅ bitti |
+| G05 | HUD | Sonnet 5.5 | ⏳ hazır |
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | planlanacak |
 | G07 | M1 test turu ve denge | Opus 5.5 | planlanacak |
