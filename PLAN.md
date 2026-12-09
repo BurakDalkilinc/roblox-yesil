@@ -44,8 +44,8 @@ Deneyim (experience) **2 place**'ten oluşur:
 | # | Kap | Oyundaki adı (`DisplayName`) | Kapasite (su) | Dolum süresi (sn) | Fiyat (🍃) |
 |---|---|---|---|---|---|
 | 1 | Kaşık | Spoon | 1 | 0.5 | başlangıç |
-| 2 | Bardak | Cup | 5 | 1.5 | 25 |
-| 3 | Şişe | Bottle | 15 | 2.5 | 150 |
+| 2 | Bardak | Cup | 5 | 2 | 12 |
+| 3 | Şişe | Bottle | 15 | 3 | 300 |
 | 4 | Kova | Bucket | 50 | 4 | 1.000 |
 | 5 | Sulama Kabı | Watering Can | 150 | 5 | 6.000 |
 | 6 | Bidon | Jerrycan | 500 | 7 | 35.000 |
@@ -66,7 +66,9 @@ Her birinin seviyeleri vardır, fiyat her seviyede ~1.6x artar.
 - Her bölge **kare karo (tile) ızgarasıdır** (ör. 8x8 low-poly kum karosu). İlerleme arttıkça karolar rastgele sırayla kumdan çimene döner (ay temizleme hissi).
 - Bölge kilitliyse etrafında yarı saydam bir sınır vardır. Komşusu tamamlanınca açılır.
 - Tamamlanınca: bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
-- M1 bölge ihtiyaçları: Bölge 1 = 100, Bölge 2 = 400, Bölge 3 = 1.500. Sonrası her bölge ~x2.2.
+- M1 bölge ihtiyaçları (G07 dengesi): Bölge 1 = 150, Bölge 2 = 1.000, Bölge 3 = 5.500. M2'de Bucket 2.000'e çıkınca Bölge 3 = 3.500 yapılacak. Sonraki bölgeler M2'de simülasyonla belirlenecek (sabit ~x2.2 kuralı geçerli değil).
+- `Required` değerinin tek kaynağı `ZonesConfig`'tir. ZoneService onu oradan okur.
+- Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
 ### 4.4 Otomasyon (M3)
 - **Kuyu/Pompa:** bir bölgenin yanına kurulur, saniyede X su üretir (o bölgeyi kendi sular).
@@ -197,7 +199,8 @@ Workspace
 - Player attribute'ları: `OwnedContainers` (virgüllü Id listesi), `TotalPoured`.
 - `ReplicatedStorage/InputContexts/Menu` (Priority 2000, Sink) mağaza açıkken döküm tuşlarını yutar. Gameplay Priority 1000'dir. Yeni menüler de aynı Menu context'i kullanır.
 - Escape Roblox menüsünü açtığı için mağaza `GuiService.MenuOpened` ile kapanır. `Close` aksiyonu gamepad B içindir.
-- ScreenGui katmanları (DisplayOrder): HUD 0, PourButton 0, Shop 5. Bildirimler her zaman en üstte olmalıdır (G07'de düzeltilecek).
+- ScreenGui katmanları (DisplayOrder): HUD 0, PourButton 0, Shop 5, Notifications 10 (toast, "+N", afiş). Yeni menüler 5 civarında olur, bildirimler her zaman en üsttedir.
+- Leaves'i yetmeyen oyuncu gri "Buy" butonuna tıklayabilir, "Not enough Leaves" görür. Karar yine sunucudadır.
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -225,4 +228,16 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | ✅ bitti |
 | G05 | HUD | Sonnet 5.5 | ✅ bitti |
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ✅ bitti |
-| G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ⏳ hazır |
+| G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ✅ bitti |
+
+**M1 durumu: ✅ tamamlandı** (2026-12-10). Kullanıcının yapacağı açık işler:
+- [ ] Yayınlama ve 5.6'daki yayın testleri
+- [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
+- [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma ve mağaza
+
+## 8. M2 planlaması için girdiler (G07'den)
+- **Mesafe gerilimi yok:** M1'deki 3 bölge vahaya eşit uzaklıkta (~22 stud). M2 haritası halkalı olmalı, uzak halkalar gerçekten uzak olmalı.
+- **Bucket fiyatı:** 1.000 → 2.000 ve Bölge 3 = 3.500 (M2'nin ilk görevinde).
+- **Kap fiyat önerisi** (her kap bir öncekinden 10–25 dk sonra): Bucket 2.000, Watering Can 6.000, Jerrycan ~20.000, Barrel ~75.000, Tank Cart ~300.000. M2'deki uzak bölgeler ve karakter geliştirmeleri eklenince simülasyonla yeniden hesaplanmalı.
+- **Oyun hissi gözlemleri:** G07 raporunda yoktu. M2 planlamasından önce kullanıcının oyunu kendisinin oynaması ve gözlemlerini paylaşması en sağlıklı girdi olur.
+- **Önerilen ilk M2 görevi:** Rojo kurulumu (script'ler repo'da `.lua` dosyası olarak dursun, GitHub'da okunabilsin).
