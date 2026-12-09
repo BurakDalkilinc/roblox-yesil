@@ -1,0 +1,15 @@
+# Her görev için ortak kurallar
+
+1. Önce `PLAN.md`'yi, sonra görev dosyasını oku.
+2. Roblox Studio MCP: `list_roblox_studios` ile `togreen.rbxl` instance'ını seç. Kod yazmadan önce `get_best_practices` çağır. Görev dosyasında adı geçen skill'leri yükle. Skill ile resmi Roblox rehberi çelişirse **resmi rehber geçerlidir**.
+3. `PLAN.md`'deki klasör yapısına ve isimlere birebir uy. Yeni sistem ya da isim icat etme. Gerekirse raporda "öneriler" diye yaz.
+4. Denge sayıları sadece Config modüllerinde durur.
+5. Görevin kapsamı dışındaki sistemleri yazma.
+6. Servis kalıbı: her servis bir ModuleScript'tir ve `Init()` (bağımlılıkları kurar, yield etmez) ile `Start()` (dinleyicileri bağlar) fonksiyonları vardır. `ServerScriptService/Main` önce tüm `Init`'leri, sonra tüm `Start`'ları çağırır. İstemci tarafı `ClientMain` + Controllers için de aynısı geçerlidir.
+7. `PLAN.md`'yi değiştirme. Plan değişikliği sadece planlama sohbetinde yapılır.
+8. Bitince Studio'yu kaydet (`save_place`).
+9. **Git:** Commit mesajlarında, PR'larda ve dosyalarda hiçbir Claude/AI izi olmayacak ("Co-Authored-By: Claude", "Generated with Claude Code" vb. **ekleme**). Commit mesajı kısa ve Türkçe olsun, örneğin `G02: kayıt sistemi`. Yazar kimliğini değiştirme. Commit at ama **push yapma**; push'u kullanıcı veya planlama sohbeti yapar.
+10. **Rapor** (planlama sohbetine götürülecek, kısa tut, kod yapıştırma):
+    1. Bitti kriterlerinin durumu
+    2. Plandan sapmalar ve nedenleri
+    3. Sorunlar ve öneriler

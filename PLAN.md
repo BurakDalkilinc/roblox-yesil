@@ -127,12 +127,25 @@ StarterGui
 
 Workspace
   Map
-    Oasis (Model)   içinde "WaterArea" (dolum bölgesi, CanCollide=false, saydam)
+    Ground (Folder)  600x600 kum zemini, tepeler, kayalar
+    Oasis (Model)    içinde "WaterArea" (silindir, dolum bölgesi, CanCollide=false, saydam)
     Zones (Folder)
-      Zone_1 (Model)  Tiles (Folder) + Bounds (Part, bölge sınırı) + Attributes: ZoneId
+      Zone_1 (Model)  Tiles (Folder, 64 karo, Attribute Index)
+                      Bounds (Part, görünmez bölge kutusu, yükseklik 12)
+                      Border (Folder, 4 duvar parçası)
+                      BillboardGui (Adornee = Bounds) > Label (TextLabel)
+                      Attributes: ZoneId, Required, Progress, Unlocked, Completed
       Zone_2 ...
-    Shop (Model)    vaha yanında, ProximityPrompt ile açılır
+    Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
+    SpawnLocation
 ```
+
+### 5.2.1 Config modüllerinin yapısı (G01'de kuruldu)
+- `ContainersConfig.List` (sıralı dizi), `ContainersConfig.ById[id]`, `ContainersConfig.GetNext(id)` (son kapta `nil`). Kaşık'ın fiyatı 0.
+- `ZonesConfig.List`, `ZonesConfig.ById[id]`.
+- `GameConfig`: `PourRange`, `CompletionBonusRatio`, `AutosaveInterval`, `PourCooldown`, `StartingContainer`.
+- Harita parçaları normal Part'tır. **ProceduralModel kullanılmaz**, çünkü attribute değişince modeli yeniden kurar ve karo boyamayı (G04) bozar.
+- Karolar zeminden 0–0.6 stud yüksektir. Bölge içi kontrolü `Bounds` kutusuyla yapılır, karo yüksekliğine güvenilmez.
 
 ### 5.3 Oyuncu durumunu tutma
 - Anlık durum (kaptaki su, kuşanılan kap) sunucuda tutulur ve `Player` üzerinde **Attribute** olarak yayınlanır: `Water`, `Capacity`, `Container`. Yaprak `leaderstats` + Attribute `Leaves`.
@@ -159,8 +172,8 @@ Görev dosyaları `GOREVLER/` klasöründedir. Sırayla yapılır.
 
 | Görev | Konu | Durum |
 |---|---|---|
-| G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | ⏳ hazır |
-| G02 | DataService + SessionService (kayıt) | planlanacak |
+| G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | ✅ bitti |
+| G02 | DataService + SessionService (kayıt) | ⏳ hazır |
 | G03 | WaterService + InputController (doldur / dök) | planlanacak |
 | G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | planlanacak |
 | G05 | HUD | planlanacak |
