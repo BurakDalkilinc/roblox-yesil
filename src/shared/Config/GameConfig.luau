@@ -8,6 +8,11 @@ local GameConfig = {
 	PourCooldown = 0.3, -- saniye, dökme isteği spam koruması
 	StartingContainer = "Spoon",
 
+	-- Harita (G09)
+	ZoneCellSize = 80, -- bir bölge hücresinin kenarı (stud)
+	ZoneTileSize = 4, -- karo kenarı (stud); hücre / karo = kenar başına karo sayısı
+	ZoneSignMaxDistance = 90, -- bölge tabelasının görünme mesafesi (stud)
+
 	-- Karo yeşillenmesi (G04, istemcide çizilir)
 	SandColor = Color3.fromRGB(237, 203, 137),
 	GrassColors = {
@@ -21,11 +26,9 @@ local GameConfig = {
 	TilePopHeight = 0.8, -- karonun "pop" yüksekliği (stud)
 	TileStagger = 0.07, -- ardışık karolar arası bekleme (sn)
 	TileStaggerMaxTotal = 1.5, -- toplu boyamada en uzun toplam süre (sn)
-	BorderFadeTime = 0.6, -- kilit kenarının solma süresi (sn)
-	BorderTransparency = 0.7, -- kilitliyken kenar saydamlığı
 
 	-- Bitkiler (G04, sunucuda oluşur)
-	PlantsPerZone = { Min = 8, Max = 12 },
+	PlantsPerZone = { Min = 12, Max = 19 },
 	PlantMargin = 5, -- bölge kenarından uzaklık (stud)
 	PlantMinSpacing = 7, -- bitkiler arası en az mesafe (stud)
 	TrunkColor = Color3.fromRGB(139, 94, 60),

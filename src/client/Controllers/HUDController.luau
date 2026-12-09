@@ -26,7 +26,6 @@ local ZONE_POLL = 0.1
 local TOAST_TEXT = {
 	Empty = "Your container is empty",
 	NotInZone = "Stand on a zone to pour",
-	ZoneLocked = "This zone is locked",
 	ZoneComplete = "This zone is already green",
 	NotEnough = "Not enough Leaves",
 	PurchaseFailed = "Purchase failed",
@@ -134,12 +133,9 @@ local function updateZonePanel()
 	local required = zone:GetAttribute("Required") or 0
 	local progress = zone:GetAttribute("Progress") or 0
 	local completed = zone:GetAttribute("Completed") == true
-	local unlocked = zone:GetAttribute("Unlocked") == true
 	local ratio = if completed then 1 else math.clamp(progress / math.max(required, 1), 0, 1)
 	if completed then
 		ui.ZoneStatus.Text = "Complete"
-	elseif not unlocked then
-		ui.ZoneStatus.Text = "Locked"
 	else
 		ui.ZoneStatus.Text = string.format("%d%%", math.floor(ratio * 100))
 	end

@@ -1,4 +1,4 @@
--- ZoneService (G04): bölge tespiti, su ekleme, tamamlanma, bonus, açılma, bitkiler.
+-- ZoneService (G04): bölge tespiti, su ekleme, tamamlanma, bonus, bitkiler.
 -- Karo renkleri istemcide çizilir (ZoneController); sunucu sadece attribute günceller.
 
 local Players = game:GetService("Players")
@@ -37,26 +37,6 @@ function ZoneService:GetZoneById(id: number): Model?
 		end
 	end
 	return nil
-end
-
--- Açılma kuralı: UnlockedBy yoksa veya o bölge tamamlandıysa açık.
-local function recomputeUnlocked()
-	local folder = getZonesFolder()
-	if not folder then
-		return
-	end
-	for _, zone in folder:GetChildren() do
-		local id = zone:GetAttribute("ZoneId")
-		local def = id and ZonesConfig.ById[id]
-		if def then
-			local unlocked = true
-			if def.UnlockedBy ~= nil then
-				local parent = ZoneService:GetZoneById(def.UnlockedBy)
-				unlocked = parent ~= nil and parent:GetAttribute("Completed") == true
-			end
-			zone:SetAttribute("Unlocked", unlocked)
-		end
-	end
 end
 
 -- Bitkiler -------------------------------------------------------------
@@ -193,7 +173,6 @@ end
 local function completeZone(zone: Model, giveBonus: boolean)
 	local id = zone:GetAttribute("ZoneId") :: number
 	zone:SetAttribute("Completed", true)
-	recomputeUnlocked()
 	buildPlants(zone)
 
 	if giveBonus then
@@ -238,7 +217,6 @@ local function restoreFromDesert(desertData)
 			zone:SetAttribute("Completed", saved.Completed or saved.Progress >= required)
 		end
 	end
-	recomputeUnlocked()
 	for _, zone in folder:GetChildren() do
 		if zone:GetAttribute("Completed") then
 			buildPlants(zone) -- bonus verilmez
@@ -285,7 +263,7 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player): numb
 	then
 		return 0
 	end
-	if not zone:GetAttribute("Unlocked") or zone:GetAttribute("Completed") then
+	if zone:GetAttribute("Completed") then
 		return 0
 	end
 	local required = zone:GetAttribute("Required") :: number
@@ -321,7 +299,6 @@ end
 
 function ZoneService:Start()
 	applyConfigRequired()
-	recomputeUnlocked()
 	SessionService.DesertLoaded:Connect(restoreFromDesert)
 	local existing = DataService:GetDesert()
 	if existing then

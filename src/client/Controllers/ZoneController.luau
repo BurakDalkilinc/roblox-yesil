@@ -1,4 +1,4 @@
--- ZoneController (G04): karo yeşillenmesi, kilit kenarları, bölge tabelaları.
+-- ZoneController (G04): karo yeşillenmesi, bölge tabelaları.
 -- Karo renkleri sadece istemcide çizilir; sunucu yalnızca bölge attribute'larını günceller.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -28,13 +28,14 @@ local function setupZone(zone: Model)
 		return
 	end
 	local tilesFolder = zone:WaitForChild("Tiles")
-	local border = zone:WaitForChild("Border")
 	local billboard = zone:WaitForChild("BillboardGui")
 	local panel = billboard:WaitForChild("Panel")
 
 	-- Karolar geç replike olabilir: beklenen sayıya kadar bekle.
 	local def = ZonesConfig.ById[zoneId]
-	local expected = if def then def.GridSize * def.GridSize else 0
+	local gridSize = ZonesConfig.GetGridSize()
+	local expected = if def then gridSize * gridSize else 0
+	billboard.MaxDistance = GameConfig.ZoneSignMaxDistance
 	local waited = 0
 	while #tilesFolder:GetChildren() < expected and waited < 10 do
 		waited += task.wait(0.1)
@@ -64,7 +65,7 @@ local function setupZone(zone: Model)
 		basePos[i] = (tile :: BasePart).Position
 	end
 
-	local state = { Shown = 0, Tweens = {}, BorderTween = nil }
+	local state = { Shown = 0 }
 	states[zone] = state
 
 	local function paintTile(slot: number, animate: boolean, toGreen: boolean)
@@ -110,27 +111,6 @@ local function setupZone(zone: Model)
 		end
 	end
 
-	-- Kilit kenarı: kilitliyken görünür, açılınca veya tamamlanınca solar.
-	local function updateBorder(instant: boolean)
-		local locked = zone:GetAttribute("Unlocked") == false and not zone:GetAttribute("Completed")
-		local goal = if locked then GameConfig.BorderTransparency else 1
-		if state.BorderTween then
-			state.BorderTween:Cancel()
-			state.BorderTween = nil
-		end
-		for _, wall in border:GetChildren() do
-			if wall:IsA("BasePart") then
-				if instant then
-					wall.Transparency = goal
-				else
-					local tw = TweenService:Create(wall, TweenInfo.new(GameConfig.BorderFadeTime, Enum.EasingStyle.Quad), { Transparency = goal })
-					tw:Play()
-					state.BorderTween = tw
-				end
-			end
-		end
-	end
-
 	-- Tabela
 	local title = panel:WaitForChild("Title") :: TextLabel
 	local status = panel:WaitForChild("Status") :: TextLabel
@@ -142,18 +122,9 @@ local function setupZone(zone: Model)
 		local required = zone:GetAttribute("Required") or 0
 		local progress = zone:GetAttribute("Progress") or 0
 		local completed = zone:GetAttribute("Completed") == true
-		local unlocked = zone:GetAttribute("Unlocked") == true
 		local ratio = if completed then 1 else math.clamp(progress / math.max(required, 1), 0, 1)
-		if not unlocked and not completed then
-			status.Text = "Locked"
-			progressText.Visible = false
-			bar.Visible = false
-		else
-			progressText.Visible = true
-			bar.Visible = true
-			status.Text = if completed then "Complete" else string.format("%d%%", math.floor(ratio * 100))
-			progressText.Text = Format.Number(if completed then required else progress) .. " / " .. Format.Number(required)
-		end
+		status.Text = if completed then "Complete" else string.format("%d%%", math.floor(ratio * 100))
+		progressText.Text = Format.Number(if completed then required else progress) .. " / " .. Format.Number(required)
 		local size = UDim2.fromScale(ratio, 1)
 		if instant then
 			fill.Size = size
@@ -164,20 +135,14 @@ local function setupZone(zone: Model)
 
 	-- İlk çizim animasyonsuz
 	updateTiles(true)
-	updateBorder(true)
 	updateSign(true)
 
 	for _, attr in { "Progress", "Required", "Completed" } do
 		zone:GetAttributeChangedSignal(attr):Connect(function()
 			updateTiles(false)
-			updateBorder(false)
 			updateSign(false)
 		end)
 	end
-	zone:GetAttributeChangedSignal("Unlocked"):Connect(function()
-		updateBorder(false)
-		updateSign(false)
-	end)
 end
 
 function ZoneController:Init() end

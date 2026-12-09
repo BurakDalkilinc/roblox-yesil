@@ -187,7 +187,7 @@ local function onPourRequest(player: Player)
 	-- 6. su ekle
 	local accepted = ZoneService:AddWater(zone, math.floor(water), player)
 	if accepted <= 0 then
-		notifyError(player, state, if not zone:GetAttribute("Unlocked") then "ZoneLocked" else "ZoneComplete")
+		notifyError(player, state, "ZoneComplete")
 		return
 	end
 
