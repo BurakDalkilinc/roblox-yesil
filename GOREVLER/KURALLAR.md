@@ -4,6 +4,7 @@
 2. Roblox Studio MCP: `list_roblox_studios` ile `togreen.rbxl` instance'ını seç. Kod yazmadan önce `get_best_practices` çağır. Görev dosyasında adı geçen skill'leri yükle. Skill ile resmi Roblox rehberi çelişirse **resmi rehber geçerlidir**.
 3. `PLAN.md`'deki klasör yapısına ve isimlere birebir uy. Yeni sistem ya da isim icat etme. Gerekirse raporda "öneriler" diye yaz.
 4. Denge sayıları sadece Config modüllerinde durur.
+4b. **Oyuncunun gördüğü tüm metinler İngilizce** (UI, BillboardGui, ProximityPrompt, bildirimler, Kick mesajları, DisplayName'ler). Kısa ve sade cümleler kur, Roblox bunları otomatik çeviriyor. Sayıları metne gömme, ayrı etikette göster. Kod yorumları Türkçe olabilir.
 5. Görevin kapsamı dışındaki sistemleri yazma.
 6. Servis kalıbı: her servis bir ModuleScript'tir ve `Init()` (bağımlılıkları kurar, yield etmez) ile `Start()` (dinleyicileri bağlar) fonksiyonları vardır. `ServerScriptService/Main` önce tüm `Init`'leri, sonra tüm `Start`'ları çağırır. İstemci tarafı `ClientMain` + Controllers için de aynısı geçerlidir.
 7. `PLAN.md`'yi değiştirme. Plan değişikliği sadece planlama sohbetinde yapılır.

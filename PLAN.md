@@ -8,7 +8,9 @@
 - Stil: **low-poly**, canlı renkler (kum: sarı-turuncu, çimen: parlak yeşil, su: turkuaz).
 - Hikâye: Çölün ortasında bir vaha var. Oyuncular vahadan su taşıyarak çölü bölge bölge yeşillendirir.
 - Kaşıkla başlanır → daha büyük kaplar → en sonda otomasyon (pompa, kanal, fıskiye, yardımcı taşıyıcılar).
-- Oyun tek para birimi kullanır: **Yaprak 🍃**.
+- Oyun tek para birimi kullanır: **Yaprak 🍃** (oyun içinde: **Leaves**).
+- **Oyun içi dil: İngilizce.** Oyuncunun gördüğü her metin (UI, BillboardGui, ProximityPrompt, bildirimler, Kick mesajları, `DisplayName`'ler) İngilizce yazılır. Roblox otomatik çeviriyle diğer dillere çevirir. Bu yüzden metinler kısa, sade ve çevrilebilir olmalı: kelime oyunu ve argo kullanılmaz, sayılar metne gömülmez (`"Zone 1"` + ayrı sayı etiketi gibi).
+  - Plan dokümanları ve commit mesajları Türkçe kalır. Kod tanımlayıcıları (değişken, servis, Id) İngilizcedir.
 - Gelir (gamepass vb.) **şimdilik yok**, M4'ten sonra düşünülecek.
 
 ## 2. Ana döngü
@@ -39,16 +41,16 @@ Deneyim (experience) **2 place**'ten oluşur:
 ## 4. İlerleme
 
 ### 4.1 Kaplar (M1'de ilk 3, M2'de hepsi)
-| # | Kap | Kapasite (su) | Dolum süresi (sn) | Fiyat (🍃) |
-|---|---|---|---|---|
-| 1 | Kaşık | 1 | 0.5 | başlangıç |
-| 2 | Bardak | 5 | 1.5 | 25 |
-| 3 | Şişe | 15 | 2.5 | 150 |
-| 4 | Kova | 50 | 4 | 1.000 |
-| 5 | Sulama Kabı | 150 | 5 | 6.000 |
-| 6 | Bidon | 500 | 7 | 35.000 |
-| 7 | Varil | 2.000 | 10 | 200.000 |
-| 8 | El Arabası Tankı | 8.000 | 14 | 1.500.000 |
+| # | Kap | Oyundaki adı (`DisplayName`) | Kapasite (su) | Dolum süresi (sn) | Fiyat (🍃) |
+|---|---|---|---|---|---|
+| 1 | Kaşık | Spoon | 1 | 0.5 | başlangıç |
+| 2 | Bardak | Cup | 5 | 1.5 | 25 |
+| 3 | Şişe | Bottle | 15 | 2.5 | 150 |
+| 4 | Kova | Bucket | 50 | 4 | 1.000 |
+| 5 | Sulama Kabı | Watering Can | 150 | 5 | 6.000 |
+| 6 | Bidon | Jerrycan | 500 | 7 | 35.000 |
+| 7 | Varil | Barrel | 2.000 | 10 | 200.000 |
+| 8 | El Arabası Tankı | Tank Cart | 8.000 | 14 | 1.500.000 |
 
 Satın alınan kap kalıcıdır. Oyuncu sahip olduğu en iyi kabı otomatik kuşanır (ileride seçme eklenebilir).
 
@@ -170,12 +172,14 @@ Workspace
 ## 7. Görev listesi
 Görev dosyaları `GOREVLER/` klasöründedir. Sırayla yapılır.
 
-| Görev | Konu | Durum |
-|---|---|---|
-| G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | ✅ bitti |
-| G02 | DataService + SessionService (kayıt) | ⏳ hazır |
-| G03 | WaterService + InputController (doldur / dök) | planlanacak |
-| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | planlanacak |
-| G05 | HUD | planlanacak |
-| G06 | Mağaza (ShopService + ShopController) | planlanacak |
-| G07 | M1 test turu ve denge | planlanacak |
+Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5**, normal sistem/UI işleri için **Sonnet 5.5**, basit ve mekanik işler için **Haiku 5.5**.
+
+| Görev | Konu | Model | Durum |
+|---|---|---|---|
+| G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | — | ✅ bitti |
+| G02 | DataService + SessionService (kayıt) | Opus 5.5 | ⏳ hazır |
+| G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | planlanacak |
+| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | planlanacak |
+| G05 | HUD | Sonnet 5.5 | planlanacak |
+| G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | planlanacak |
+| G07 | M1 test turu ve denge | Opus 5.5 | planlanacak |
