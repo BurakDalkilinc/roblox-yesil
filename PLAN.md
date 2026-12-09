@@ -171,6 +171,13 @@ Workspace
 - Teknik sabitler (kilit süresi, deneme bekleyişi) DataService'in başındadır. Denge sayıları değildir, Config'e taşınmaz.
 - `PlaceId == 0` iken bellek içi mock depo kullanılır.
 
+### 5.5.1 Su ve bölge kararları (G03'te kuruldu)
+- Su durumunun tek kaynağı Player attribute'larıdır (`Water`, `Capacity`, `FillTime`). İstemci attribute yazamaz, bu yüzden güvenlidir. Dolum 0.2 sn'de bir yazılır.
+- `WaterService:EquipBest(player)` kaptaki suyu yeni kapasiteye göre kısar (yükseltmede su kaybı olmaz, düşürmede olabilir).
+- `ZoneService:GetZoneAt` toleranslar çakışırsa en yakın bölgeyi seçer. `ZoneService:AddWater` çöl verisine yazar. `DesertLoaded` olunca kayıtlı ilerleme bölge attribute'larına geri yüklenir.
+- Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca dökme `PourCooldown + 0.05` sn aralıkla tekrarlanır.
+- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId }` veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneLocked" | "ZoneComplete" }`.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye oyundan çıkıp girince geri geliyor mu (G02 test 5)
@@ -193,8 +200,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 |---|---|---|---|
 | G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | — | ✅ bitti |
 | G02 | DataService + SessionService (kayıt) | Opus 5.5 | ✅ bitti (yayın testi bekliyor) |
-| G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | ⏳ hazır |
-| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | planlanacak |
+| G03 | WaterService + InputController (doldur / dök) | Sonnet 5.5 | ✅ bitti |
+| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | Sonnet 5.5 | ⏳ hazır |
 | G05 | HUD | Sonnet 5.5 | planlanacak |
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | planlanacak |
 | G07 | M1 test turu ve denge | Opus 5.5 | planlanacak |
