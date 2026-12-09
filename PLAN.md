@@ -62,11 +62,12 @@ Her birinin seviyeleri vardır, fiyat her seviyede ~1.6x artar.
 - **Yaprak çarpanı** (+%10 / seviye, maks 10)
 
 ### 4.3 Bölgeler
-- Vahanın etrafında halkalar halinde. Halka 1: 4 bölge, Halka 2: 8 bölge, Halka 3: 12 bölge… (M1'de sadece 3 bölge).
-- Her bölge **kare karo (tile) ızgarasıdır** (ör. 8x8 low-poly kum karosu). İlerleme arttıkça karolar rastgele sırayla kumdan çimene döner (ay temizleme hissi).
-- Bölge kilitliyse etrafında yarı saydam bir sınır vardır. Komşusu tamamlanınca açılır.
-- Tamamlanınca: bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
-- M1 bölge ihtiyaçları (G07 dengesi): Bölge 1 = 150, Bölge 2 = 1.000, Bölge 3 = 5.500. M2'de Bucket 2.000'e çıkınca Bölge 3 = 3.500 yapılacak. Sonraki bölgeler M2'de simülasyonla belirlenecek (sabit ~x2.2 kuralı geçerli değil).
+> M2'de yeniden tasarlandı (ayrıntılar 8.2). M1'deki "rastgele karo sırası" ve "kilit/komşu açma" kaldırılıyor.
+- **Elmas ızgara:** vaha merkez hücrededir, bölgeler aynı boyutta, **birbirine bitişik** kare hücrelerdir (aralarında boş alan yok). Halka = vahaya Manhattan uzaklığı: Halka 1 = 4 bölge, Halka 2 = 8 bölge, Halka 3 = 12 bölge (M3).
+- Her bölge ince bir **karo ızgarasıdır** (öneri 20x20). Su döküldüğü yerde yayılır: oyuncunun bastığı nokta **anında** yeşillenir (ay temizleme hissi, bkz. 8.1).
+- **Kilit yok:** her bölgeye baştan dökülebilir. Gerilimi kilit değil mesafe yaratır.
+- Bölge, su ihtiyacının **%90'ı** dolunca tamamlanır (`CompletionThreshold`): kalan karolar da yeşillenir, bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
+- `Required` değerleri G09'da geçici olarak girilir, G13'te simülasyonla kesinleşir. (M1 değerleri: 150 / 1.000 / 5.500 artık geçerli değil.)
 - `Required` değerinin tek kaynağı `ZonesConfig`'tir. ZoneService onu oradan okur.
 - Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
@@ -135,11 +136,11 @@ Workspace
     Ground (Folder)  600x600 kum zemini, tepeler, kayalar
     Oasis (Model)    içinde "WaterArea" (silindir, dolum bölgesi, CanCollide=false, saydam)
     Zones (Folder)
-      Zone_1 (Model)  Tiles (Folder, 64 karo, Attribute Index)
+      Zone_1 (Model)  Tiles (Folder, M2: 20x20 karo, Attribute Index)
                       Bounds (Part, görünmez bölge kutusu, yükseklik 12)
-                      Border (Folder, 4 duvar parçası)
                       BillboardGui (Adornee = Bounds) > Label (TextLabel)
-                      Attributes: ZoneId, Required, Progress, Unlocked, Completed
+                      Attributes: ZoneId, Ring, Required, Progress, Completed
+                      (M1'deki Border ve Unlocked G09'da kaldırılır)
       Zone_2 ...
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
     SpawnLocation
@@ -155,7 +156,7 @@ Workspace
 ### 5.3 Oyuncu durumunu tutma
 - Anlık durum (kaptaki su, kuşanılan kap) sunucuda tutulur ve `Player` üzerinde **Attribute** olarak yayınlanır: `Container` (Id), `Capacity`, `FillTime`, `Water`. Yaprak `leaderstats` + Attribute `Leaves`. Yükleme bitince `DataLoaded = true`.
 - Workspace attribute'ları: `HostUserId`, `DesertLoaded`.
-- Bölge ilerlemesi `Zone_X` modelinde Attribute olarak tutulur: `Progress`, `Required`, `Unlocked`, `Completed`. İstemci UI'ı bunları dinler, ayrı remote gerekmez.
+- Bölge ilerlemesi `Zone_X` modelinde Attribute olarak tutulur: `Progress`, `Required`, `Completed`. İstemci UI'ı bunları dinler, ayrı remote gerekmez. Karo bazlı durumun nasıl yayınlanacağı G10'da kararlaştırılır.
 
 ### 5.4 Veri şemaları
 ```lua
@@ -186,6 +187,7 @@ Workspace
 - Görsel sabitler `GameConfig`'tedir: `SandColor`, `GrassColors`, `TileTweenTime`, `PlantsPerZone`, bitki ve kenar ayarları.
 - Tabela: `BillboardGui` > `Title`, `Status` (yüzde / "Locked" / "Complete"), `ProgressText`, `ProgressBar`.
 - Kilit kenarı sadece görseldir, oyuncu kilitli bölgeye girebilir ama döküm reddedilir. Bu bilinçli bir tercih.
+- ⚠️ **M2'de değişiyor:** rastgele karo sırası (G10) ve kilitler (G09) kaldırılır, bkz. 8.2.
 
 ### 5.5.3 Arayüz (G05'te kuruldu)
 - Tüm UI stili tek StyleSheet'tedir: `ReplicatedStorage/HUDStyle`. Yeni UI'lar (mağaza vb.) de buna bağlanır, yeni renk/font gerekiyorsa oraya eklenir. Not: Properties penceresi stil değerlerini göstermez, görsel doğrulama ekran görüntüsüyle yapılır.
@@ -210,7 +212,7 @@ Workspace
 
 ## 6. Kilometre taşları
 - **M1 — Oynanabilir çekirdek:** harita iskeleti, vaha, 3 bölge, doldur/dök, Yaprak, 3 kap, mağaza, kayıt.
-- **M2 — İlerleme:** 8 kap, karakter geliştirmeleri, halka 1-2 (12 bölge), yeşillenme efektleri, bitkiler.
+- **M2 — İlerleme:** Rojo, elmas harita (halka 1-2, 12 bitişik bölge), döküldüğü yerde yeşillenme, 8 kap, karakter geliştirmeleri, yeşillenme efektleri, bitkiler. Hedef: 12 bölge ~1.5 saat.
 - **M3 — Otomasyon:** pompa, kanal, fıskiye, NPC taşıyıcı, pasif ve çevrimdışı gelir.
 - **M4 — Lobi ve cila:** lobi place'i, parti pedleri, teleport, ses, parçacıklar, UI cilası, Party API.
 - **M5 — Rebirth** ve sonraki çöller. Sonra gelir modeli.
@@ -229,15 +231,41 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G05 | HUD | Sonnet 5.5 | ✅ bitti |
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ✅ bitti |
 | G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ✅ bitti |
+| G08 | Rojo kurulumu: script'ler repo'da `.luau` dosyası | Opus 5.5 | ⏳ sırada |
+| G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | bekliyor |
+| G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | bekliyor |
+| G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | bekliyor |
+| G12 | Yeşillenme efektleri ve halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
+| G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | bekliyor |
+
+Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
 **M1 durumu: ✅ tamamlandı** (2026-12-10). Kullanıcının yapacağı açık işler:
 - [ ] Yayınlama ve 5.6'daki yayın testleri
 - [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
 - [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma ve mağaza
 
-## 8. M2 planlaması için girdiler (G07'den)
-- **Mesafe gerilimi yok:** M1'deki 3 bölge vahaya eşit uzaklıkta (~22 stud). M2 haritası halkalı olmalı, uzak halkalar gerçekten uzak olmalı.
-- **Bucket fiyatı:** 1.000 → 2.000 ve Bölge 3 = 3.500 (M2'nin ilk görevinde).
-- **Kap fiyat önerisi** (her kap bir öncekinden 10–25 dk sonra): Bucket 2.000, Watering Can 6.000, Jerrycan ~20.000, Barrel ~75.000, Tank Cart ~300.000. M2'deki uzak bölgeler ve karakter geliştirmeleri eklenince simülasyonla yeniden hesaplanmalı.
-- **Oyun hissi gözlemleri:** G07 raporunda yoktu. M2 planlamasından önce kullanıcının oyunu kendisinin oynaması ve gözlemlerini paylaşması en sağlıklı girdi olur.
-- **Önerilen ilk M2 görevi:** Rojo kurulumu (script'ler repo'da `.lua` dosyası olarak dursun, GitHub'da okunabilsin).
+## 8. M2 planı (2026-12-10)
+
+### 8.1 Girdiler
+**Kullanıcının M1 oynanış gözlemleri:**
+- Oyun genel olarak iyi.
+- Döktüğüm yer **anında** yeşillenmeli, kaşıkla bile küçük bir leke. Şu anki rastgele karo sırası döküm ile görüntü arasındaki bağı koparıyor.
+- Bölgenin içi daha ayrıntılı olmalı (daha çok, daha küçük karo).
+- İstediğim bölgeye dökebilmeliyim (kilit olmasın).
+- Bölgeler yan yana olsun, aralarında boş alan olmasın.
+- Bölge %90 sulanınca tamamen yeşillensin ve tamamlansın.
+- Referans: Roblox'taki "Clean the Moon". Oradan sadece **mekanik fikir** alınır, isim, görsel ve içerik alınmaz: araç neye değerse orası anında temizlenir, alan "boyanır". Araç genişliği ve taşıma kapasitesi yükseltilir.
+
+**G07'den:** M1'de mesafe gerilimi yoktu (3 bölge vahaya eşit uzaklıkta). M2 kap fiyat önerisi (Bucket 2.000, Watering Can 6.000, Jerrycan ~20.000, Barrel ~75.000, Tank Cart ~300.000) yeni harita ve yeşillenme modeli yüzünden sadece başlangıç noktasıdır, G13'te yeniden hesaplanır.
+
+### 8.2 Tasarım kararları
+- **Rojo (G08):** M2'nin başında kurulur. Bundan sonra kod repo'daki dosyalarda düzenlenir, Studio'ya Rojo ile gelir. Harita, UI nesneleri, Remotes, InputContexts ve StyleSheet place dosyasında kalır. Çalışma kuralları G08 raporundan sonra `KURALLAR.md`'ye eklenir.
+- **Elmas harita (G09):** vaha merkez hücrededir (su, mağaza, spawn). Bölgeler aynı boyutta kare hücrelerdir ve birbirine bitişiktir. Bölgenin halkası = vahaya Manhattan uzaklığı: halka 1 = 4 bölge (kuzey, doğu, güney, batı), halka 2 = 8 bölge, halka 3 = 12 (M3, şimdiden yer bırakılır). Hücre ve karo boyutu `GameConfig`'tedir. Öneri: hücre 80 stud, karo 4 stud → bölge başına 20x20 = 400 karo, 12 bölgede ~4.800 karo. Kesin değer G09'da performansa göre seçilir.
+- **Kilit yok:** `Unlocked`, kilit kenarı ve `ZoneLocked` hatası kaldırılır.
+- **Döküldüğü yerde yeşillenme (G10):** her karonun su ihtiyacı `Required / karo sayısı`. Döküm oyuncunun durduğu noktadan başlar: su önce ayak altındaki karoya, sonra mesafeye göre en yakın dolmamış karolara dağılır. Dolan karo hemen yeşile döner, kısmen dolan karo "ıslak kum" tonu alır. Su boşa gitmez: bir bölgede dolmamış karo kalmadıysa döküm reddedilir. Kaşık küçük bir leke, büyük kap büyük bir daire yeşertir.
+- **Tamamlanma:** `Progress >= Required * CompletionThreshold` (0.9, `GameConfig`). Kalan karolar dalga halinde yeşillenir, bonus `Required * CompletionBonusRatio` (değişmedi) çöldeki herkese verilir.
+- Karo durumu sunucuda tutulur ve host'un çöl verisine yazılır. Veri biçimi ve istemciye yayın yöntemi G10'da seçilir (DataStore boyutu ve replikasyon maliyeti raporlanır).
+- **Gelir:** 1 su = 1 Leaves. Yaprak çarpanı oyuncunun kazandığı tüm Leaves'e (döküm + bonus) uygulanır. Kesirli kısım kaybolmaz (G11'de çözülür).
+- **Geliştirme formülleri (G11):** yürüyüş hızı = taban × (1 + 0.08 × seviye); dolum süresi = taban × 0.93^seviye; kapasite = floor(taban × (1 + 0.10 × seviye)); Leaves çarpanı = 1 + 0.10 × seviye. Fiyat = taban fiyat × 1.6^seviye. Taban fiyatları G13 belirler.
+- **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
