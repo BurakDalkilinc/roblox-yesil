@@ -1,0 +1,168 @@
+# ÇÖLÜ YEŞİLLENDİR — Ana Plan
+
+> Bu dosya projenin tek doğru kaynağıdır. Uygulama sohbetleri bunu okur, **değiştirmez**.
+> Plan değişiklikleri sadece planlama sohbetinde yapılır.
+
+## 1. Oyun özeti
+- Tür: timeslop / incremental (yavaş ama tatmin edici ilerleme).
+- Stil: **low-poly**, canlı renkler (kum: sarı-turuncu, çimen: parlak yeşil, su: turkuaz).
+- Hikâye: Çölün ortasında bir vaha var. Oyuncular vahadan su taşıyarak çölü bölge bölge yeşillendirir.
+- Kaşıkla başlanır → daha büyük kaplar → en sonda otomasyon (pompa, kanal, fıskiye, yardımcı taşıyıcılar).
+- Oyun tek para birimi kullanır: **Yaprak 🍃**.
+- Gelir (gamepass vb.) **şimdilik yok**, M4'ten sonra düşünülecek.
+
+## 2. Ana döngü
+1. Oyuncu vahadaki suya girer → kabı **otomatik ve zamanla** dolar (kaşık hızlı, büyük kaplar daha uzun).
+2. Kuru bir bölgeye yürür → "Dök" aksiyonu (tık / dokunma / gamepad tuşu) → kap boşalır.
+3. Dökülen her 1 su = bölgeye +1 su ve oyuncuya +1 Yaprak.
+4. Bölgenin su ihtiyacı dolunca bölge **tamamlanır**: tamamen yeşillenir, bitkiler çıkar, bonus Yaprak verilir, komşu bölge açılır.
+5. Yaprakla kap / geliştirme alınır → daha uzak ve daha zor bölgeler.
+
+Gerilim: uzak bölgeler hem daha çok su ister hem daha uzun yürüyüş gerektirir. Bu oyuncuyu geliştirmeye, en sonunda otomasyona iter.
+
+## 3. Oyuncu akışı ve sunucu yapısı
+Deneyim (experience) **2 place**'ten oluşur:
+
+| Place | Görev |
+|---|---|
+| **Lobi** (başlangıç place'i) | Oyuncular "parti pedleri"ne girer. Ped 1–4 kişilik. Geri sayım biter veya "Başla"ya basılır → pedin üstündekiler **birlikte** oyun place'ine ışınlanır. |
+| **Çöl** (oyun place'i) | Asıl oyun. Her grup kendi **özel (reserved) sunucusuna** gider. |
+
+- Işınlama: `TeleportService:ReserveServer` + tek bir `TeleportAsync` çağrısında tüm grup (`TeleportOptions.ReservedServerId`). Roblox Party özelliğiyle gelenler (`Player.PartyId`) aynı pede yönlendirilebilir (M4).
+- Teleport verisinde **ev sahibi (host) UserId** gönderilir = pedi ilk başlatan oyuncu.
+- **Kaydetme kuralı:**
+  - **Çölün durumu** (bölgelerin ilerlemesi, otomasyon yapıları) → **host'a aittir**. Arkadaşlar host'un çölüne yardım eder.
+  - **Kişisel veriler** (Yaprak, sahip olunan kaplar, geliştirmeler) → her oyuncunun kendisine aittir.
+  - Tek başına giren oyuncu kendi çölünün host'udur.
+- ⚠️ Reserved server ışınlaması Studio'da çalışmaz, yayınlanmış oyun gerekir. Bu yüzden **önce Çöl place'i geliştirilir** ve teleport verisi yoksa oyuna giren ilk oyuncu host sayılır (Studio testi için). Lobi en son (M4) yapılır.
+
+## 4. İlerleme
+
+### 4.1 Kaplar (M1'de ilk 3, M2'de hepsi)
+| # | Kap | Kapasite (su) | Dolum süresi (sn) | Fiyat (🍃) |
+|---|---|---|---|---|
+| 1 | Kaşık | 1 | 0.5 | başlangıç |
+| 2 | Bardak | 5 | 1.5 | 25 |
+| 3 | Şişe | 15 | 2.5 | 150 |
+| 4 | Kova | 50 | 4 | 1.000 |
+| 5 | Sulama Kabı | 150 | 5 | 6.000 |
+| 6 | Bidon | 500 | 7 | 35.000 |
+| 7 | Varil | 2.000 | 10 | 200.000 |
+| 8 | El Arabası Tankı | 8.000 | 14 | 1.500.000 |
+
+Satın alınan kap kalıcıdır. Oyuncu sahip olduğu en iyi kabı otomatik kuşanır (ileride seçme eklenebilir).
+
+### 4.2 Karakter geliştirmeleri (M2)
+Her birinin seviyeleri vardır, fiyat her seviyede ~1.6x artar.
+- **Yürüyüş hızı** (+%8 / seviye, maks 10)
+- **Dolum hızı** (dolum süresi -%7 / seviye, maks 10)
+- **Taşıma bonusu** (kapasite +%10 / seviye, maks 10)
+- **Yaprak çarpanı** (+%10 / seviye, maks 10)
+
+### 4.3 Bölgeler
+- Vahanın etrafında halkalar halinde. Halka 1: 4 bölge, Halka 2: 8 bölge, Halka 3: 12 bölge… (M1'de sadece 3 bölge).
+- Her bölge **kare karo (tile) ızgarasıdır** (ör. 8x8 low-poly kum karosu). İlerleme arttıkça karolar rastgele sırayla kumdan çimene döner (ay temizleme hissi).
+- Bölge kilitliyse etrafında yarı saydam bir sınır vardır. Komşusu tamamlanınca açılır.
+- Tamamlanınca: bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
+- M1 bölge ihtiyaçları: Bölge 1 = 100, Bölge 2 = 400, Bölge 3 = 1.500. Sonrası her bölge ~x2.2.
+
+### 4.4 Otomasyon (M3)
+- **Kuyu/Pompa:** bir bölgenin yanına kurulur, saniyede X su üretir (o bölgeyi kendi sular).
+- **Kanal / boru hattı:** vahadan bölgeye su taşır, yürüme ihtiyacını kaldırır.
+- **Fıskiye:** tamamlanmış bölgede durarak komşu bölgeye yavaşça su verir.
+- **Yardımcı taşıyıcı (deve / robot NPC):** vaha ile hedef bölge arasında gidip gelir.
+- **Pasif gelir:** tamamlanmış bölgeler saniyede Yaprak üretir (meyve ağaçları). Çevrimdışı kazanç: max 8 saat, %50 verim.
+
+### 4.5 Uzun vade (M5)
+- Tüm çöl yeşilince **Yeniden Doğuş (Rebirth)**: çöl ve kaplar sıfırlanır, kalıcı Yaprak çarpanı + yeni, daha büyük bir çöl haritası.
+
+## 5. Teknik mimari
+
+### 5.1 Genel kurallar
+- **Sunucu otoriterdir.** İstemci sadece "dökmek istiyorum" der. Sunucu kontrol eder: oyuncu bölgede mi, kabında su var mı, bölge açık mı. Para, su ve ilerleme hesapları **yalnızca sunucuda** yapılır.
+- RemoteEvent'lere gelen her veri doğrulanır, sıklık sınırı uygulanır (spam koruması).
+- Tüm denge sayıları `Config` modüllerinde durur. Kodun içine sayı gömülmez.
+- Girdi için **Input Action System** (`InputContext` / `InputAction`) kullanılır, `ContextActionService` / `UserInputService.InputBegan` değil.
+- Yürüyüş hızı yükseltmesi için önce `get_best_practices` ile **Character Controller Library** kontrol edilir. `Humanoid.WalkSpeed` sadece o kullanılamıyorsa kullanılır.
+- Ses: **Audio API** (`AudioPlayer`, `AudioEmitter`). Eski `Sound` kullanılmaz.
+- UI için mobil/PC ayrımı `UserInputService.PreferredInput` ile yapılır.
+- DataStore anahtarları **UserId** içerir: `player_<UserId>`, `desert_<UserId>`.
+- Her uygulama sohbeti kod yazmadan önce Roblox Studio MCP'de `get_best_practices` çağırmalıdır.
+
+### 5.2 Klasör yapısı (Studio içinde)
+```
+ReplicatedStorage
+  Shared
+    Config
+      ContainersConfig   (ModuleScript) kap tablosu
+      ZonesConfig        (ModuleScript) bölge tanımları, ihtiyaçlar, komşuluk
+      UpgradesConfig     (ModuleScript) M2
+      GameConfig         (ModuleScript) genel sabitler (dökme menzili, bonus oranı, autosave süresi)
+    Util
+      Format             (ModuleScript) sayı biçimleme: 1500 -> "1.5K"
+  Remotes (Folder)
+    PourRequest   (RemoteEvent)  istemci -> sunucu
+    BuyContainer  (RemoteFunction) istemci -> sunucu
+    Notify        (RemoteEvent)  sunucu -> istemci (bildirim / efekt)
+
+ServerScriptService
+  Main (Script)  servisleri sırayla başlatır
+  Services
+    DataService     oyuncu + çöl verisi yükleme/kaydetme, autosave, BindToClose
+    SessionService  host'u belirler (teleport verisi veya ilk giren)
+    WaterService    dolum (vahada bekleme) ve dökme mantığı
+    ZoneService     bölge ilerlemesi, karo renklendirme, açma/tamamlama
+    ShopService     kap satın alma (M2'de geliştirmeler)
+
+StarterPlayer
+  StarterPlayerScripts
+    ClientMain (LocalScript)  controller'ları başlatır
+    Controllers
+      InputController   Dök aksiyonu (Input Action System)
+      HUDController     Yaprak, kap doluluk çubuğu, bölge %'si
+      ShopController    mağaza arayüzü
+
+StarterGui
+  HUD (ScreenGui), Shop (ScreenGui)
+
+Workspace
+  Map
+    Oasis (Model)   içinde "WaterArea" (dolum bölgesi, CanCollide=false, saydam)
+    Zones (Folder)
+      Zone_1 (Model)  Tiles (Folder) + Bounds (Part, bölge sınırı) + Attributes: ZoneId
+      Zone_2 ...
+    Shop (Model)    vaha yanında, ProximityPrompt ile açılır
+```
+
+### 5.3 Oyuncu durumunu tutma
+- Anlık durum (kaptaki su, kuşanılan kap) sunucuda tutulur ve `Player` üzerinde **Attribute** olarak yayınlanır: `Water`, `Capacity`, `Container`. Yaprak `leaderstats` + Attribute `Leaves`.
+- Bölge ilerlemesi `Zone_X` modelinde Attribute olarak tutulur: `Progress`, `Required`, `Unlocked`, `Completed`. İstemci UI'ı bunları dinler, ayrı remote gerekmez.
+
+### 5.4 Veri şemaları
+```lua
+-- player_<UserId>
+{ Version = 1, Leaves = 0, OwnedContainers = { "Spoon" }, Upgrades = {}, Stats = { TotalPoured = 0 } }
+
+-- desert_<UserId>  (host'un çölü)
+{ Version = 1, Zones = { ["1"] = { Progress = 0, Completed = false } }, Structures = {} }
+```
+
+## 6. Kilometre taşları
+- **M1 — Oynanabilir çekirdek:** harita iskeleti, vaha, 3 bölge, doldur/dök, Yaprak, 3 kap, mağaza, kayıt.
+- **M2 — İlerleme:** 8 kap, karakter geliştirmeleri, halka 1-2 (12 bölge), yeşillenme efektleri, bitkiler.
+- **M3 — Otomasyon:** pompa, kanal, fıskiye, NPC taşıyıcı, pasif ve çevrimdışı gelir.
+- **M4 — Lobi ve cila:** lobi place'i, parti pedleri, teleport, ses, parçacıklar, UI cilası, Party API.
+- **M5 — Rebirth** ve sonraki çöller. Sonra gelir modeli.
+
+## 7. Görev listesi
+Görev dosyaları `GOREVLER/` klasöründedir. Sırayla yapılır.
+
+| Görev | Konu | Durum |
+|---|---|---|
+| G01 | Proje iskeleti, Config modülleri, harita iskeleti (vaha + 3 bölge) | ⏳ hazır |
+| G02 | DataService + SessionService (kayıt) | planlanacak |
+| G03 | WaterService + InputController (doldur / dök) | planlanacak |
+| G04 | ZoneService (ilerleme, karo yeşillenmesi, açma) | planlanacak |
+| G05 | HUD | planlanacak |
+| G06 | Mağaza (ShopService + ShopController) | planlanacak |
+| G07 | M1 test turu ve denge | planlanacak |
