@@ -146,6 +146,12 @@ Workspace
     SpawnLocation
 ```
 
+### 5.2.0 Repo ve Rojo (G08'de kuruldu)
+- Rokit 1.2.0 + Rojo 7.7.1 (`rokit.toml`'da sabit). `default.project.json` sadece script kapsayıcılarını eşler: `ReplicatedStorage/Shared` → `src/shared`, `ServerScriptService` → `src/server`, `StarterPlayer/StarterPlayerScripts` → `src/client`.
+- Her düğümde ve her alt klasörün `init.meta.json`'unda `ignoreUnknownInstances: true` vardır. Rojo bu ayarı miras bırakmaz, yeni klasörde de eklenmelidir.
+- `.gitattributes` kod dosyalarını LF'ye sabitler (`core.autocrlf=true` yüzünden). Script'ler için `.meta.json` yoktur.
+- Harita ve UI `togreen.rbxl`'de kalır. Çalışma kuralları `KURALLAR.md` 2a'dadır.
+
 ### 5.2.1 Config modüllerinin yapısı (G01'de kuruldu)
 - `ContainersConfig.List` (sıralı dizi), `ContainersConfig.ById[id]`, `ContainersConfig.GetNext(id)` (son kapta `nil`). Kaşık'ın fiyatı 0.
 - `ZonesConfig.List`, `ZonesConfig.ById[id]`.
@@ -231,8 +237,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G05 | HUD | Sonnet 5.5 | ✅ bitti |
 | G06 | Mağaza (ShopService + ShopController) | Sonnet 5.5 | ✅ bitti |
 | G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ✅ bitti |
-| G08 | Rojo kurulumu: script'ler repo'da `.luau` dosyası | Opus 5.5 | ⏳ sırada |
-| G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | bekliyor |
+| G08 | Rojo kurulumu: script'ler repo'da `.luau` dosyası | Opus 5.5 | ✅ bitti |
+| G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ⏳ sırada |
 | G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | bekliyor |
 | G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | bekliyor |
 | G12 | Yeşillenme efektleri ve halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
