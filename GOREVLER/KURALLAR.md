@@ -12,7 +12,7 @@
 7. `PLAN.md`'yi değiştirme. Plan değişikliği sadece planlama sohbetinde yapılır.
 8. Bitince Studio'yu kaydet (`save_place`).
 9. **Git:** Commit mesajlarında, PR'larda ve dosyalarda hiçbir Claude/AI izi olmayacak ("Co-Authored-By: Claude", "Generated with Claude Code" vb. **ekleme**). Commit mesajı kısa ve Türkçe olsun, örneğin `G02: kayıt sistemi`. Yazar kimliğini değiştirme. Commit at ama **push yapma**; push'u kullanıcı veya planlama sohbeti yapar.
-10. **Rapor** (planlama sohbetine götürülecek, kısa tut, kod yapıştırma):
+10. **Rapor:** Raporu `RAPORLAR/Gxx.md` dosyasına yaz (ör. `RAPORLAR/G08.md`), rapor commit'e dahil olsun. Aynı raporu son mesajında da ver. Planlama sohbeti raporu bu dosyadan okur. Kısa tut, kod yapıştırma:
     1. Bitti kriterlerinin durumu
     2. Plandan sapmalar ve nedenleri
     3. Sorunlar ve öneriler
