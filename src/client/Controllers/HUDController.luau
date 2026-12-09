@@ -1,0 +1,333 @@
+-- HUDController (G05): Leaves sayacı, kap paneli, bölge paneli, toast ve afiş.
+-- HUD sadece gösterir: hiçbir değer hesaplanmaz veya sunucuya gönderilmez.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
+local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
+local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
+local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
+local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
+
+-- UI sabitleri (denge sayısı değildir)
+local COUNT_TIME = 0.3 -- Leaves sayma süresi
+local FILL_TWEEN = 0.2 -- su çubuğu akışı
+local TOAST_TIME = 1.5
+local FLOAT_MERGE = 0.25 -- "+N" birleştirme penceresi
+local FLOAT_TIME = 0.9
+local BANNER_TIME = 2.5
+local HINT_HIDE_POURED = 50 -- bu kadar su dökülünce ipucu gizlenir (TotalPoured)
+local ZONE_POLL = 0.1
+
+local TOAST_TEXT = {
+	Empty = "Your container is empty",
+	NotInZone = "Stand on a zone to pour",
+	ZoneLocked = "This zone is locked",
+	ZoneComplete = "This zone is already green",
+	NotEnough = "Not enough Leaves",
+	PurchaseFailed = "Purchase failed",
+	NewContainer = "New container available!",
+}
+
+local HUDController = {}
+
+local player = Players.LocalPlayer
+local hud: ScreenGui
+local notifications: ScreenGui -- toast, "+N" ve afiş; DisplayOrder 10, her zaman en üstte
+local ui = {}
+local shownLeaves = 0
+local pulseTween: Tween? = nil
+local activeToasts = {} -- [key] = { Frame, ExpireAt }
+local pendingFloat = 0
+local floatScheduled = false
+local bannerToken = 0
+local announced = {} -- [kapId] = true; "yeni kap" toast'u kap başına bir kez
+
+local function fmt(n: number): string
+	return Format.Number(math.floor(n + 0.5))
+end
+
+-- ===== Leaves =====
+local function updateLeaves(instant: boolean)
+	local leaves = player:GetAttribute("Leaves") or 0
+	local from = shownLeaves
+	shownLeaves = leaves
+	if instant or leaves == from then
+		ui.LeavesValue.Text = fmt(leaves)
+	else
+		UIAnim.CountTo(ui.LeavesValue, from, leaves, COUNT_TIME, fmt)
+		if leaves > from then
+			UIAnim.Pop(ui.LeavesPop, 0.12)
+		end
+	end
+end
+
+-- ===== Kap paneli =====
+local function updateContainer()
+	local id = player:GetAttribute("Container")
+	local def = if id then ContainersConfig.ById[id] else nil
+	ui.ContainerName.Text = if def then def.DisplayName else ""
+	local capacity = player:GetAttribute("Capacity") or 0
+	local water = player:GetAttribute("Water") or 0
+	ui.WaterCount.Text = Format.Number(math.floor(water)) .. " / " .. Format.Number(capacity)
+	local ratio = if capacity > 0 then math.clamp(water / capacity, 0, 1) else 0
+	UIAnim.Tween(ui.WaterFill, FILL_TWEEN, { Size = UDim2.fromScale(ratio, 1) }, Enum.EasingStyle.Linear)
+
+	local full = capacity > 0 and water >= capacity
+	ui.Hint.Text = if full then "Pour it on a zone" else "Fill up at the oasis"
+	ui.Hint.Visible = (player:GetAttribute("TotalPoured") or 0) < HINT_HIDE_POURED
+
+	-- Dolunca nabız
+	if full and not pulseTween then
+		pulseTween = game:GetService("TweenService"):Create(ui.WaterFill, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = Color3.fromRGB(190, 255, 250) })
+		pulseTween:Play()
+	elseif not full and pulseTween then
+		pulseTween:Cancel()
+		pulseTween = nil
+		ui.WaterFill.BackgroundColor3 = ui.WaterFillColor
+	end
+
+	-- Pour butonu: boşken soluk
+	if ui.PourButton then
+		local empty = water < 1
+		ui.PourButton.BackgroundTransparency = if empty then 0.55 else 0
+		ui.PourButton.TextTransparency = if empty then 0.4 else 0
+	end
+end
+
+-- ===== Bölge paneli =====
+local function findZoneAt(position: Vector3): Model?
+	local zones = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Zones")
+	if not zones then
+		return nil
+	end
+	for _, zone in zones:GetChildren() do
+		local bounds = zone:FindFirstChild("Bounds")
+		if bounds and bounds:IsA("BasePart") then
+			local rel = bounds.CFrame:PointToObjectSpace(position)
+			local half = bounds.Size / 2
+			if math.abs(rel.X) <= half.X and math.abs(rel.Y) <= half.Y and math.abs(rel.Z) <= half.Z then
+				return zone :: Model
+			end
+		end
+	end
+	return nil
+end
+
+local function updateZonePanel()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local zone = if root then findZoneAt((root :: BasePart).Position) else nil
+	local panel = ui.ZonePanel
+	if not zone then
+		panel.Visible = false
+		return
+	end
+	panel.Visible = true
+	local id = zone:GetAttribute("ZoneId")
+	local def = if id then ZonesConfig.ById[id] else nil
+	ui.ZoneName.Text = if def then def.DisplayName else zone.Name
+	local required = zone:GetAttribute("Required") or 0
+	local progress = zone:GetAttribute("Progress") or 0
+	local completed = zone:GetAttribute("Completed") == true
+	local unlocked = zone:GetAttribute("Unlocked") == true
+	local ratio = if completed then 1 else math.clamp(progress / math.max(required, 1), 0, 1)
+	if completed then
+		ui.ZoneStatus.Text = "Complete"
+	elseif not unlocked then
+		ui.ZoneStatus.Text = "Locked"
+	else
+		ui.ZoneStatus.Text = string.format("%d%%", math.floor(ratio * 100))
+	end
+	ui.ZoneProgress.Text = Format.Number(if completed then required else progress) .. " / " .. Format.Number(required)
+	UIAnim.Tween(ui.ZoneFill, 0.2, { Size = UDim2.fromScale(ratio, 1) })
+end
+
+-- ===== Toast =====
+local function showToast(key: string, message: string)
+	local now = os.clock()
+	local active = activeToasts[key]
+	if active then
+		active.ExpireAt = now + TOAST_TIME
+		return
+	end
+	local toast = ui.ToastTemplate:Clone()
+	toast.Name = "Toast_" .. key
+	toast.Visible = true
+	toast.GroupTransparency = 1
+	toast.Label.Text = message
+	toast.Parent = ui.ToastHolder
+	local entry = { Frame = toast, ExpireAt = now + TOAST_TIME }
+	activeToasts[key] = entry
+	UIAnim.Tween(toast, 0.15, { GroupTransparency = 0 })
+	task.spawn(function()
+		while os.clock() < entry.ExpireAt do
+			task.wait(0.05)
+		end
+		activeToasts[key] = nil
+		UIAnim.Tween(toast, 0.2, { GroupTransparency = 1 }).Completed:Wait()
+		toast:Destroy()
+	end)
+end
+
+-- Başka controller'lar için: TOAST_TEXT'teki anahtarla toast gösterir.
+function HUDController:Toast(key: string)
+	local text = TOAST_TEXT[key]
+	if text then
+		showToast(key, text)
+	end
+end
+
+-- Leaves sıradaki kabın fiyatına yetince bir kez bildirir.
+local function checkNewContainer()
+	local raw = player:GetAttribute("OwnedContainers")
+	if type(raw) ~= "string" then
+		return
+	end
+	local best = nil
+	for id in string.gmatch(raw, "[^,]+") do
+		local def = ContainersConfig.ById[id]
+		if def and (not best or def.Order > best.Order) then
+			best = def
+		end
+	end
+	local nextDef = if best then ContainersConfig.GetNext(best.Id) else nil
+	if nextDef and not announced[nextDef.Id] and (player:GetAttribute("Leaves") or 0) >= nextDef.Price then
+		announced[nextDef.Id] = true
+		HUDController:Toast("NewContainer")
+	end
+end
+
+-- ===== "+N" yüzen yazı =====
+local function flushFloat()
+	floatScheduled = false
+	local amount = pendingFloat
+	pendingFloat = 0
+	if amount <= 0 then
+		return
+	end
+	local label = Instance.new("TextLabel")
+	label.Text = "+" .. Format.Number(amount)
+	label.Size = UDim2.fromScale(0.8, 0.6)
+	label.Position = UDim2.fromScale(0.6, 0.9)
+	label.AnchorPoint = Vector2.new(0, 0.5)
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.ZIndex = 5
+	label.Parent = ui.Floaters
+	label:AddTag("Text")
+	label:AddTag("Leaf")
+	UIAnim.Tween(label, FLOAT_TIME, { Position = UDim2.fromScale(0.6, -0.4), TextTransparency = 1, TextStrokeTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Once(function()
+		label:Destroy()
+	end)
+end
+
+local function onPoured(amount: number)
+	pendingFloat += amount
+	if not floatScheduled then
+		floatScheduled = true
+		task.delay(FLOAT_MERGE, flushFloat)
+	end
+end
+
+-- ===== Afiş =====
+local function showBanner(zoneId: number, bonus: number)
+	local banner = ui.Banner
+	local def = ZonesConfig.ById[zoneId]
+	banner.ZoneName.Text = if def then def.DisplayName else ""
+	banner.Bonus.Text = "+" .. Format.Number(bonus)
+	bannerToken += 1
+	local token = bannerToken
+	local restPos = UDim2.fromScale(0.5, 0.16)
+	banner.Position = UDim2.fromScale(0.5, -0.1)
+	banner.GroupTransparency = 1
+	banner.Visible = true
+	UIAnim.Tween(banner, 0.45, { Position = restPos, GroupTransparency = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	task.delay(BANNER_TIME, function()
+		if bannerToken ~= token then
+			return
+		end
+		local out = UIAnim.Tween(banner, 0.35, { Position = UDim2.fromScale(0.5, -0.1), GroupTransparency = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		out.Completed:Once(function()
+			if bannerToken == token then
+				banner.Visible = false
+			end
+		end)
+	end)
+end
+
+local function onNotify(payload)
+	if type(payload) ~= "table" then
+		return
+	end
+	if payload.Type == "Poured" then
+		onPoured(payload.Amount or 0)
+	elseif payload.Type == "Error" then
+		HUDController:Toast(payload.Key)
+	elseif payload.Type == "ZoneCompleted" then
+		showBanner(payload.ZoneId, payload.Bonus or 0)
+	end
+end
+
+function HUDController:Init()
+	local playerGui = player:WaitForChild("PlayerGui")
+	hud = playerGui:WaitForChild("HUD") :: ScreenGui
+	local leaves = hud:WaitForChild("LeavesCounter")
+	local cp = hud:WaitForChild("ContainerPanel")
+	local zp = hud:WaitForChild("ZonePanel")
+	notifications = playerGui:WaitForChild("Notifications") :: ScreenGui
+	ui.LeavesValue = leaves:WaitForChild("Value")
+	ui.LeavesPop = leaves:WaitForChild("Pop")
+	ui.Floaters = notifications:WaitForChild("FloatAnchor"):WaitForChild("Floaters")
+	ui.ContainerName = cp:WaitForChild("Name")
+	ui.WaterCount = cp:WaitForChild("Count")
+	ui.WaterFill = cp:WaitForChild("WaterBar"):WaitForChild("Fill")
+	ui.Hint = cp:WaitForChild("Hint")
+	ui.ZonePanel = zp
+	ui.ZoneName = zp:WaitForChild("Name")
+	ui.ZoneStatus = zp:WaitForChild("Status")
+	ui.ZoneFill = zp:WaitForChild("ProgressBar"):WaitForChild("Fill")
+	ui.ZoneProgress = zp:WaitForChild("Progress")
+	ui.ToastHolder = notifications:WaitForChild("ToastHolder")
+	ui.ToastTemplate = ui.ToastHolder:WaitForChild("ToastTemplate")
+	ui.Banner = notifications:WaitForChild("Banner")
+	local pb = playerGui:FindFirstChild("PourButton")
+	ui.PourButton = if pb then pb:FindFirstChild("Button") else nil
+end
+
+function HUDController:Start()
+	-- StyleSheet uygulandıktan sonra gerçek renk okunur (nabız bitişinde geri dönmek için).
+	task.defer(function()
+		ui.WaterFillColor = ui.WaterFill.BackgroundColor3
+	end)
+	ui.WaterFillColor = Color3.fromRGB(48, 214, 204)
+
+	updateLeaves(true)
+	updateContainer()
+	player:GetAttributeChangedSignal("Leaves"):Connect(function()
+		updateLeaves(false)
+		updateContainer()
+		checkNewContainer()
+	end)
+	for _, attr in { "Container", "Capacity", "Water", "TotalPoured" } do
+		player:GetAttributeChangedSignal(attr):Connect(updateContainer)
+	end
+	player:GetAttributeChangedSignal("OwnedContainers"):Connect(checkNewContainer)
+	checkNewContainer()
+
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc >= ZONE_POLL then
+			acc = 0
+			updateZonePanel()
+		end
+	end)
+
+	Notify.OnClientEvent:Connect(onNotify)
+end
+
+return HUDController

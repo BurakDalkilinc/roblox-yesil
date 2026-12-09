@@ -1,0 +1,4 @@
+*.luau text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.rbxl binary

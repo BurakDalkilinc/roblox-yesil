@@ -1,0 +1,629 @@
+-- DataService: oyuncu ve çöl verisini yükler/kaydeder (PLAN.md 5.4).
+-- Oturum kilidi verinin içinde `_lock = { JobId, Time }` olarak tutulur ve hep UpdateAsync ile yazılır.
+-- Place yayınlanmamışsa ya da Studio API erişimi kapalıysa bellek içi (mock) depo kullanılır.
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
+local GameConfig = require(Config:WaitForChild("GameConfig"))
+local Signal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Signal"))
+local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
+
+-- Teknik sabitler (denge sayısı değil)
+local PLAYER_STORE_NAME = "PlayerData_v1"
+local DESERT_STORE_NAME = "DesertData_v1"
+local DATA_VERSION = 1
+local LOCK_TIMEOUT = 300 -- sn; bu süreden eski kilit sahipsiz sayılır
+local LOCK_RETRY_DELAY = 5 -- sn
+local LOCK_RETRY_COUNT = 4 -- ilk denemeden sonra; toplam ~20 sn
+local CALL_ATTEMPTS = 3
+local SHUTDOWN_BUDGET = 25 -- sn
+
+local KICK_LOCKED = "Your data is still open in another server. Please rejoin in a few seconds."
+local KICK_LOAD_FAILED = "We could not load your data. Please rejoin."
+
+-- Studio'da game.JobId boş olduğu için yedek olarak GUID kullanılır.
+local SESSION_ID = if game.JobId ~= "" then game.JobId else "studio-" .. HttpService:GenerateGUID(false)
+
+------------------------------------------------------------------------
+-- Küçük yardımcılar
+------------------------------------------------------------------------
+
+
+local function deepCopy(value)
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for k, v in value do
+		copy[k] = deepCopy(v)
+	end
+	return copy
+end
+
+local function isArray(t)
+	return type(t) == "table" and (#t > 0 or next(t) == nil)
+end
+
+-- Eksik alanları varsayılanla doldurur; tipi yanlış olan alanı varsayılanla değiştirir.
+local function reconcile(data, template)
+	for key, default in template do
+		local current = data[key]
+		if current == nil or type(current) ~= type(default) then
+			data[key] = deepCopy(default)
+		elseif type(default) == "table" and not isArray(default) then
+			reconcile(current, default)
+		end
+	end
+	return data
+end
+
+local function isValidAmount(amount)
+	return type(amount) == "number" and amount == amount and amount >= 0 and amount < math.huge
+end
+
+local function playerTemplate()
+	return {
+		Version = DATA_VERSION,
+		Leaves = 0,
+		OwnedContainers = { GameConfig.StartingContainer },
+		Upgrades = {},
+		Stats = { TotalPoured = 0 },
+	}
+end
+
+local function desertTemplate()
+	local zones = {}
+	for _, zone in ZonesConfig.List do
+		zones[tostring(zone.Id)] = { Progress = 0, Completed = false }
+	end
+	return {
+		Version = DATA_VERSION,
+		Zones = zones,
+		Structures = {},
+	}
+end
+
+-- İleride sürüm yükseltmeleri burada yapılır (data.Version < DATA_VERSION).
+local function migrate(data)
+	if type(data.Version) ~= "number" or data.Version < DATA_VERSION then
+		data.Version = DATA_VERSION
+	end
+	return data
+end
+
+local function preparePlayerData(raw)
+	local data = if type(raw) == "table" then raw else {}
+	data._lock = nil
+	migrate(data)
+	reconcile(data, playerTemplate())
+	if not isValidAmount(data.Leaves) then
+		data.Leaves = 0
+	end
+	data.Leaves = math.floor(data.Leaves)
+	if not table.find(data.OwnedContainers, GameConfig.StartingContainer) then
+		table.insert(data.OwnedContainers, 1, GameConfig.StartingContainer)
+	end
+	return data
+end
+
+local function prepareDesertData(raw)
+	local data = if type(raw) == "table" then raw else {}
+	data._lock = nil
+	migrate(data)
+	reconcile(data, desertTemplate())
+	return data
+end
+
+------------------------------------------------------------------------
+-- Depo katmanı (gerçek veya mock)
+------------------------------------------------------------------------
+
+local function newMockStore()
+	local entries = {}
+	local store = {}
+	function store:GetAsync(key)
+		return deepCopy(entries[key])
+	end
+	function store:UpdateAsync(key, transform)
+		local result = transform(deepCopy(entries[key]))
+		if result ~= nil then
+			entries[key] = deepCopy(result)
+		end
+		return deepCopy(result)
+	end
+	return store
+end
+
+local usingMock = false
+local realConfirmed = false
+local stores = {} -- [ad] = gerçek depo
+local mockStores = {} -- [ad] = mock depo
+
+local function switchToMock()
+	if not usingMock then
+		usingMock = true
+		warn("[DataService] MOCK depo kullanılıyor, veri kalıcı değil")
+	end
+end
+
+local function getStore(name)
+	if usingMock then
+		mockStores[name] = mockStores[name] or newMockStore()
+		return mockStores[name]
+	end
+	if not stores[name] then
+		local ok, store = pcall(function()
+			return DataStoreService:GetDataStore(name)
+		end)
+		if not ok then
+			switchToMock()
+			return getStore(name)
+		end
+		stores[name] = store
+	end
+	return stores[name]
+end
+
+local function isNoAccessError(err)
+	local msg = tostring(err)
+	return msg:find("StudioAccessToApisNotAllowed") ~= nil
+		or msg:find("publish") ~= nil
+		or msg:find("API Services") ~= nil
+		or msg:find("403") ~= nil
+end
+
+-- Bir depo çağrısını pcall + üstel geri çekilmeyle en fazla CALL_ATTEMPTS kez dener.
+-- fn(store) tam durumu yazdığı için tekrar çalıştırmak güvenlidir.
+local function callStore(storeName, fn)
+	local lastErr
+	for attempt = 1, CALL_ATTEMPTS do
+		local ok, result = pcall(fn, getStore(storeName))
+		if ok then
+			if not usingMock then
+				realConfirmed = true
+			end
+			return true, result
+		end
+		lastErr = result
+		if not usingMock and not realConfirmed and isNoAccessError(result) then
+			-- İlk çağrıda erişim yok: mock'a geç ve hemen tekrar dene.
+			switchToMock()
+			local okMock, mockResult = pcall(fn, getStore(storeName))
+			if okMock then
+				return true, mockResult
+			end
+			lastErr = mockResult
+		end
+		if attempt < CALL_ATTEMPTS then
+			task.wait(2 ^ attempt + math.random())
+		end
+	end
+	warn("[DataService] depo çağrısı başarısız:", storeName, lastErr)
+	return false, lastErr
+end
+
+-- Anahtarı bu sunucu adına kilitler. Dönüş: "ok", veri | "locked" | "error"
+local function claimKey(storeName, key, userIds)
+	for attempt = 0, LOCK_RETRY_COUNT do
+		local status, loaded
+		local ok = callStore(storeName, function(store)
+			return store:UpdateAsync(key, function(old)
+				status, loaded = nil, nil -- geri çağırma birden fazla kez çalışabilir
+				local record = if type(old) == "table" then old else {}
+				local lock = record._lock
+				if
+					type(lock) == "table"
+					and lock.JobId ~= SESSION_ID
+					and type(lock.Time) == "number"
+					and os.time() - lock.Time < LOCK_TIMEOUT
+				then
+					status = "locked"
+					return nil -- yazmayı iptal et
+				end
+				loaded = deepCopy(record)
+				record._lock = { JobId = SESSION_ID, Time = os.time() }
+				status = "ok"
+				return record, userIds
+			end)
+		end)
+		if not ok then
+			return "error"
+		end
+		if status == "ok" then
+			return "ok", loaded
+		end
+		if attempt < LOCK_RETRY_COUNT then
+			task.wait(LOCK_RETRY_DELAY)
+		end
+	end
+	return "locked"
+end
+
+-- Veriyi kilit hala bizdeyse yazar. Dönüş: "ok" | "lost" | "error"
+local function writeKey(storeName, key, snapshot, release, userIds)
+	local status
+	local ok = callStore(storeName, function(store)
+		return store:UpdateAsync(key, function(old)
+			status = nil
+			local lock = type(old) == "table" and old._lock
+			if type(lock) ~= "table" or lock.JobId ~= SESSION_ID then
+				status = "lost"
+				return nil -- sahipliği kaybettik: eski veriyi asla yazma
+			end
+			snapshot._lock = if release then nil else { JobId = SESSION_ID, Time = os.time() }
+			status = "ok"
+			return snapshot, userIds
+		end)
+	end)
+	if not ok then
+		return "error"
+	end
+	return status or "error"
+end
+
+-- Aynı profil için kayıtları sıraya sokar.
+local function exclusive(holder, fn)
+	while holder.Saving do
+		task.wait()
+	end
+	holder.Saving = true
+	local ok, result = pcall(fn)
+	holder.Saving = false
+	if not ok then
+		warn("[DataService]", result)
+		return nil
+	end
+	return result
+end
+
+------------------------------------------------------------------------
+-- Servis
+------------------------------------------------------------------------
+
+local DataService = {}
+DataService.ProfileLoaded = Signal.new()
+
+local profiles = {} -- [Player] = { Data, Dirty, LastSave, Saving, Released }
+local loading = {} -- [Player] = true
+local desert = nil -- { HostUserId, Data, Dirty, ReadOnly, LastSave, Saving, Released }
+
+local function playerKey(userId)
+	return "player_" .. userId
+end
+
+local function desertKey(userId)
+	return "desert_" .. userId
+end
+
+local function updateLeavesDisplay(player, leaves)
+	player:SetAttribute("Leaves", leaves)
+	local stats = player:FindFirstChild("leaderstats")
+	local value = stats and stats:FindFirstChild("Leaves")
+	if value then
+		value.Value = leaves
+	end
+end
+
+-- Sahip olunan kapları istemciye virgüllü liste olarak bildirir ("Spoon,Cup").
+local function publishOwned(player, data)
+	player:SetAttribute("OwnedContainers", table.concat(data.OwnedContainers, ","))
+end
+
+local function savePlayer(userId, profile, release)
+	return exclusive(profile, function()
+		if profile.Released then
+			return "released"
+		end
+		local wasDirty = profile.Dirty
+		profile.Dirty = false
+		local snapshot = deepCopy(profile.Data)
+		local status = writeKey(PLAYER_STORE_NAME, playerKey(userId), snapshot, release, { userId })
+		if status == "ok" then
+			profile.LastSave = os.time()
+			if release then
+				profile.Released = true
+			end
+		elseif status == "lost" then
+			warn("[DataService] oyuncu kilidi kayboldu, kayıt durduruldu:", userId)
+			profile.Released = true
+		else
+			profile.Dirty = profile.Dirty or wasDirty
+		end
+		return status
+	end)
+end
+
+local function onPlayerAdded(player)
+	if profiles[player] or loading[player] then
+		return
+	end
+	loading[player] = true
+	local userId = player.UserId
+	local status, raw = claimKey(PLAYER_STORE_NAME, playerKey(userId), { userId })
+	loading[player] = nil
+
+	if status == "locked" then
+		player:Kick(KICK_LOCKED)
+		return
+	elseif status ~= "ok" then
+		-- Yükleme hatası yeni oyuncu sayılmaz; varsayılan veri gerçek verinin üzerine yazılmasın.
+		player:Kick(KICK_LOAD_FAILED)
+		return
+	end
+
+	local profile = {
+		Data = preparePlayerData(raw),
+		Dirty = false,
+		LastSave = os.time(),
+		Saving = false,
+		Released = false,
+	}
+
+	if player.Parent ~= Players then
+		-- Yükleme sürerken çıktı: kilidi hemen bırak.
+		savePlayer(userId, profile, true)
+		return
+	end
+
+	profiles[player] = profile
+
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+	local leavesValue = Instance.new("IntValue")
+	leavesValue.Name = "Leaves"
+	leavesValue.Value = profile.Data.Leaves
+	leavesValue.Parent = leaderstats
+	leaderstats.Parent = player
+
+	player:SetAttribute("Leaves", profile.Data.Leaves)
+	player:SetAttribute("TotalPoured", profile.Data.Stats.TotalPoured)
+	publishOwned(player, profile.Data)
+	player:SetAttribute("DataLoaded", true)
+	DataService.ProfileLoaded:Fire(player, profile.Data)
+end
+
+local function onPlayerRemoving(player)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	local userId = player.UserId -- yield'den önce oku
+	savePlayer(userId, profile, true)
+	if profiles[player] == profile then
+		profiles[player] = nil
+	end
+end
+
+-- Arayuz -----------------------------------------------------------------
+
+function DataService:GetData(player)
+	local profile = profiles[player]
+	return profile and profile.Data or nil
+end
+
+function DataService:WaitForData(player)
+	while true do
+		local profile = profiles[player]
+		if profile then
+			return profile.Data
+		end
+		if player.Parent ~= Players then
+			return nil
+		end
+		task.wait(0.1)
+	end
+end
+
+function DataService:MarkDirty(player)
+	local profile = profiles[player]
+	if profile then
+		profile.Dirty = true
+	end
+end
+
+function DataService:AddLeaves(player, amount)
+	local profile = profiles[player]
+	if not profile or not isValidAmount(amount) then
+		return false
+	end
+	amount = math.floor(amount)
+	if amount == 0 then
+		return true
+	end
+	profile.Data.Leaves += amount
+	profile.Dirty = true
+	updateLeavesDisplay(player, profile.Data.Leaves)
+	return true
+end
+
+function DataService:TrySpendLeaves(player, amount)
+	local profile = profiles[player]
+	if not profile or not isValidAmount(amount) then
+		return false
+	end
+	amount = math.floor(amount)
+	if profile.Data.Leaves < amount then
+		return false
+	end
+	if amount == 0 then
+		return true
+	end
+	profile.Data.Leaves -= amount
+	profile.Dirty = true
+	updateLeavesDisplay(player, profile.Data.Leaves)
+	return true
+end
+
+-- Sahip olunan kap listesi değişince attribute'u yeniler (ShopService çağırır).
+function DataService:PublishOwned(player)
+	local profile = profiles[player]
+	if profile then
+		publishOwned(player, profile.Data)
+	end
+end
+
+-- Dökülen su istatistiğini artırır ve TotalPoured attribute'unu günceller.
+function DataService:AddPoured(player, amount)
+	local profile = profiles[player]
+	if not profile or not isValidAmount(amount) then
+		return false
+	end
+	profile.Data.Stats.TotalPoured += math.floor(amount)
+	profile.Dirty = true
+	player:SetAttribute("TotalPoured", profile.Data.Stats.TotalPoured)
+	return true
+end
+
+function DataService:LoadDesert(hostUserId)
+	if desert then
+		while desert.Loading do
+			task.wait()
+		end
+		return desert.Data
+	end
+	desert = {
+		HostUserId = hostUserId,
+		Data = nil,
+		Dirty = false,
+		ReadOnly = false,
+		LastSave = os.time(),
+		Saving = false,
+		Released = false,
+		Loading = true,
+	}
+	local key = desertKey(hostUserId)
+	local status, raw = claimKey(DESERT_STORE_NAME, key, { hostUserId })
+	if status ~= "ok" then
+		desert.ReadOnly = true
+		if status == "locked" then
+			warn("[DataService] çöl başka sunucuda açık, salt okunur açıldı ve kaydedilmeyecek:", key)
+		else
+			warn("[DataService] çöl kilitlenemedi, salt okunur açıldı ve kaydedilmeyecek:", key)
+		end
+		local ok, current = callStore(DESERT_STORE_NAME, function(store)
+			return store:GetAsync(key)
+		end)
+		raw = if ok then current else nil
+	end
+	desert.Data = prepareDesertData(raw)
+	desert.Loading = false
+	return desert.Data
+end
+
+function DataService:GetDesert()
+	if desert and not desert.Loading then
+		return desert.Data
+	end
+	return nil
+end
+
+function DataService:MarkDesertDirty()
+	if desert then
+		desert.Dirty = true
+	end
+end
+
+function DataService:SaveDesert(release)
+	if not desert or desert.Loading or desert.ReadOnly then
+		return false
+	end
+	local d = desert
+	local status = exclusive(d, function()
+		if d.Released then
+			return "released"
+		end
+		local wasDirty = d.Dirty
+		d.Dirty = false
+		local snapshot = deepCopy(d.Data)
+		local result = writeKey(DESERT_STORE_NAME, desertKey(d.HostUserId), snapshot, release == true, { d.HostUserId })
+		if result == "ok" then
+			d.LastSave = os.time()
+			if release then
+				d.Released = true
+			end
+		elseif result == "lost" then
+			warn("[DataService] çöl kilidi kayboldu, kayıt durduruldu")
+			d.ReadOnly = true
+		else
+			d.Dirty = d.Dirty or wasDirty
+		end
+		return result
+	end)
+	return status == "ok"
+end
+
+-- Yaşam döngüsü ------------------------------------------------------------
+
+-- Kilit süresi dolmasın diye veri değişmese de ara sıra yazılır.
+local function needsSave(holder)
+	return holder.Dirty or os.time() - holder.LastSave >= LOCK_TIMEOUT / 2
+end
+
+local function autosave()
+	for player, profile in profiles do
+		if needsSave(profile) then
+			task.spawn(savePlayer, player.UserId, profile, false)
+		end
+	end
+	if desert and not desert.Loading and not desert.ReadOnly and needsSave(desert) then
+		task.spawn(DataService.SaveDesert, DataService, false)
+	end
+end
+
+local function onClose()
+	local pending = 0
+	for player, profile in profiles do
+		pending += 1
+		local userId = player.UserId
+		task.spawn(function()
+			savePlayer(userId, profile, true)
+			pending -= 1
+		end)
+	end
+	if desert then
+		pending += 1
+		task.spawn(function()
+			while desert.Loading do
+				task.wait()
+			end
+			DataService:SaveDesert(true)
+			pending -= 1
+		end)
+	end
+	local deadline = os.clock() + SHUTDOWN_BUDGET
+	while pending > 0 and os.clock() < deadline do
+		task.wait()
+	end
+	if pending > 0 then
+		warn("[DataService] kapanışta", pending, "kayıt zamanında bitmedi")
+	end
+end
+
+function DataService:Init()
+	if game.PlaceId == 0 then
+		switchToMock()
+	end
+end
+
+function DataService:Start()
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+
+	game:BindToClose(onClose)
+
+	task.spawn(function()
+		while true do
+			task.wait(GameConfig.AutosaveInterval)
+			autosave()
+		end
+	end)
+end
+
+return DataService

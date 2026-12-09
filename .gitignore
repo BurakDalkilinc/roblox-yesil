@@ -1,2 +1,7 @@
 *.rbxl.lock
 *.rbxlx.lock
+
+# G08: yedek place ve Rojo/Rokit ciktilari
+*.backup-*.rbxl
+sourcemap.json
+/build/
