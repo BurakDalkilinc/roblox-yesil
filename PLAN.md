@@ -323,6 +323,14 @@ Workspace
 - **Ekonomi bulgusu (G22):** pompa sadece kendi bölgesini doldurup durduğu için Zone 1–9'da kendi fiyatını hiç geri ödemez. Elle döküm (M2 sonu ~523 su/sn) pompadan çok hızlı. Pompanın değeri pasif gelir, kalabalık çöl ve halka 3'tür.
 - **Performans sorunu:** 20 kaynak aynı anda çalışırken Studio istemcisi 39 fps (yapısız 60). Sebep her saniye 20 bölgeye karo yayını ve istemci yenilemesi → **G18b**. Sunucu tick'i ~10 ms/sn, şimdilik sorun değil.
 
+### 5.5.15 Otomasyon yayını (G18b'de kuruldu)
+- Otomasyonun karo yayını bölge başına en çok `GameConfig.AutoPublishInterval` (3 sn) aralıkla yapılır. `Progress`, veri ve kayıt hemen güncellenir. Oyuncu dökümü bekleyen otomasyon parçalarını kendi yayınına katar, tamamlanma ve kayıt yükleme bekleyeni siler.
+- İstemci sadece değişen `TilesK` parçalarını çözer. Otomasyon karoları dalgasız, anında boyanır. Dalga ve parlama sadece oyuncu dökümünde (`PourSeq`) ve tamamlanmada. Öbekler kameraya `AutoAnimDistance` (250) içindeyse büyüyerek çıkar.
+- **Kural:** ortak zemin mesh'ine her karede yazmak ~3 ms/kare tutar (motor mesh'i yeniden yükler). Yeni zemin efektleri mesh'e her karede yazmamalı.
+- Sonuç: 20 kaynakta otomasyonun istemci payı ~4.5 → ~0.3 ms/kare. Telefonda ölçülmedi.
+- `ZoneController.Prof`: `workspace.ZoneGround`'a `Profile = true` yazılınca `Prof_*` ölçüm attribute'ları yayınlanır (teşhis kancası).
+- Açık: sunucuda `applyWater` her çağrıda 800 karakterlik kayıt metni üretiyor (tick ~10 ms/sn). Gerekirse kayıt anında tembel kodlanır.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -363,11 +371,11 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | ✅ bitti |
 | G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ✅ bitti |
 | G18 | Pompa ve fıskiye | Sonnet 5.5 | ✅ bitti |
-| G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ⏳ sırada |
-| G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye çevresini sular; bütün bölgeler 150 su | Opus 5.5 | bekliyor |
+| G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ✅ bitti |
+| G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ⏳ sırada |
 | G20 | Boru: oyuncu vahadan boru döşer, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | bekliyor |
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | bekliyor |
-| G22 | Pasif gelir, M3 dengesi (150 su ile bütün ekonomi) ve test turu | Opus 5.5 | bekliyor |
+| G22 | Pasif gelir, bütün bölgeler 150 su ve buna göre bütün ekonomi, M3 test turu | Opus 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -435,7 +443,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Çok oyunculu:** her oyuncu çöldeki otomasyon suyundan tam Leaves alır, kalabalık çöl daha kazançlıdır (bilerek). Denge tek oyuncuya göre yapılır.
 
 ### 9.4 Kullanıcı kararları: yeniden tasarım (2026-12-10, G18'den sonra)
-- **Her bölge 150 su ister** (Zone 1 ile aynı). Kullanıcı bunu oyunun kısalacağını bilerek seçti. Kapların, geliştirmelerin ve yapıların fiyatları buna göre G22'de baştan kurulur. 4.3'teki `Required` listesi ve G13 dengesi geçersizdir. İlerleme hissini artık uzaklık ve yeni bölgeler taşır.
+- **Her bölge 150 su ister** (Zone 1 ile aynı). `Required` değişikliği fiyatlarla birlikte **G22'de** yapılır, çünkü Leaves = dökülen su: 150'lik 24 bölge bütün oyunda ~5.000 Leaves eder ve mevcut fiyatlarla (kova 1.000, Tank Cart 1.2M) oyun kilitlenir. O zamana kadar oyun mevcut sayılarla test edilir. Kullanıcı bunu oyunun kısalacağını bilerek seçti. Kapların, geliştirmelerin ve yapıların fiyatları buna göre G22'de baştan kurulur. 4.3'teki `Required` listesi ve G13 dengesi geçersizdir. İlerleme hissini artık uzaklık ve yeni bölgeler taşır.
 - **Bütün yapılar serbest yerleştirilir:** mağazadan alınır, oyuncu çölde istediği yere koyar. G17'nin sabit yuvaları (`StructureSlots`) kalkar.
 - **Fıskiyenin suya bağlantısı gerekir:** oyuncu vahadaki sudan fıskiyeye **boruyu kendisi döşer** (parça parça). Bağlı olmayan fıskiye çalışmaz.
 - **Deve binektir:** su taşımaz, oyuncu biner ve hızlı gider. Mağazadan alınır.
