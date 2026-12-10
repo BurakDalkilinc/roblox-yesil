@@ -142,7 +142,8 @@ Workspace
                       Edges (Folder, 4 ince çarpışmasız sınır şeridi)
                       BillboardGui (Adornee = Bounds) > Panel > Title, Status, ProgressText, ProgressBar
                       Attributes: ZoneId, Ring, Required, Progress, Completed,
-                                  Tiles1..Tiles16 (karo durumu, G10), PourPoint (son döküm noktası, G10)
+                                  Tiles1..Tiles16 (karo durumu, G10), PourPoint (son döküm noktası, G10),
+                                  PourAmount, PourSeq (son dökümün miktarı ve sayacı, G12)
       Zone_2 ... Zone_12
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
     SpawnLocation
@@ -216,7 +217,7 @@ Workspace
 
 ### 5.5.5 Elmas harita (G09'da kuruldu)
 - 12 bölge, hücre 80 stud, karo 4 stud (toplam 4.800 karo). Numaralar: halka 1 = 1 (1,0), 2 (0,1), 3 (-1,0), 4 (0,-1); halka 2 = 5 (2,0)'dan başlayıp aynı yönde döner, 12 (1,-1)'de biter.
-- `GameConfig`: `ZoneCellSize = 80`, `ZoneTileSize = 4`, `ZoneSignMaxDistance = 90`, `PlantsPerZone` 12–19.
+- `GameConfig`: `ZoneCellSize = 80`, `ZoneTileSize = 4`, `ZoneSignMaxDistance = 90`, `PlantsPerZone` 12–19 (G12'de `PlantSets`'e taşındı, bkz. 5.5.8).
 - Kilit sistemi tamamen kalktı. `Notify` hata anahtarları: `"Empty" | "NotInZone" | "ZoneComplete"`.
 - Çöl verisinin eksik bölgelerini `DataService`'in `reconcile` fonksiyonu varsayılanla ekler.
 - Halka 3 için elmasın çevresi boş bırakıldı, tepeler dışarı taşındı.
@@ -240,6 +241,17 @@ Workspace
 - **Kazanç yolu:** oyuncunun **kazandığı** her Leaves `DataService:AwardLeaves` üzerinden geçer (döküm, bölge bonusu) ve Leaf Bonus uygulanır. Kesir `LeafFraction`'da birikir ve kaydedilir. `AddLeaves` ham kalır (test/yönetici), `TrySpendLeaves` çarpandan etkilenmez. `TotalPoured` ve bölge suyu çarpandan etkilenmez.
 - `ShopService`: `BuyUpgrade` → `{ Ok, UpgradeId, Level }` veya `Error` (`Invalid`, `NotLoaded`, `Busy`, `Max`, `NotEnough`, `Failed`). Kap ve geliştirme alımları aynı kilidi paylaşır (`withLock`). Test için `ShopService.TryBuyUpgrade`.
 - Mağaza: `Containers` / `Upgrades` sekmeleri (`Tab_Upgrades`, `UpgradeTemplate`). Kap kartları Carry/FillSpeed uygulanmış **etkili** kapasite ve dolum süresini gösterir. Yeni toast: `"Max level"`.
+
+### 5.5.8 Yeşillenme efektleri ve bitkiler (G12'de kuruldu)
+- **Hepsi istemcide** (`ZoneController`), su/Leaves/karo hesabına dokunmaz. `AddWater` her dökümde `PourAmount` (kabul edilen su) ve `PourSeq` (sayaç) attribute'larını da yazar. Tetikleyici `PourSeq`'tir, çünkü aynı yerde durup dökünce `PourPoint` değişmez ve `AttributeChanged` ateşlenmez. Efekt herkese görünür, yeni Remote yok.
+- **Döküm efekti** (`GameConfig.PourFx`): sıçrama (`ParticleEmitter`) + zeminde genişleyip solan koyu disk (yarıçap = min(14, 3 + 0.6×√su)). 8+8 nesnelik havuz, döngüsel yeniden kullanım. Karo değişmese de görünür (uzak bölgede ilerleme hissi).
+- **Çimen öbekleri** (`GameConfig.Tufts`): her bölgenin karoları `ZoneId` tohumlu karıştırılır, ilk 120 karo bir öbek (basık yarı gömülü Ball), bunların 24'ü ek çiçek alır = **144 parça/bölge** (bütçe 150, tamamlanmış bölgede de aynı). Öbek merkezi karo sınırını en çok 1.6 stud aşar. Seçim lekenin kenarına bakmaz (kenar sürekli kayar). Karo dolunca büyüyerek çıkar, kayıt yükleme / sonradan giren animasyonsuz. Klasör: istemcide `Zone_X/Tufts`, sunucuya ve kayda girmez. G14'te tek yüzeye geçilince kaldırılabilir.
+- **Tamamlanma:** `ZoneController` `Completed` attribute'unun canlı değişimini dinler (`PourPoint` doluysa canlı): bölge ortasında yaprak + ışıltı patlaması, bitkiler küçükten büyür. `Notify`'ı hâlâ sadece HUD dinler.
+- **Bitkiler:** `PlantsPerZone` kalktı, yerine `GameConfig.PlantSets[ring]` (`Count`, `Weights`, `SizeScale`). Halka 1: Tree/Bush/Flower, 1x. Halka 2: ayrıca Palm ve FruitTree, 1.35x. Halka 3 için `[3]` eklenir. Tür seçimi tohumlu (ağırlıklı).
+- **Bonus bildirimi:** `ZoneCompleted` artık her oyuncuya `FireClient` ile kendi aldığı (Leaf Bonus uygulanmış) `AwardLeaves` değeriyle gider. Yük şeması aynı.
+- **Karo yüksekliği:** G09'daki 0.2–0.6 basamaklar uzaktan kesik çizgi veriyordu, tüm karolar 0.2–0.34 aralığına sıkıştırıldı.
+- **Parça bütçesi (12 bölge tamam, istemci):** karo 4.800 + öbek 1.728 + bitki 729 = 7.518 (G09: 5.070, +2.448). Heartbeat 0.35 ms, bellek 2.291 MB (Studio). Telefon FPS'i hâlâ ölçülmedi.
+- Gerçek 2 oyunculu testte (sonradan giren) öbek ve bitkilerin animasyonsuz kurulması tekrar kontrol edilmeli (G12'de `Start()` ikinci kez çağrılarak simüle edildi).
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -272,8 +284,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ✅ bitti |
 | G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ✅ bitti |
 | G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | ✅ bitti |
-| G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | ⏳ sırada |
-| G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | bekliyor |
+| G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | ✅ bitti |
+| G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | ⏳ sırada |
 | G14 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
@@ -313,4 +325,5 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Bu yüzden G10'daki karo verisi, çizim yönteminden bağımsız tasarlanmalıdır.
 - **Uzak bölgelerde ilerleme hissi (G10 gözlemi):** Zone 12'de bir karo ~137 su istiyor, Cup ile dökünce tek karo zar zor koyulaşıyor. G12 döküm noktasında görsel bir ıslak halka/sıçrama ekler (su hesabı değişmez). G13 halka 2'nin karo ihtiyacını oyuncunun o sırada sahip olduğu kapla birlikte düşünür: hedef, her dökümde en az birkaç karonun gözle görülür değişmesi.
 - **G13 için G11 girdileri:** Spoon'un kapasitesi 1 olduğu için `floor(1 × 1.1)` = 1, Carry Spoon ile ancak seviye 10'da fark yaratır. Geliştirme taban fiyatları (40/60/100/150) geçicidir.
+- **G13 için G12 girdileri:** `Required` değerleri çok dengesiz (Zone 1 hedef 135, Zone 5 ~5.4K, Zone 12 ~49.5K). Efektler sayesinde küçük dökümde de geri bildirim var, ama hedef "her dökümde birkaç karo gözle görülür değişsin" hâlâ denge işidir. Telefon FPS'i M2 sonunda ölçülüp G14 kararına girmeli (istemci parça sayısı 7.518).
 - **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
