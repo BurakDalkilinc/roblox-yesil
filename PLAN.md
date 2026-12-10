@@ -145,7 +145,7 @@ StarterGui
 
 Workspace
   Map
-    Ground (Folder)  720x720 kum zemini (G16), tepeler, kayalar
+    Ground (Folder)  1000x1000 kum zemini (G23), tepeler, kayalar (halka 5'in dışında)
     Oasis (Model)    içinde "WaterArea" (silindir, dolum bölgesi, CanCollide=false, saydam)
     Zones (Folder)
       Zone_1 (Model)  (G15'ten beri karo parçası yok; karo merkezi ZonesConfig.GetTileCenter ile hesaplanır)
@@ -155,9 +155,10 @@ Workspace
                       Attributes: ZoneId, Ring, Required, Progress, Completed,
                                   Tiles1..Tiles16 (karo durumu, G10), PourPoint (son döküm noktası, G10),
                                   PourAmount, PourSeq (son dökümün miktarı ve sayacı, G12)
-      Zone_2 ... Zone_24 (halka 3 = 13..24, G16)
+      Zone_2 ... Zone_60 (halka 3 = 13..24 G16, halka 4 = 25..40, halka 5 = 41..60 G23)
+    Plants (Folder) > Plants_<ZoneId> (G23: bitkiler bölge modelinin dışında, akışla gelip gider)
       (istemcide) Zone_X/Tufts, Zone_X/Plants, yedekte Zone_X/GroundFallback
-    ZoneGround (Folder, sadece istemcide, G15) > Ground1 (MeshPart, ortak EditableMesh)
+    ZoneGround (Folder, sadece istemcide, G15) > Ground1..3 (MeshPart, 25 bölgede bir EditableMesh)
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
     SpawnLocation
 ```
@@ -375,6 +376,16 @@ Workspace
 - HUD sayaç animasyonu düzeltildi: sık güncellemede ekrandaki değerden devam eder.
 - **M3 test turu** (G22): M3'ün bütün sistemleri birlikte çalışıyor, kayıt (mock) birebir geri geliyor. Kod hatası bulunmadı (sayaç hariç).
 
+### 5.5.20 Halka 4–5 (G23'te kuruldu)
+- 60 bölge: halka 4 = Zone 25–40, halka 5 = Zone 41–60. Numaralar kuralla üretilir (`(n,0)`'dan başlar, halka 2–3 ile aynı yön), eski Id'ler değişmedi. Yeni bölgeler `Required = 150`, `RingIncome[4] = [5] = 25` (geçici), `PlantSets[4]`, `[5]`.
+- `Ground/Sand` 1000x1000, tepe/kayalar halka 5'in dışına taşındı. Görünmez duvar yok, kum payı var.
+- Zemin 3 mesh (`Ground1..3`: 25 + 25 + 10 bölge), `FallbackZones 0`.
+- **Akış:** bölge modelleri `Persistent` olduğu için bitkiler `Map/Plants/Plants_<ZoneId>`'ye taşındı (akıştan çıkabilsin). `StreamingTargetRadius` 1024 → 240. `Map/Oasis` ve `Map/Shop` `Persistent`.
+- **Öbek gizleme:** `GameConfig.Tufts.ShowDistance` 170 / `HideDistance` 210 (histerezis), 0.5 sn'de bir kontrol, yaklaşınca kare başına 48 karo kademeli kurulur.
+- Performans (60 bölge tamam, Studio): istemci parçası vahada 4.942, halka 5 ucunda 2.886 (gizlemesiz ~15.400 olurdu), 60 fps.
+- **Yürüme (vaha kenarından):** halka 4 merkezleri 208–302, halka 5 merkezleri 270–382 stud. Halka 5 ucuna boru 12 parça, 375 stud (~18.8K Leaves, mevcut fiyatla).
+- Açık (kullanıcı): mesh sınırlarına (Zone 25/26, 50/51) ve halka 5 bitkilerine gözle bakmak. Telefonda akış hissi (uzak tepe/bitki belirmesi). Kamera uzaklaşınca uzak bölgeler öbeksiz görünür.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -420,8 +431,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ✅ bitti |
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
 | G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ✅ bitti |
-| G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ⏳ sırada |
-| G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | bekliyor |
+| G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ✅ bitti |
+| G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ⏳ sırada |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
