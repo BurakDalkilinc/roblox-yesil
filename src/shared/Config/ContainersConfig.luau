@@ -1,6 +1,6 @@
 --!strict
 -- Kap tablosu (PLAN.md 4.1). Tüm kap denge sayıları burada durur.
--- Fiyatlar G13 simülasyonuyla kesinleşti. Tank Cart M2'de alınmaz (M3).
+-- G24 (PLAN 9.7): bölge 150 su ister, en büyük kap bir bölgenin ~1/4'ü. Sayılar G24 simülasyonuyla kesinleşti.
 
 export type Container = {
 	Id: string,
@@ -15,13 +15,13 @@ local ContainersConfig = {}
 
 ContainersConfig.List = {
 	{ Id = "Spoon", DisplayName = "Spoon", Capacity = 1, FillTime = 0.5, Price = 0, Order = 1 },
-	{ Id = "Cup", DisplayName = "Cup", Capacity = 5, FillTime = 2, Price = 12, Order = 2 }, -- G07 dengesi
-	{ Id = "Bottle", DisplayName = "Bottle", Capacity = 15, FillTime = 3, Price = 300, Order = 3 }, -- G07 dengesi
-	{ Id = "Bucket", DisplayName = "Bucket", Capacity = 50, FillTime = 4, Price = 1_000, Order = 4 },
-	{ Id = "WateringCan", DisplayName = "Watering Can", Capacity = 150, FillTime = 5, Price = 5_000, Order = 5 },
-	{ Id = "Jerrycan", DisplayName = "Jerrycan", Capacity = 500, FillTime = 7, Price = 15_000, Order = 6 },
-	{ Id = "Barrel", DisplayName = "Barrel", Capacity = 2_000, FillTime = 10, Price = 80_000, Order = 7 },
-	{ Id = "TankCart", DisplayName = "Tank Cart", Capacity = 8_000, FillTime = 14, Price = 1_200_000, Order = 8 },
+	{ Id = "Cup", DisplayName = "Cup", Capacity = 4, FillTime = 1.5, Price = 10, Order = 2 },
+	{ Id = "Bottle", DisplayName = "Bottle", Capacity = 7, FillTime = 3, Price = 50, Order = 3 },
+	{ Id = "Bucket", DisplayName = "Bucket", Capacity = 11, FillTime = 7, Price = 200, Order = 4 },
+	{ Id = "WateringCan", DisplayName = "Watering Can", Capacity = 16, FillTime = 10, Price = 450, Order = 5 },
+	{ Id = "Jerrycan", DisplayName = "Jerrycan", Capacity = 22, FillTime = 13, Price = 900, Order = 6 },
+	{ Id = "Barrel", DisplayName = "Barrel", Capacity = 29, FillTime = 16, Price = 1_600, Order = 7 },
+	{ Id = "TankCart", DisplayName = "Tank Cart", Capacity = 36, FillTime = 19, Price = 2_600, Order = 8 },
 } :: { Container }
 
 ContainersConfig.ById = {} :: { [string]: Container }

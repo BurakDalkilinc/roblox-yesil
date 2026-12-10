@@ -112,7 +112,7 @@ local function updateIncome()
 	local placing = ui.PlacementInfo ~= nil and ui.PlacementInfo.Visible
 	ui.Income.Visible = income > 0 and not placing
 	if income > 0 then
-		ui.IncomeValue.Text = "+" .. fmt(income)
+		ui.IncomeValue.Text = "+" .. Format.Rate(income) -- G24: küçük gelir (0.02/s)
 	end
 end
 

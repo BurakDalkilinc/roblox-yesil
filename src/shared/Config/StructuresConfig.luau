@@ -3,8 +3,8 @@
 -- serbest yerleştirme kuralları. Sunucu (StructureService) ve istemci (ShopController, PlacementController,
 -- StructureController) aynı fonksiyonları kullanır.
 --
--- !!! Fiyat ve etki sayıları GEÇİCİ, G22 kesinleştirecek. !!!
--- Fiyat ölçeği: M2 sonunda oyuncunun elinde ~256K Leaves, gelir ~31.500/dk (PLAN 5.5.9).
+-- Fiyat ve etki sayıları G24 simülasyonuyla kesinleşti (PLAN 9.7): bütün oyun ~20K Leaves kazandırır, yapılar
+-- dış halkalar için yardımdır. Pompa/fıskiye dairesi bir bölgenin büyük kısmını kaplar, hız saniyede birkaç su.
 --
 -- G19: yapılar mağazadan alınır ve çölde istenen yere konur (yuvalar kalktı). Yerleşim kuralı
 -- ValidatePlacement'tadır: ayak izi (Footprint) bir bölgenin içinde, başka yapının ayak iziyle çakışmıyor,
@@ -38,8 +38,10 @@ local ZonesConfig = require(script.Parent:WaitForChild("ZonesConfig"))
 local StructuresConfig = {}
 
 StructuresConfig.TickInterval = 1 -- sn; otomasyon döngüsünün aralığı
-StructuresConfig.CostGrowth = 1.8 -- seviye başına fiyat çarpanı (geçici, G22)
-StructuresConfig.RefundRatio = 0.5 -- kaldırınca harcananın bu oranı geri verilir (geçici, G22)
+StructuresConfig.CostGrowth = 1.6 -- seviye başına fiyat çarpanı (G24)
+-- G24: kaldırınca harcananın tamamı geri verilir (yapı ve boru). Dış halkalarda yapıyı bitmiş bölgeden sonrakine
+-- taşımak oyunun parçasıdır, taşıma sadece yeni boru ve zaman ister.
+StructuresConfig.RefundRatio = 1
 
 -- Etkileşim (teknik): istemcideki ProximityPrompt mesafesi; sunucu bu + InteractSlack ile kontrol eder.
 StructuresConfig.PromptDistance = 10
@@ -67,14 +69,16 @@ StructuresConfig.Visual = {
 }
 
 -- Boru (G20): oyuncu vahadan yapılara parça parça döşer. Bir yapı ancak vahaya bağlı bir boru ağıyla
--- çalışır. Sayılar geçici (G22).
+-- çalışır. Sayılar G24.
 StructuresConfig.Pipe = {
 	DisplayName = "Pipe",
 	MinSegmentLength = 4, -- stud
 	MaxSegmentLength = 32, -- stud
-	PricePerStud = 50, -- parça fiyatı = ceil(uzunluk × bu) (geçici, G22)
+	PricePerStud = 2, -- parça fiyatı = ceil(uzunluk × bu) (G24)
 	SnapDistance = 1.5, -- iki uç bu kadar yakınsa aynı düğümdür (stud)
-	ConnectDistance = 2, -- boru ucu yapının ayak izine bu kadar yakınsa yapı ağa bağlıdır (stud)
+	-- Boru ucu yapının ayak izine bu kadar yakınsa yapı ağa bağlıdır (stud). G24: 2 -> 6, yapının yanına bitirilen
+	-- boru bağlanır (G22: 6 stud uzakta biten boru bağlanmıyordu). Bağlanma halkası istemcide bu yarıçapla çizilir.
+	ConnectDistance = 6,
 	SourceRadius = 3, -- vaha suyunun kenarından bu kadar dışarıdaki uç da kaynak sayılır (stud)
 	MaxPipes = 150, -- çöl başına en çok parça (performans)
 	-- Vaha suyu: Map/Oasis/WaterArea silindiri (merkez 0,0; çap 36). Haritayla aynı tutulmalı;
@@ -91,14 +95,14 @@ StructuresConfig.Pipe = {
 }
 
 -- Pompa küçük ve ucuz (küçük daire, düşük hız), fıskiye büyük ve pahalı (büyük daire, yüksek hız).
--- Hız G18'deki pompa hızıyla aynı ölçekte (geçici, G22).
+-- G24: fıskiye bölge ortasında bölgenin ~%87'sini (118 su) kaplar, pompa ~%40'ını. Hızlar saniyede birkaç su.
 StructuresConfig.List = {
 	{
 		Id = "Pump",
 		DisplayName = "Pump",
 		Order = 1,
 		MaxLevel = 5,
-		BaseCost = 50_000,
+		BaseCost = 150,
 		Footprint = 3.5,
 		MaxCount = 12,
 		StatSpecs = {
@@ -106,11 +110,11 @@ StructuresConfig.List = {
 			{ Key = "WaterPerSecond", Label = "Water per second", Format = "Number" },
 		},
 		Levels = {
-			{ Radius = 10, WaterPerSecond = 20 },
-			{ Radius = 12, WaterPerSecond = 32 },
-			{ Radius = 14, WaterPerSecond = 50 },
-			{ Radius = 16, WaterPerSecond = 80 },
-			{ Radius = 18, WaterPerSecond = 125 },
+			{ Radius = 28, WaterPerSecond = 0.3 },
+			{ Radius = 31, WaterPerSecond = 0.45 },
+			{ Radius = 34, WaterPerSecond = 0.6 },
+			{ Radius = 37, WaterPerSecond = 0.8 },
+			{ Radius = 40, WaterPerSecond = 1 },
 		},
 	},
 	{
@@ -118,7 +122,7 @@ StructuresConfig.List = {
 		DisplayName = "Sprinkler",
 		Order = 2,
 		MaxLevel = 5,
-		BaseCost = 400_000,
+		BaseCost = 400,
 		Footprint = 3,
 		MaxCount = 8,
 		StatSpecs = {
@@ -126,11 +130,11 @@ StructuresConfig.List = {
 			{ Key = "WaterPerSecond", Label = "Water per second", Format = "Number" },
 		},
 		Levels = {
-			{ Radius = 18, WaterPerSecond = 40 },
-			{ Radius = 21, WaterPerSecond = 64 },
-			{ Radius = 24, WaterPerSecond = 100 },
-			{ Radius = 27, WaterPerSecond = 150 },
-			{ Radius = 30, WaterPerSecond = 200 },
+			{ Radius = 40, WaterPerSecond = 0.7 },
+			{ Radius = 42, WaterPerSecond = 1 },
+			{ Radius = 44, WaterPerSecond = 1.3 },
+			{ Radius = 46, WaterPerSecond = 1.6 },
+			{ Radius = 48, WaterPerSecond = 2 },
 		},
 	},
 	{
@@ -139,12 +143,12 @@ StructuresConfig.List = {
 		DisplayName = "Canal",
 		Order = 3,
 		MaxLevel = 5,
-		BaseCost = 250_000,
+		BaseCost = 500,
 		Footprint = 5,
 		MaxCount = 4,
 		StatSpecs = { { Key = "FillBonus", Label = "Fill speed", Format = "Percent" } },
 		Levels = {
-			{ FillBonus = 0 },
+			{ FillBonus = 0.1 },
 			{ FillBonus = 0.25 },
 			{ FillBonus = 0.5 },
 			{ FillBonus = 0.75 },

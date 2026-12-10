@@ -11,6 +11,7 @@ local StructureService
 local ZoneService
 
 -- Teknik: birikim üst sınırı (saniye cinsinden hız çarpanı). Tick gecikmesinde su kaybolmasın ama birikim büyümesin.
+-- G24: hız 1 su/sn'nin altında olabilir (0.3), sınır en az 1 su olmalı yoksa birikim hiç dökülmez.
 local ACC_CAP_SECONDS = 3
 
 local STATUS = {
@@ -55,7 +56,7 @@ function Pump.Tick(structure, dt: number)
 	if type(rate) ~= "number" or type(radius) ~= "number" then
 		return
 	end
-	state.Acc = math.min((state.Acc or 0) + rate * dt, rate * ACC_CAP_SECONDS)
+	state.Acc = math.min((state.Acc or 0) + rate * dt, math.max(rate * ACC_CAP_SECONDS, 1))
 	local whole = math.floor(state.Acc)
 	if whole < 1 then
 		return

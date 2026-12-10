@@ -249,7 +249,7 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 	(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName
 	card.PriceValue.Text = Format.Number(price)
 	card.RadiusValue.Text = if stats.Radius then Format.Number(stats.Radius) else "-"
-	card.SpeedValue.Text = if stats.WaterPerSecond then Format.Number(stats.WaterPerSecond) else "-"
+	card.SpeedValue.Text = if stats.WaterPerSecond then Format.Rate(stats.WaterPerSecond) else "-"
 	if def.Id == "Canal" then
 		-- G21: dolum havuzu. Boruya bağlanınca kabı burada dolar; geliştirme dolumu hızlandırır.
 		local top = StructuresConfig.Stats(def.Id, def.MaxLevel) or {}

@@ -97,7 +97,7 @@ local function statText(spec: StructuresConfig.StatSpec, value: number?): string
 	if spec.Format == "Percent" then
 		return "+" .. tostring(math.floor(value * 100 + 0.5)) .. "%"
 	end
-	return Format.Number(value)
+	return Format.Rate(value) -- G24: hız 0.3 gibi küçük sayılar
 end
 
 local function promptText(def: StructuresConfig.Kind, level: number): string

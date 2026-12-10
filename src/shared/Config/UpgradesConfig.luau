@@ -1,6 +1,7 @@
 --!strict
 -- Karakter geliştirmeleri (PLAN.md 4.2, 8.2). Formüller ve fiyatlar sadece burada durur:
--- sunucu ve istemci aynı fonksiyonları kullanır. Taban fiyatlar ve PriceGrowth G13 simülasyonuyla kesinleşti.
+-- sunucu ve istemci aynı fonksiyonları kullanır. Taban fiyatlar, PriceGrowth, MaxLevel ve etkiler G24 simülasyonuyla kesinleşti.
+-- G24: MaxLevel 10 -> 5. Eski kayıttaki fazla seviye yüklemede ClampLevel ile 5'e iner (G11 kuralı).
 
 export type Upgrade = {
 	Id: string,
@@ -16,15 +17,15 @@ export type Upgrade = {
 
 local UpgradesConfig = {}
 
-UpgradesConfig.PriceGrowth = 2
+UpgradesConfig.PriceGrowth = 1.6
 -- Kayan nokta payı: 10 * 1.3 gibi çarpımlar 12.999... çıkmasın
 local EPSILON = 1e-9
 
 UpgradesConfig.List = {
-	{ Id = "WalkSpeed", DisplayName = "Walk Speed", Description = "Walk faster", MaxLevel = 10, BasePrice = 200, Step = 0.08, Kind = "Add", Order = 1 },
-	{ Id = "FillSpeed", DisplayName = "Fill Speed", Description = "Fill your container faster", MaxLevel = 10, BasePrice = 200, Step = 0.93, Kind = "Pow", Order = 2 },
-	{ Id = "Carry", DisplayName = "Carry Bonus", Description = "Carry more water", MaxLevel = 10, BasePrice = 500, Step = 0.10, Kind = "Add", Order = 3 },
-	{ Id = "LeafBonus", DisplayName = "Leaf Bonus", Description = "Earn more Leaves", MaxLevel = 10, BasePrice = 450, Step = 0.10, Kind = "Add", Order = 4 },
+	{ Id = "WalkSpeed", DisplayName = "Walk Speed", Description = "Walk faster", MaxLevel = 5, BasePrice = 40, Step = 0.06, Kind = "Add", Order = 1 },
+	{ Id = "FillSpeed", DisplayName = "Fill Speed", Description = "Fill your container faster", MaxLevel = 5, BasePrice = 40, Step = 0.93, Kind = "Pow", Order = 2 },
+	{ Id = "Carry", DisplayName = "Carry Bonus", Description = "Carry more water", MaxLevel = 5, BasePrice = 60, Step = 0.10, Kind = "Add", Order = 3 },
+	{ Id = "LeafBonus", DisplayName = "Leaf Bonus", Description = "Earn more Leaves", MaxLevel = 5, BasePrice = 80, Step = 0.08, Kind = "Add", Order = 4 },
 } :: { Upgrade }
 
 UpgradesConfig.ById = {} :: { [string]: Upgrade }

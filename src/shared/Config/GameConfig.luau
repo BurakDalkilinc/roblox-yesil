@@ -2,11 +2,14 @@
 -- Genel oyun sabitleri.
 
 local GameConfig = {
-	PourRadius = 16, -- su sadece döküm noktasına bu mesafedeki karolara gider (stud, G14)
+	-- Su sadece döküm noktasına bu mesafedeki karolara gider (stud, G14). G24: en büyük tek döküm (Tank Cart + Carry 5 = 54 su,
+	-- karo başına 0.375 su ile 144 karo) bölge içinde tam daireye sığar (28 stud = ~154 karo).
+	PourRadius = 28,
 	PourRange = 6, -- karakterin bölge sınırına mesafe toleransı (stud)
-	CompletionBonusRatio = 0.5, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak
+	CompletionBonusRatio = 0.4, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak (G24: 150 x 0.4 = 60)
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)
 	IncomeInterval = 1, -- pasif gelir ödeme aralığı (sn, G22)
+	ZoneIncome = 0.02, -- G24: tamamlanmış her bölgenin pasif geliri (Leaves/sn, her bölgede aynı ve küçük)
 	AutosaveInterval = 120, -- saniye
 	PourCooldown = 0.3, -- saniye, dökme isteği spam koruması
 	StartingContainer = "Spoon",

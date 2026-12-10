@@ -22,4 +22,16 @@ function Format.Number(n: number): string
 	return sign .. text .. SUFFIXES[i]
 end
 
+-- Küçük oranlar için (G24): 10'un altında en çok 2 ondalık, sondaki sıfırlar atılır.
+-- 0.02 -> "0.02", 0.3 -> "0.3", 1.25 -> "1.25", 2 -> "2". 10 ve üstü Format.Number gibi.
+function Format.Rate(n: number): string
+	if math.abs(n) >= 10 then
+		return Format.Number(n)
+	end
+	local text = string.format("%.2f", math.floor(n * 100 + 0.5) / 100)
+	text = string.gsub(text, "0+$", "")
+	text = string.gsub(text, "%.$", "")
+	return text
+end
+
 return Format

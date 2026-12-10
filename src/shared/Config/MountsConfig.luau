@@ -1,7 +1,7 @@
 --!strict
 -- Binekler (PLAN.md 9.4, G21). Deve oyuncuya aittir: su taşımaz, binince yürüyüş hızı çarpılır.
 -- Kayıt: player.Mounts = { Camel = 0 } (0 = yok), attribute "MountCamel". Binme durumu kayda girmez.
--- Fiyat ve çarpanlar GEÇİCİ, G22 kesinleştirecek. Sunucu ve istemci aynı fonksiyonları kullanır.
+-- Fiyat ve çarpanlar G24 simülasyonuyla kesinleşti. Sunucu ve istemci aynı fonksiyonları kullanır.
 
 export type Mount = {
 	Id: string,
@@ -22,9 +22,9 @@ MountsConfig.List = {
 		DisplayName = "Camel",
 		Description = "Ride it to go faster",
 		MaxLevel = 5,
-		BasePrice = 20_000,
-		PriceGrowth = 2,
-		SpeedMultipliers = { 1.5, 1.75, 2, 2.25, 2.5 },
+		BasePrice = 300,
+		PriceGrowth = 1.5,
+		SpeedMultipliers = { 1.25, 1.4, 1.55, 1.7, 1.85 },
 		Order = 1,
 	},
 } :: { Mount }
