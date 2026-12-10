@@ -432,6 +432,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
 | G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ✅ bitti |
 | G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ✅ bitti |
+| G23b | Hata: yeşillenme biraz bozuldu (kullanıcı testi, G23 sonrası). Ayrıntı ve görev, G24'ten sonra kullanıcıyla netleşecek | Opus 5.5 | bekliyor |
 | G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ⏳ sırada |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
@@ -524,6 +525,9 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Pasif gelir:** her tamamlanmış bölge **aynı, küçük** miktarı verir (halka farkı yok). Ana para su dökmekten gelir.
 - **Otomasyonun rolü:** uzak bölgeler için yardım. Yakın bölgeleri elle bitirmek daha hızlıdır. Dış halkalara yaya taşımak çok uzun sürer, orada boru + fıskiye/kanal asıl yol olur. Deve de yürümeyi kısaltır.
 - Bölge bonusu (`CompletionBonusRatio`), geliştirmeler, yapı/boru/deve fiyatları, `ConnectDistance` ve Tank Cart G24'te bu çerçeveye göre kurulur.
+
+### 9.8 Kullanıcı testi (2026-12-11, G23 sonrası)
+- **Hata:** "Yerlerin yeşile dönmesi biraz bozulmuş." Ayrıntı henüz yok. Şüpheliler: G23'ün öbek gizleme/yeniden kurma kodu (`ZoneController`), 3 mesh'e bölünme, G18b'nin seyrek yayını. G24'ten sonra kullanıcıdan ne gördüğü (hangi bölge, döküm mü otomasyon mu, renk mi öbek mi, ekran görüntüsü) alınıp **G23b** yazılacak.
 
 ### 9.6 M3 durumu (2026-12-11)
 - M3'ün özellikleri bitti (G15–G22). Kalan: **G23 denge** (kullanıcı sonra karar verecek).
