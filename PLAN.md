@@ -555,6 +555,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 
 ### 9.6 M3 durumu (2026-12-11)
 - M3'ün özellikleri bitti (G15–G22). Kalan: **G23 denge** (kullanıcı sonra karar verecek).
+- **Kullanıcı kararı (2026-12-11):** arkadaşlarla (çok oyunculu) test **en sona** bırakıldı. 2 oyunculu maddeler o zamana kadar açık kalır, sonraki görevler bunları beklemez.
 - **Kullanıcının elle denemesi gerekenler (M3):**
   - [ ] Telefon: "+X/s" etiketi, Pour/Mount/Place düğmeleri, FPS (zemin mesh + 20 yapı), ilk "Place" dokunuşundaki iptal (G19), dokunarak onay.
   - [ ] 2 oyuncu (Server & 2 Clients): yapıyı diğeri görüyor mu, pasif gelir ikisine de geliyor mu, deve, salt okunur çöl ("Only in your own desert").
