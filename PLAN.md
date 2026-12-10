@@ -368,6 +368,13 @@ Workspace
   - Girdi: `Gameplay.Mount` (C, gamepad X, dokunmatik `MountButton` Pour'un solunda). Binerken dökme ve doldurma serbest.
 - Açık: 2 istemcili test (başkasının devesini görme) ve gamepad gerçek cihazla denenmedi. Karakter deve üstünde ayakta (oturma pozu yok, cila).
 
+### 5.5.19 Pasif gelir (G22'de kuruldu)
+- `ZonesConfig.RingIncome` (halka 1 = 2, 2 = 8, 3 = 25 Leaves/sn, **geçici, G23**). Her bölge tanımına `Income` bu tablodan dolar. `GameConfig.IncomeInterval = 1`.
+- `IncomeService`: saniyede bir tamamlanmış bölgelerin `Income` toplamını `StructureService:AwardAll` ile çöldeki herkese verir (kendi Leaf Bonus'uyla). Salt okunur çölde de akar. Kayıttan yüklenen tamamlanmış bölgeler de üretir.
+- `workspace` attribute'u `IncomePerSecond` (Leaf Bonus'suz, otomasyon suyu dahil değil). HUD'da `LeavesCounter/IncomeLabel` ("+X/s", 0 ise gizli, yerleştirme çubuğu açıkken gizli). Tamamlanmış bölgenin tabelasında `ProgressText` = "+X/s".
+- HUD sayaç animasyonu düzeltildi: sık güncellemede ekrandaki değerden devam eder.
+- **M3 test turu** (G22): M3'ün bütün sistemleri birlikte çalışıyor, kayıt (mock) birebir geri geliyor. Kod hatası bulunmadı (sayaç hariç).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -412,7 +419,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ✅ bitti |
 | G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ✅ bitti |
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
-| G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ⏳ sırada |
+| G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ✅ bitti |
 | G23 | Denge: bütün bölgeler 150 su, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey) | Opus 5.5 | bekliyor (kullanıcı sonra karar verecek) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
@@ -493,8 +500,18 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Yapılar çöle aittir (9.2'deki kural aynı), yükseltme yerinde yapılır.
 
 ### 9.5 Denge ayrıldı (2026-12-11, kullanıcı kararı)
+- **G23'e girdiler (G22 raporu):** `ConnectDistance` çok küçük (boru ucu yapıya 6 stud kalınca bağlanmıyor), en az 4–6 olmalı veya uç yapıya yapışmalı. 24 bölge tamamken pasif gelir 372/sn, otomasyon Leaves'inin (20–200/sn) yanında çok büyük. 150 su ile Leaves'in neredeyse tamamı bonus ve pasif gelirden gelir. Boru 50/stud yapıların yanında önemsiz. Kanal L1 bonusu 0. Pompa/fıskiye daireleri erken bölgelerde saniyeler içinde dolar.
 - G22 sadece pasif gelir ve M3 test turudur. Bütün denge işi (150 su, kap/geliştirme/yapı/boru/deve fiyatları, pasif gelir miktarları, `ConnectDistance` vb.) **G23**'e taşındı. Kullanıcı dengeyi sonra düşünecek, G23 o zaman planlanır.
 - Kodda ve bu planda "geçici, G22" yazan sayıların hepsi artık G23'ün işidir.
+
+### 9.6 M3 durumu (2026-12-11)
+- M3'ün özellikleri bitti (G15–G22). Kalan: **G23 denge** (kullanıcı sonra karar verecek).
+- **Kullanıcının elle denemesi gerekenler (M3):**
+  - [ ] Telefon: "+X/s" etiketi, Pour/Mount/Place düğmeleri, FPS (zemin mesh + 20 yapı), ilk "Place" dokunuşundaki iptal (G19), dokunarak onay.
+  - [ ] 2 oyuncu (Server & 2 Clients): yapıyı diğeri görüyor mu, pasif gelir ikisine de geliyor mu, deve, salt okunur çöl ("Only in your own desert").
+  - [ ] Gamepad: Y (panel), X (deve), Y (boru kaldır), L1 (Done), R2.
+  - [ ] Gözle: boru uzunluk/fiyat etiketi, tabela çakışmaları, döküm ve tamamlanma animasyonları.
+- **Cila listesi (M4):** deve üstünde oturma pozu, boru yapının üstünden geçebiliyor, "Connected!" toast'u kayıt yüklenince bir kez çıkabiliyor, tabela uzaklığı, "sadece kuru yer ıslansın" gözlemi (9.3).
 
 ### 9.3 Açık işler (M2'den)
 - **Kullanıcı gözlemi (2026-12-10, oyun denendi):** zaten yeşil olan yere dökünce su 16 stud yarıçaptaki başka kuru karolara gidiyor ve oyuncunun döktüğü yerde olmayan alanlar yeşilleniyor. İstenen: **sadece ayağın altındaki kuru yer ıslanır.** Öneri: ayağın altındaki karo doluysa döküm reddedilir (`NoDrySand`), su sadece ayağın hemen çevresine (ıslak disk boyutu, ~6–8 stud) yayılır, `PourRadius` buna göre küçülür. Tank Cart gibi büyük dökümler sığmazsa kapta kalır. Kullanıcı kararı: şimdilik böyle kalır, son cila aşamasında tekrar düşünülür.
