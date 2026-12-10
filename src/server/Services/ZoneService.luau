@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
+local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local TileCodec = require(Shared:WaitForChild("Util"):WaitForChild("TileCodec"))
 local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
@@ -191,6 +192,17 @@ local function buildPlants(zone: Model)
 	local halfX = bounds.Size.X / 2 - GameConfig.PlantMargin
 	local halfZ = bounds.Size.Z / 2 - GameConfig.PlantMargin
 	local spacing2 = GameConfig.PlantMinSpacing ^ 2
+	-- G17: bitkiler bu bölgedeki yapı yuvalarına yaklaşmaz (yapının üstünde ağaç çıkmasın).
+	local slotsXZ: { Vector3 } = {}
+	local slotFolder = zone.Parent and zone.Parent.Parent and zone.Parent.Parent:FindFirstChild("StructureSlots")
+	if slotFolder then
+		for _, slot in slotFolder:GetChildren() do
+			if slot:IsA("BasePart") and slot:GetAttribute("ZoneId") == id then
+				table.insert(slotsXZ, slot.Position)
+			end
+		end
+	end
+	local clear2 = StructuresConfig.PlantClearance ^ 2
 	-- G15: zemin istemcide çizilen bir yüzeydir, sunucuda parça yok. Bitkiler yüzeyin en alçak
 	-- köşesine dikilir, böylece hiçbir yerde havada kalmaz.
 	local groundY = GameConfig.ZoneGround.BaseHeight
@@ -202,6 +214,13 @@ local function buildPlants(zone: Model)
 		local local3 = Vector3.new(rng:NextNumber(-halfX, halfX), 0, rng:NextNumber(-halfZ, halfZ))
 		local world = bounds.CFrame:PointToWorldSpace(local3)
 		local ok = true
+		for _, slotPos in slotsXZ do
+			local dx, dz = slotPos.X - world.X, slotPos.Z - world.Z
+			if dx * dx + dz * dz < clear2 then
+				ok = false
+				break
+			end
+		end
 		for _, other in placed do
 			local dx, dz = other.X - world.X, other.Z - world.Z
 			if dx * dx + dz * dz < spacing2 then
@@ -280,9 +299,9 @@ local function clampToZone(zone: Model, position: Vector3?): Vector3
 	return Vector3.new(world.X, 0, world.Z)
 end
 
--- Döküm noktasına PourRadius içindeki karolarda kalan boş su yeri (G14).
-local function freeInRadius(state: ZoneState, q: number, px: number, pz: number): number
-	local r2 = GameConfig.PourRadius ^ 2
+-- Döküm noktasına radius içindeki karolarda kalan boş su yeri (G14).
+local function freeInRadius(state: ZoneState, q: number, px: number, pz: number, radius: number): number
+	local r2 = radius * radius
 	local fill, xs, zs = state.Fill, state.X, state.Z
 	local free = 0
 	for i = 1, state.Count do
@@ -297,11 +316,11 @@ local function freeInRadius(state: ZoneState, q: number, px: number, pz: number)
 end
 
 -- Suyu noktaya en yakın dolmamış karolardan başlayarak dağıtır. Eşit mesafede küçük Index önce.
--- Sadece karo merkezi döküm noktasına PourRadius içinde olan karolar aday olur (G14).
--- Dönüş: değişen karo Index'leri.
-local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number): { number }
+-- Sadece karo merkezi döküm noktasına radius içinde olan karolar aday olur (G14; oyuncu için PourRadius,
+-- yarıçapsız otomasyon için math.huge, G17). Dönüş: değişen karo Index'leri.
+local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number, radius: number): { number }
 	local fill, xs, zs = state.Fill, state.X, state.Z
-	local r2 = GameConfig.PourRadius ^ 2
+	local r2 = radius * radius
 	local dist = table.create(state.Count, 0)
 	local cand = table.create(state.Count)
 	for i = 1, state.Count do
@@ -592,6 +611,45 @@ function ZoneService:GetZoneAt(position: Vector3): Model?
 	return best
 end
 
+-- Kabul edilmiş suyu karolara dağıtır, çöl verisine yazar, yayınlar ve gerekirse bölgeyi tamamlar.
+-- splash = true: PourAmount / PourSeq de yazılır (oyuncu dökümü; istemci sıçrama + ıslak disk oynatır).
+local function applyWater(zone: Model, state: ZoneState, q: number, point: Vector3, accepted: number, radius: number, splash: boolean)
+	local target = targetOf(zone)
+	local progress = zone:GetAttribute("Progress") :: number
+	local changed = distribute(state, q, point.X, point.Z, accepted, radius)
+	progress += accepted
+	local completed = progress >= target
+
+	-- Önce çöl verisi yazılır, sonra tamamlanma işlenir (yield yok, tek seferlik).
+	local desertData = DataService:GetDesert()
+	local id = zone:GetAttribute("ZoneId")
+	local saved = desertData and id and desertData.Zones[tostring(id)]
+	if saved then
+		saved.Progress = progress
+		saved.Completed = completed
+		saved.Tiles = if completed then "" else TileCodec.EncodeSave(state.Fill)
+		DataService:MarkDesertDirty()
+	end
+
+	-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
+	zone:SetAttribute("PourPoint", point)
+	if splash then
+		zone:SetAttribute("PourAmount", accepted) -- G12: istemci efekt boyutu için
+		zone:SetAttribute("PourSeq", (zone:GetAttribute("PourSeq") or 0) + 1) -- aynı noktaya tekrar dökümde de tetikler
+	end
+	if not completed then
+		local chunks = {}
+		for _, i in changed do
+			chunks[TileCodec.ChunkOf[i]] = true
+		end
+		publishTiles(zone, state, chunks)
+	end
+	zone:SetAttribute("Progress", progress)
+	if completed then
+		completeZone(zone, true)
+	end
+end
+
 -- Bölgeye su ekler. position: döküm noktası (sunucudaki karakter konumu); bölge dışındaysa içine sıkıştırılır.
 -- Dönüş: kabul edilen su (tam sayı), kullanılan döküm noktası ve 0 kabulde ret nedeni:
 -- "ZoneComplete" (bölge bitti / hedef doldu), "NoDrySand" (yarıçapta boş yer yok), "Invalid".
@@ -622,43 +680,65 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player, posit
 	-- Su sadece döküm noktasının PourRadius'undaki boş yere sığar; kalanı kapta kalır (G14).
 	local point = clampToZone(zone, position)
 	local q = tileNeed(zone, state)
-	local room = math.floor(freeInRadius(state, q, point.X, point.Z) + 1e-6)
+	local room = math.floor(freeInRadius(state, q, point.X, point.Z, GameConfig.PourRadius) + 1e-6)
 	local accepted = math.min(math.floor(amount), target - progress, room)
 	if accepted <= 0 then
 		return 0, nil, "NoDrySand"
 	end
 
-	local changed = distribute(state, q, point.X, point.Z, accepted)
-	progress += accepted
-	local completed = progress >= target
-
-	-- Önce çöl verisi yazılır, sonra tamamlanma işlenir (yield yok, tek seferlik).
-	local desertData = DataService:GetDesert()
-	local id = zone:GetAttribute("ZoneId")
-	local saved = desertData and id and desertData.Zones[tostring(id)]
-	if saved then
-		saved.Progress = progress
-		saved.Completed = completed
-		saved.Tiles = if completed then "" else TileCodec.EncodeSave(state.Fill)
-		DataService:MarkDesertDirty()
-	end
-
-	-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
-	zone:SetAttribute("PourPoint", point)
-	zone:SetAttribute("PourAmount", accepted) -- G12: istemci efekt boyutu için
-	zone:SetAttribute("PourSeq", (zone:GetAttribute("PourSeq") or 0) + 1) -- aynı noktaya tekrar dökümde de tetikler
-	if not completed then
-		local chunks = {}
-		for _, i in changed do
-			chunks[TileCodec.ChunkOf[i]] = true
-		end
-		publishTiles(zone, state, chunks)
-	end
-	zone:SetAttribute("Progress", progress)
-	if completed then
-		completeZone(zone, true)
-	end
+	applyWater(zone, state, q, point, accepted, GameConfig.PourRadius, true)
 	return accepted, point
+end
+
+-- Otomasyon suyu (G17): pompa, fıskiye (useRadius = false) ve deve (useRadius = true).
+-- origin: yapının konumu; bölge dışındaysa bölge kutusuna sıkıştırılır (fıskiye komşu bölgeye sınırdan döker).
+-- useRadius = false: su origin'den en yakın kuru karolara gider, yarıçap sınırı yok (NoDrySand olmaz).
+-- useRadius = true: AddWater ile aynı PourRadius kuralı.
+-- Hedef, tamamlanma ve bonus AddWater ile aynıdır. Leaves VERMEZ ve TotalPoured'a dokunmaz:
+-- ödülü çağıran işleyici StructureService:AwardAll(accepted) ile verir.
+-- Efekt: PourPoint yazılır (istemci dalgayı yapının konumundan başlatır), PourSeq / PourAmount yazılmaz
+-- (her tick'te sıçrama ve ıslak disk çıkmaz).
+-- Dönüş: kabul edilen su (tam sayı) ve 0 kabulde ret nedeni ("ZoneComplete", "NoDrySand", "Invalid").
+function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, useRadius: boolean): (number, string?)
+	if
+		type(amount) ~= "number"
+		or amount ~= amount
+		or amount < 1
+		or amount == math.huge
+		or typeof(zone) ~= "Instance"
+		or not zone.Parent
+	then
+		return 0, "Invalid"
+	end
+	if zone:GetAttribute("Completed") then
+		return 0, "ZoneComplete"
+	end
+	local state = getState(zone)
+	if not state then
+		return 0, "Invalid"
+	end
+	local target = targetOf(zone)
+	local progress = zone:GetAttribute("Progress") :: number
+	if target - progress <= 0 then
+		return 0, "ZoneComplete"
+	end
+	local point = clampToZone(zone, if typeof(origin) == "Vector3" then origin else nil)
+	local q = tileNeed(zone, state)
+	local accepted = math.min(math.floor(amount), target - progress)
+	local radius = math.huge
+	if useRadius == true then
+		radius = GameConfig.PourRadius
+		local room = math.floor(freeInRadius(state, q, point.X, point.Z, radius) + 1e-6)
+		accepted = math.min(accepted, room)
+		if accepted <= 0 then
+			return 0, "NoDrySand"
+		end
+	end
+	if accepted <= 0 then
+		return 0, "ZoneComplete"
+	end
+	applyWater(zone, state, q, point, accepted, radius, false)
+	return accepted
 end
 
 function ZoneService:Init()

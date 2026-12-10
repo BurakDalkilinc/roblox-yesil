@@ -32,6 +32,13 @@ local TOAST_TEXT = {
 	PurchaseFailed = "Purchase failed",
 	MaxLevel = "Max level",
 	NewContainer = "New container available!",
+	-- G17: yapılar
+	TooFar = "Move closer",
+	ReadOnly = "Only in your own desert",
+	ZoneNotComplete = "Complete the zone first",
+	Built = "Built!",
+	Upgraded = "Upgraded!",
+	Changed = "Already upgraded",
 }
 
 local HUDController = {}

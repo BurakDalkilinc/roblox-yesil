@@ -602,6 +602,11 @@ function DataService:GetDesert()
 	return nil
 end
 
+-- Çöl salt okunur mu (başka sunucuda açık / kilit kayboldu)? Yüklenmemişse de true (G17: yapı kurma kapalı).
+function DataService:IsDesertReadOnly()
+	return not desert or desert.Loading or desert.ReadOnly == true
+end
+
 function DataService:MarkDesertDirty()
 	if desert then
 		desert.Dirty = true
