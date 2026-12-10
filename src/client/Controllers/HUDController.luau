@@ -22,6 +22,7 @@ local FLOAT_TIME = 0.9
 local BANNER_TIME = 2.5
 local HINT_HIDE_POURED = 50 -- bu kadar su dökülünce ipucu gizlenir (TotalPoured)
 local ZONE_POLL = 0.1
+local POP_INTERVAL = 1.2 -- Leaves sayacı pop'unun en sık tekrarı (pasif gelir her saniye gelir)
 
 local TOAST_TEXT = {
 	Empty = "Your container is empty",
@@ -64,6 +65,8 @@ local hud: ScreenGui
 local notifications: ScreenGui -- toast, "+N" ve afiş; DisplayOrder 10, her zaman en üstte
 local ui = {}
 local shownLeaves = 0
+local displayedLeaves = 0 -- ekranda o an görünen sayı (sayma sürerken hedeften farklı)
+local lastPop = 0
 local pulseTween: Tween? = nil
 local activeToasts = {} -- [key] = { Frame, ExpireAt }
 local pendingFloat = 0
@@ -78,15 +81,38 @@ end
 -- ===== Leaves =====
 local function updateLeaves(instant: boolean)
 	local leaves = player:GetAttribute("Leaves") or 0
-	local from = shownLeaves
+	-- Sık güncellemede (pasif gelir her saniye) sayma ekrandaki değerden devam eder, geri sıçramaz.
+	local from = displayedLeaves
+	local gained = leaves - shownLeaves
 	shownLeaves = leaves
 	if instant or leaves == from then
+		displayedLeaves = leaves
 		ui.LeavesValue.Text = fmt(leaves)
 	else
-		UIAnim.CountTo(ui.LeavesValue, from, leaves, COUNT_TIME, fmt)
-		if leaves > from then
+		UIAnim.CountTo(ui.LeavesValue, from, leaves, COUNT_TIME, function(v)
+			displayedLeaves = v
+			return fmt(v)
+		end)
+		-- Pop sık güncellemede göz yormasın: en çok POP_INTERVAL'da bir
+		local now = os.clock()
+		if gained > 0 and now - lastPop >= POP_INTERVAL then
+			lastPop = now
 			UIAnim.Pop(ui.LeavesPop, 0.12)
 		end
+	end
+end
+
+-- ===== Pasif gelir (G22) =====
+local function updateIncome()
+	if not ui.Income then
+		return
+	end
+	local income = workspace:GetAttribute("IncomePerSecond") or 0
+	-- Yerleştirme bilgi çubuğu açıkken (aynı yere denk gelir) etiket gizlenir
+	local placing = ui.PlacementInfo ~= nil and ui.PlacementInfo.Visible
+	ui.Income.Visible = income > 0 and not placing
+	if income > 0 then
+		ui.IncomeValue.Text = "+" .. fmt(income)
 	end
 end
 
@@ -303,6 +329,8 @@ function HUDController:Init()
 	notifications = playerGui:WaitForChild("Notifications") :: ScreenGui
 	ui.LeavesValue = leaves:WaitForChild("Value")
 	ui.LeavesPop = leaves:WaitForChild("Pop")
+	ui.Income = leaves:FindFirstChild("IncomeLabel") :: GuiObject? -- G22: "+X" + "/s" (Studio'da kurulur)
+	ui.IncomeValue = if ui.Income then ui.Income:WaitForChild("Value") else nil
 	ui.Floaters = notifications:WaitForChild("FloatAnchor"):WaitForChild("Floaters")
 	ui.ContainerName = cp:WaitForChild("Name")
 	ui.WaterCount = cp:WaitForChild("Count")
@@ -336,6 +364,13 @@ function HUDController:Start()
 	end)
 	for _, attr in { "Container", "Capacity", "Water", "TotalPoured" } do
 		player:GetAttributeChangedSignal(attr):Connect(updateContainer)
+	end
+	updateIncome()
+	workspace:GetAttributeChangedSignal("IncomePerSecond"):Connect(updateIncome)
+	local placement = player.PlayerGui:FindFirstChild("Placement")
+	ui.PlacementInfo = if placement then placement:FindFirstChild("Info") else nil
+	if ui.PlacementInfo then
+		ui.PlacementInfo:GetPropertyChangedSignal("Visible"):Connect(updateIncome)
 	end
 	player:GetAttributeChangedSignal("OwnedContainers"):Connect(checkNewContainer)
 	checkNewContainer()

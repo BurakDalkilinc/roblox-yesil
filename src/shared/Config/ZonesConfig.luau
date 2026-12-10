@@ -11,11 +11,12 @@ export type Zone = {
 	Ring: number,
 	Cell: Vector2,
 	Required: number,
+	Income: number, -- G22: tamamlanınca saniyede Leaves (halka başına RingIncome)
 }
 
 local ZonesConfig = {}
 
-ZonesConfig.List = {
+ZonesConfig.List = ({
 	-- Halka 1
 	{ Id = 1, DisplayName = "Zone 1", Ring = 1, Cell = Vector2.new(1, 0), Required = 150 },
 	{ Id = 2, DisplayName = "Zone 2", Ring = 1, Cell = Vector2.new(0, 1), Required = 550 },
@@ -43,7 +44,13 @@ ZonesConfig.List = {
 	{ Id = 22, DisplayName = "Zone 22", Ring = 3, Cell = Vector2.new(0, -3), Required = 950_000 },
 	{ Id = 23, DisplayName = "Zone 23", Ring = 3, Cell = Vector2.new(1, -2), Required = 1_200_000 },
 	{ Id = 24, DisplayName = "Zone 24", Ring = 3, Cell = Vector2.new(2, -1), Required = 1_500_000 },
-} :: { Zone }
+} :: any) :: { Zone } -- Income aşağıda RingIncome'dan doldurulur
+
+-- G22: pasif gelir (Leaves/sn, tamamlanmış bölge başına, çöldeki herkese). Halka başına. GEÇİCİ: kesin sayılar G23.
+ZonesConfig.RingIncome = { [1] = 2, [2] = 8, [3] = 25 } :: { [number]: number }
+for _, z in ZonesConfig.List do
+	z.Income = ZonesConfig.RingIncome[z.Ring] or 0
+end
 
 ZonesConfig.ById = {} :: { [number]: Zone }
 for _, z in ZonesConfig.List do

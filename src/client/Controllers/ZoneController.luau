@@ -774,7 +774,11 @@ local function setupZone(zone: Model)
 		local completed = zone:GetAttribute("Completed") == true
 		local ratio = if completed then 1 else math.clamp(progress / target, 0, 1)
 		status.Text = if completed then "Complete" else string.format("%d%%", math.floor(ratio * 100))
-		progressText.Text = Format.Number(if completed then target else progress) .. " / " .. Format.Number(target)
+		if completed and def.Income > 0 then
+			progressText.Text = "+" .. Format.Number(def.Income) .. "/s" -- G22: tamamlanmış bölgenin geliri
+		else
+			progressText.Text = Format.Number(if completed then target else progress) .. " / " .. Format.Number(target)
+		end
 		local size = UDim2.fromScale(ratio, 1)
 		if instant then
 			fill.Size = size

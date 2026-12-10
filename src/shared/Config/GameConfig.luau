@@ -6,6 +6,7 @@ local GameConfig = {
 	PourRange = 6, -- karakterin bölge sınırına mesafe toleransı (stud)
 	CompletionBonusRatio = 0.5, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)
+	IncomeInterval = 1, -- pasif gelir ödeme aralığı (sn, G22)
 	AutosaveInterval = 120, -- saniye
 	PourCooldown = 0.3, -- saniye, dökme isteği spam koruması
 	StartingContainer = "Spoon",
