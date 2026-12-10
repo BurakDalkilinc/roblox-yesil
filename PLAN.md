@@ -75,11 +75,14 @@ Her birinin seviyeleri vardır, fiyat her seviyede 2x artar (G13: `PriceGrowth =
 - Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
 ### 4.4 Otomasyon (M3)
-- **Kuyu/Pompa:** bir bölgenin yanına kurulur, saniyede X su üretir (o bölgeyi kendi sular).
-- **Kanal / boru hattı:** vahadan bölgeye su taşır, yürüme ihtiyacını kaldırır.
-- **Fıskiye:** tamamlanmış bölgede durarak komşu bölgeye yavaşça su verir.
-- **Yardımcı taşıyıcı (deve / robot NPC):** vaha ile hedef bölge arasında gidip gelir.
-- **Pasif gelir:** tamamlanmış bölgeler saniyede Yaprak üretir (meyve ağaçları). Çevrimdışı kazanç: max 8 saat, %50 verim.
+> M3'te kesinleşti (2026-12-10), ayrıntılar bölüm 9.
+- **Pompa:** bir bölgenin kenarındaki yuvaya kurulur, saniyede X su üretir ve o bölgeyi kendi sular. Su pompadan dışa doğru yayılır.
+- **Kanal (dolum noktası):** vahadan bir bölgenin kenarına su getirir. Kanalın ucunda küçük bir havuz olur, oyuncu kabını orada doldurur. Elle oynayışta yürümeyi kısaltır.
+- **Fıskiye:** tamamlanmış bir bölgeye kurulur, komşu (kenar paylaşan) tamamlanmamış bölgelere sınırdan yavaşça su verir. Yeşil alan kendi kendine yayılır.
+- **Taşıyıcı (deve):** vahadaki ahırdan alınır, oyuncunun seçtiği hedef bölgeye su taşıyıp oyuncu gibi döker, geri döner.
+- **Pasif gelir:** tamamlanmış bölgeler saniyede Leaves üretir.
+- Otomasyonun döktüğü su ve pasif gelir **o an çöldeki herkese** gider (tamamlama bonusu gibi).
+- **Çevrimdışı kazanç yok.** Yapılar sadece sunucu açıkken çalışır.
 
 ### 4.5 Uzun vade (M5)
 - Tüm çöl yeşilince **Yeniden Doğuş (Rebirth)**: çöl ve kaplar sıfırlanır, kalıcı Yaprak çarpanı + yeni, daha büyük bir çöl haritası.
@@ -105,6 +108,7 @@ ReplicatedStorage
       ContainersConfig   (ModuleScript) kap tablosu
       ZonesConfig        (ModuleScript) bölge tanımları, ihtiyaçlar, komşuluk
       UpgradesConfig     (ModuleScript) M2
+      StructuresConfig   (ModuleScript) M3: yapı türleri, yuvalar, seviyeler, fiyatlar (G17)
       GameConfig         (ModuleScript) genel sabitler (dökme menzili, bonus oranı, autosave süresi)
     Util
       Format             (ModuleScript) sayı biçimleme: 1500 -> "1.5K"
@@ -123,6 +127,7 @@ ServerScriptService
     WaterService    dolum (vahada bekleme) ve dökme mantığı
     ZoneService     bölge ilerlemesi, karo renklendirme, açma/tamamlama
     ShopService     kap satın alma (M2'de geliştirmeler)
+    StructureService  M3: yapı kurma/yükseltme, kayıt, otomasyon döngüsü (G17)
 
 StarterPlayer
   StarterPlayerScripts
@@ -283,7 +288,7 @@ Workspace
 ## 6. Kilometre taşları
 - **M1 — Oynanabilir çekirdek:** harita iskeleti, vaha, 3 bölge, doldur/dök, Yaprak, 3 kap, mağaza, kayıt.
 - **M2 — İlerleme:** Rojo, elmas harita (halka 1-2, 12 bitişik bölge), döküldüğü yerde yeşillenme, 8 kap, karakter geliştirmeleri, yeşillenme efektleri, bitkiler. Hedef: 12 bölge ~1.5 saat.
-- **M3 — Otomasyon:** pompa, kanal, fıskiye, NPC taşıyıcı, pasif ve çevrimdışı gelir.
+- **M3 — Otomasyon:** tek parça low-poly zemin, halka 3 (12 bölge), yapı altyapısı, pompa, fıskiye, deve taşıyıcı, kanal, pasif gelir, Tank Cart. Çevrimdışı kazanç yok. Hedef: M3 aktif oyun ~2 saat.
 - **M4 — Lobi ve cila:** lobi place'i, parti pedleri, teleport, ses, parçacıklar, UI cilası, Party API.
 - **M5 — Rebirth** ve sonraki çöller. Sonra gelir modeli.
 
@@ -308,7 +313,15 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | ✅ bitti |
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | ✅ bitti |
 | G14 | Döküm yarıçapı: su sadece döküm noktası çevresine gider | Sonnet 5.5 | ✅ bitti |
-| G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
+| **M3** | | | |
+| G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), sunucu karo parçalarından bağımsız | Opus 5.5 | ⏳ sırada |
+| G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | bekliyor |
+| G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | bekliyor |
+| G18 | Pompa ve fıskiye | Sonnet 5.5 | bekliyor |
+| G19 | Deve taşıyıcı (NPC) | Sonnet 5.5 | bekliyor |
+| G20 | Kanal (dolum noktası) | Sonnet 5.5 | bekliyor |
+| G21 | Pasif gelir | Sonnet 5.5 | bekliyor |
+| G22 | M3 dengesi (~2 saat) ve test turu | Opus 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -352,3 +365,29 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Döküm yarıçapı (2026-12-10, G13'ün bulgusu):** G10'daki dağıtımın mesafe sınırı yoktu: oyuncu bölgenin kenarında durup tüm bölgeyi doldurabiliyordu (simülasyonda 87 yerine 75 dk) ve leke döküm noktasından uzakta beliriyordu. Karar: su sadece döküm noktasına `PourRadius` mesafedeki dolmamış karolara gider. Sığmayan su kapta kalır (Leaves sadece kabul edilen su için). Hiç yer yoksa döküm reddedilir ve oyuncu "Move to dry sand" görür. Yarıçap, en büyük kapla tek dökümün kaplayacağı karo sayısından geniş olmalıdır (G14).
 - **M3 için G13 girdileri:** geliştirmeler M2 sonunda neredeyse dolu (8–9/10), M3'te ana harcama yeri otomasyon olmalı veya `MaxLevel` artmalı. Zone 2–3 M2'nin en yavaş kısmı (ilk geliştirme 17. dk). Halka 2'nin düz bölgeleri köşegenlerin 2 katı uzak, Zone 5 muhtemelen en sıkıcı bölge.
 - **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
+
+## 9. M3 planı (2026-12-10)
+
+### 9.1 Kullanıcı kararları
+- Dört otomasyonun dördü de M3'te: pompa, deve taşıyıcı, kanal, fıskiye.
+- Otomasyon suyunun Leaves'i ve pasif gelir **o an çöldeki herkese** gider.
+- **Çevrimdışı kazanç yok** (4.4'teki "8 saat, %50" iptal).
+- **Halka 3** eklenir (12 bölge), M3 aktif oyun **~2 saat**. Toplam oyun ~3.5 saat.
+
+### 9.2 Tasarım kararları
+- **Önce zemin (G15):** halka 3 karo sayısını 9.600'e çıkarır, parça sayısı ~15K olurdu. Bu yüzden tek parça low-poly zemin (eski "ileride" G15) halka 3'ten **önce** yapılır, telefon testinin sonucu beklenmez. Sunucu karo konumlarını haritadaki parçalardan değil hesapla bulur. Karo verisi, kayıt ve yayın (5.5.6) değişmez.
+- **Yapılar çöle aittir:** host'un çöl verisindeki `Structures` listesinde durur. Çölde olan herhangi bir oyuncu kendi Leaves'iyle kurabilir ve yükseltebilir. Salt okunur açılan çölde (5.5) kurma ve yükseltme kapalıdır.
+- **Sabit yuvalar:** serbest yerleştirme yok (mobilde kolay, sunucuda doğrulaması basit). Her yapı türünün yuva kuralı `StructuresConfig`'te: pompa ve kanal her bölgenin vahaya bakan kenarında birer yuva, fıskiye tamamlanmış bölgede bir yuva, develer vahadaki ahırda (en fazla N). Yuvada ProximityPrompt ile kurma/yükseltme menüsü açılır.
+- **Seviyeler:** her yapının seviyesi vardır (hız/kapasite artar). Fiyat ve etki `StructuresConfig`'te. M2 sonunda geliştirmeler neredeyse bittiği için (5.5.9) M3'ün ana harcama yeri yapılardır.
+- **Otomasyon suyu:** `ZoneService`'e otomasyon için ayrı bir su ekleme yolu açılır:
+  - Pompa ve fıskiye **yarıçapsız** döker: su yapının konumundan en yakın kuru karolara gider, yeşil alan yapıdan dışa doğru büyür.
+  - Deve oyuncu gibi döker: hedef bölgede kuru alana yürür, `PourRadius` geçerlidir.
+  - Otomasyon suyu 1 su = 1 Leaves olarak çöldeki her oyuncuya `AwardLeaves` ile verilir (her oyuncunun kendi Leaf Bonus'u). Oyuncunun `TotalPoured` istatistiğine sayılmaz.
+  - Sunucu yükü için yapılar her karede değil, belli aralıklarla (ör. 1 sn) toplu döker.
+- **Pasif gelir:** tamamlanmış her bölge saniyede `Income` kadar Leaves üretir (`ZonesConfig`), çöldeki herkese. HUD'da küçük bir "Leaves/s" göstergesi.
+- **Tank Cart** M3'te alınır. Tank Cart'ın büyük dökümleri `PourRadius`'a sığmayabilir (5.5.10), G22 yarıçapı veya dengeyi buna göre ayarlar.
+- **Çok oyunculu:** her oyuncu çöldeki otomasyon suyundan tam Leaves alır, kalabalık çöl daha kazançlıdır (bilerek). Denge tek oyuncuya göre yapılır.
+
+### 9.3 Açık işler (M2'den)
+- Kullanıcı testleri (7. bölümdeki liste): efektlere gözle bakmak, %90'daki son kuru karoları bulmak, telefonda FPS, 2 oyunculu test.
+- Halka 1 ~32 dk (hedef ~25), gerçek oynanıştan sonra tekrar bakılır.
