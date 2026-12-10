@@ -455,6 +455,12 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ✅ bitti |
 | G23b | Hata: çimen çıkıyor ama zemin yeşile dönmüyor / geç dönüyor (9.8) | Opus 5.5 | ✅ bitti |
 | G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ✅ bitti |
+| **M4** | (bölüm 10) | | |
+| G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ⏳ sırada |
+| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | bekliyor |
+| G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | bekliyor |
+| G28 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
+| G29 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -464,6 +470,19 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - [ ] (G13) Efektlere gözle bak: sıçrama, ıslak disk, çimen öbekleri, tamamlanma kutlaması (MCP ekran görüntüsünde 3D sahne siyah çıktı)
 - [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza (G11'den Upgrades sekmesi, `"10 / 10"` gibi küçük etiketler) ve (G09'dan) 4.800 karolu haritada FPS
 - [ ] (G10) 2 oyunculu testte ayrıca: iki oyuncu aynı bölgenin farklı yerlerine döküyor, ikisi de iki lekeyi görüyor
+
+## 10. M4 planı (2026-12-11)
+### 10.1 Kullanıcı kararları
+- **Lobi:** ayrı lobi place'i (bölüm 3'teki tasarım). Parti pedleri, birlikte reserved sunucuya ışınlanma.
+- **Cila (M4'te):** sadece kuru yer ıslanır (9.3), kalan kuru yer ipucu ve fıskiye köşeleri (5.5.21), tabela ve UI cilası. **M4 dışında (M5'e):** deve oturma pozu, borunun yapının üstünden geçmesi.
+- **Ses:** temel set. Doldurma, dökme, yeşillenme, bölge tamamlama, satın alma, çöl rüzgârı ve vaha ambiyansı. Müzik yok. Roblox'un ücretsiz ses kütüphanesinden, Audio API ile (5.1).
+- **Yayın:** M4 sonunda herkese açık yayın. Arkadaşlarla (çok oyunculu) test yayından hemen önce (G29, 9.6 kararı).
+
+### 10.2 Tasarım kararları
+- **Sadece kuru yer (G25):** oyuncu dökümünde ayağın altı (döküm noktasının `DryCheckRadius` içindeki karolar) tamamen doluysa döküm reddedilir ("Move to dry sand"). Kuru yerdeyse su yine en yakın kuru karolara, `PourRadius` içinde gider (büyük kaplar sığsın diye). Böylece ıslak yere dökünce uzaktaki kuru karolar yeşillenmez. Otomasyon (`AddAreaWater`) değişmez.
+- **Kuru yer ipucu (G25):** bölge `HintThreshold`'u (öneri %75) geçince kalan kuru karolar hafifçe belirginleşir (zemin rengi veya küçük işaret). Mesh'e her karede yazılmaz (G18b kuralı).
+- **Ses (G27):** sesler istemcide çalar, sunucu yeni remote eklemez. Mevcut attribute ve olaylar dinlenir (`Water`, `PourSeq`, `Completed`, satın alma sonucu). Ses Id'leri ve ses düzeyleri `AudioConfig`'te.
+- **Lobi (G28):** Rojo'da ikinci proje (`lobby.project.json`, `lobby.rbxl`), ortak kod `src/shared`'den. Çöl place'i teleport verisinden host'u okur, veri yoksa bugünkü gibi ilk giren host olur (Studio testi). Reserved server ışınlaması sadece yayınlanmış oyunda çalışır, bu yüzden G28'in son testi kullanıcının özel yayınıyla yapılır.
 
 ## 8. M2 planı (2026-12-10)
 
