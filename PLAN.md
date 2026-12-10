@@ -69,8 +69,8 @@ Her birinin seviyeleri vardır, fiyat her seviyede 2x artar (G13: `PriceGrowth =
 - Her bölge ince bir **karo ızgarasıdır** (öneri 20x20). Su döküldüğü yerde yayılır: oyuncunun bastığı nokta **anında** yeşillenir (ay temizleme hissi, bkz. 8.1).
 - **Kilit yok:** her bölgeye baştan dökülebilir. Gerilimi kilit değil mesafe yaratır.
 - Bölge, su ihtiyacının **%90'ı** dolunca tamamlanır (`CompletionThreshold`): kalan karolar da yeşillenir, bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
-- `Required` değerleri G13'te simülasyonla kesinleşti: 150, 550, 1.600, 2.800 / 6.400, 9.500, 18.000, 26.000, 38.000, 54.000, 72.000, 95.000. Yayından sonra **düşürülmez** (5.5.6).
-- **Döküm yarıçapı (G14):** su sadece döküm noktasının `PourRadius` mesafesindeki karolara gider. Oyuncu bölgenin içine yürümek zorundadır, kenardan tüm bölge doldurulamaz.
+- `Required` değerleri G13'te simülasyonla kesinleşti: 150, 550, 1.600, 2.800 / 6.000, 9.500, 18.000, 26.000, 38.000, 54.000, 72.000, 95.000. Yayından sonra **düşürülmez** (5.5.6).
+- **Döküm yarıçapı (G14, kuruldu):** su sadece döküm noktasının `PourRadius` (16 stud) mesafesindeki karolara gider. Oyuncu bölgenin içine yürümek zorundadır, kenardan tüm bölge doldurulamaz. Ayrıntı 5.5.10.
 - `Required` değerinin tek kaynağı `ZonesConfig`'tir. ZoneService onu oradan okur.
 - Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
@@ -193,7 +193,7 @@ Workspace
 - `WaterService:EquipBest(player)` kaptaki suyu yeni kapasiteye göre kısar (yükseltmede su kaybı olmaz, düşürmede olabilir).
 - `ZoneService:GetZoneAt` toleranslar çakışırsa en yakın bölgeyi seçer. `ZoneService:AddWater` çöl verisine yazar. `DesertLoaded` olunca kayıtlı ilerleme bölge attribute'larına geri yüklenir.
 - Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca dökme `PourCooldown + 0.05` sn aralıkla tekrarlanır.
-- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId, Position }` (Position G10'da eklendi) veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneComplete" }`.
+- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId, Position }` (Position G10'da eklendi) veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneComplete" | "NoDrySand" }` (`NoDrySand` G14'te eklendi).
 
 ### 5.5.2 Bölge görselleri (G04'te kuruldu)
 - Karo renkleri **istemcide** (`ZoneController`) çizilir. Sunucu sadece bölge attribute'larını günceller. İstemci, karoların replike olmasını bekler. (Rastgele karo sırası G10'da kalktı, bkz. 5.5.6.)
@@ -228,9 +228,9 @@ Workspace
 
 ### 5.5.6 Döküldüğü yerde yeşillenme (G10'da kuruldu)
 - **Karo durumu:** sunucuda karo başına doluluk oranı (0..1). Karo ihtiyacı `q = Required / karoSayısı`. `Progress` tam sayı ve tek doğru kaynaktır, karolar her zaman `Σ oran × q = Progress` olacak şekilde tutulur. Ortak kod: `Shared/Util/TileCodec`.
-- **Dağıtım:** su, döküm noktasına uzaklığın karesine göre en yakın dolmamış karolara dağılır, eşitlikte küçük `Index` önce. Döküm noktası sunucudaki `HumanoidRootPart` konumunun `Bounds`'a sıkıştırılmış halidir. İstemciden konum alınmaz.
+- **Dağıtım:** su, döküm noktasına uzaklığın karesine göre en yakın dolmamış karolara dağılır (G14'ten beri sadece `PourRadius` içindekilere, bkz. 5.5.10), eşitlikte küçük `Index` önce. Döküm noktası sunucudaki `HumanoidRootPart` konumunun `Bounds`'a sıkıştırılmış halidir. İstemciden konum alınmaz.
 - **Tamamlanma:** hedef `ZonesConfig.GetTarget(Required)` = `ceil(Required × CompletionThreshold)` (kayan nokta payıyla). Kabul edilen su hedefi aşamaz. Tamamlanınca tüm karolar dolu sayılır, `TilesK` attribute'ları silinir, kayıttaki `Tiles` boşalır. Tabela ve HUD `Progress / hedef` gösterir.
-- **`AddWater(zone, amount, player, position)`** → `(accepted, point)`.
+- **`AddWater(zone, amount, player, position)`** → `(accepted, point, reason?)` (`reason` G14'te eklendi, bkz. 5.5.10).
 - **Yayın:** bölge 5x5'lik 16 parçaya bölünür (`ZoneTileChunkSize`). Her parça bir string attribute'tur (`Tiles1..16`), karo başına 1 karakter, 64 seviye (0 kuru, 1–62 kısmi, 63 dolu). Kuru parça nil. Sıra: `PourPoint` → değişen parçalar → `Progress`. Döküm başına ~70–600 B. Yeni Remote yok.
 - **Kayıt:** `Zones[id] = { Progress, Completed, Tiles }`. `Tiles` karo başına 2 karakter base64url (4.096 seviye, 800 karakter), tamamlanmış veya boş bölgede `""`. En kötü durumda çöl kaydı ~10 KB.
 - **Normalize** (yükleme, göç, `Required` değişimi): fazla su en az dolu karolardan geri alınır (leke kenardan küçülür). Eksik su önce kısmi karolara, sonra ıslak karolara en yakın kuru karolara gider (leke büyür). Hiç ıslak karo yoksa bölge merkezinden dışa doğru (v1 göçü). `Progress` hedefe kısılır, hedefe ulaşan bölge **bonussuz** tamamlanır. Bu yüzden `Required` değerleri yayından önce sabitlenmelidir (G13).
@@ -263,6 +263,16 @@ Workspace
 - Kap alımları (dk): Cup 1.3, Bottle 8, Bucket 16, Watering Can 29, Jerrycan 48, Barrel 68. Tank Cart M3'e kalır.
 - M2 sonunda oyuncu: Barrel, geliştirmeler 8/9/8/8, gelir ~31.500 Leaves/dk, elde ~256K Leaves. Model sabitlerine duyarlılık: toplam 79–98 dk.
 - Mağazada Fill Speed seviye 0'da "0%" yazar (G13 düzeltmesi).
+- G14 sonrası (yarıçap ile) yeniden ölçüm: toplam 94.4 dk, halka 1 ~32 dk, en uzun bölge 11.9 dk (5.5.10). Yukarıdaki G13 sayıları yarıçapsız modelindir.
+
+### 5.5.10 Döküm yarıçapı (G14'te kuruldu)
+- `GameConfig.PourRadius = 16` (stud). `ZoneService` sadece karo merkezi döküm noktasına bu mesafedeki karoları aday alır (sıralama ve eşitlik kuralı aynı). Döküm noktası hâlâ sunucudaki karakterden alınıp `Bounds`'a sıkıştırılır, bölge dışında duran oyuncu için yarıçap sıkıştırılmış noktadan ölçülür.
+- Kabul edilen su = `min(floor(amount), hedef - Progress, floor(yarıçaptaki boş yer))`. Sığmayan su kapta kalır, Leaves sadece kabul edilen su için verilir. Kısmi kabulde toast yoktur.
+- `AddWater` dönüşü: `(accepted, point, reason)`. Kabul 0 ise `reason` = `"ZoneComplete"` (bölge bitti / hedef doldu), `"NoDrySand"` (yarıçapta boş yer yok) veya `"Invalid"`. `WaterService` `NoDrySand`'i bildirir, diğerlerini `ZoneComplete` diye. Toast: `"Move to dry sand"`.
+- Yarıçap kapsamı: tam daire ~50 karo, bölge kenarında ~25, köşede ~12. Zone 12'de Barrel + Carry 10 (4.000 su) ortada tamamen sığar, köşede ~3.000 sığar. Tank Cart (M3, 8.000 su, Carry ile 16.000) Zone 12'de ~67 karo ister: M3'te büyük dökümler birkaç dökümde bitecek veya yarıçap büyütülecek.
+- `normalize`, kayıt biçimi ve `Version` değişmedi. Islak disk en çok 14 stud (`RingMaxRadius`), yarıçapın içinde.
+- **Denge:** model, oyuncunun cepheye en fazla `PourRadius` uzakta durmasını varsayar (duruş = max(kenar, cephe − K×16), temel K = 0.5). Sonuç: toplam 94.4 dk (K 0–1 için 90–99), halka 1 ~32 dk, en uzun bölge 11.9 dk (Zone 5). Tek Config değişikliği: Zone 5 `Required` 6.400 → 6.000.
+- Açık: %90'a yakın dağınık kuru karoları oyuncunun bulabilmesi gerçek oyunda gözle kontrol edilmeli (testte sunucu tarafında simüle edildi). Gerekirse sonra kuru bölgeleri gösteren ipucu.
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -297,7 +307,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | ✅ bitti |
 | G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | ✅ bitti |
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | ✅ bitti |
-| G14 | Döküm yarıçapı: su sadece döküm noktası çevresine gider | Sonnet 5.5 | ⏳ sırada |
+| G14 | Döküm yarıçapı: su sadece döküm noktası çevresine gider | Sonnet 5.5 | ✅ bitti |
 | G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
