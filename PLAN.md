@@ -440,9 +440,10 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Fıskiyenin suya bağlantısı gerekir:** oyuncu vahadaki sudan fıskiyeye **boruyu kendisi döşer** (parça parça). Bağlı olmayan fıskiye çalışmaz.
 - **Deve binektir:** su taşımaz, oyuncu biner ve hızlı gider. Mağazadan alınır.
 - **Kanal kalır:** boruya bağlı bir dolum havuzu, oyuncu kabını orada doldurur.
-- **Planlayıcı önerileri (kullanıcı onayı bekliyor):**
-  - Pompa = kuyu: boru istemez, yavaşça sadece kendi çevresini sular. Fıskiye boru ister, daha geniş alanı daha hızlı sular. Borular vahadan veya bir pompadan başlayabilir.
-  - Pompa ve fıskiye artık bölgeye bağlı değil: konduğu yerin çevresindeki daireyi sular, daire birden çok bölgeye taşabilir.
+- **Pompa ve fıskiye (kullanıcı kararı):**
+  - İkisi de **boru ister**, bağlı değilse çalışmaz. Borular vahadan başlar.
+  - Konduğu yerin çevresindeki **daireyi** sular. Su **dairenin dışına taşmaz**: daire dolunca yapı durur. Daire birden çok bölgeye denk geliyorsa sadece dairenin içinde kalan karolar sulanır.
+  - Pompa ile fıskiyenin farkı (yarıçap, hız, fiyat) G19'da önerilir, G22'de kesinleşir.
   - Yapılar çöle aittir (9.2'deki kural aynı), yükseltme yerinde yapılır.
 
 ### 9.3 Açık işler (M2'den)
