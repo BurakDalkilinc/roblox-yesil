@@ -117,7 +117,9 @@ ReplicatedStorage
     PourRequest   (RemoteEvent)  istemci -> sunucu
     BuyContainer  (RemoteFunction) istemci -> sunucu
     BuyUpgrade    (RemoteFunction) istemci -> sunucu (G11)
-    StructureAction (RemoteFunction) istemci -> sunucu: yapı kur / yükselt (G17)
+    StructureAction (RemoteFunction) istemci -> sunucu: yapı kur / yükselt / kaldır, boru döşe / kaldır (G17–G20)
+    BuyMount      (RemoteFunction) istemci -> sunucu: deve al / yükselt (G21)
+    MountRequest  (RemoteEvent)    istemci -> sunucu: deveye bin / in (G21)
     Notify        (RemoteEvent)  sunucu -> istemci (bildirim / efekt)
 
 ServerScriptService
@@ -182,7 +184,8 @@ Workspace
 ```lua
 -- player_<UserId>
 { Version = 1, Leaves = 0, LeafFraction = 0, OwnedContainers = { "Spoon" },
-  Upgrades = { WalkSpeed = 0, FillSpeed = 0, Carry = 0, LeafBonus = 0 }, Stats = { TotalPoured = 0 } }
+  Upgrades = { WalkSpeed = 0, FillSpeed = 0, Carry = 0, LeafBonus = 0 }, Stats = { TotalPoured = 0 },
+  Mounts = { Camel = 0 } }  -- G21, Version artmaz (reconcile ekler)
 
 -- desert_<UserId>  (host'un çölü)
 { Version = 3, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } },
@@ -355,6 +358,16 @@ Workspace
 - Performans: 150 parça + 20 yapı, sunucuda ağ hesabı ~0.9 ms, istemcide 450 parça.
 - Açık: gamepad gerçek kumandayla denenmedi. Uzunluk/fiyat etiketi gözle doğrulanmadı. `ConnectDistance` küçük gelebilir (G22). "Connected!" toast'u kayıt yüklenince bir kez çıkabilir.
 
+### 5.5.18 Kanal ve deve (G21'de kuruldu)
+- **Kanal:** `Structures/Canal.luau` sadece `Working`/`Status` ("Ready" / "Not connected") yazar, su dökmez. Model sekizgen taş havuz, bağlı değilken su yüzeyi gizli, içinde görünmez `FillArea` (6×3.4×6).
+- **Dolum:** `WaterService.fillStep` kaynakları vaha + bağlı kanallar olarak toplar. Kanal listesi sunucudaki `StructureService`'ten gelir. Kanal sorgusu sadece 12 stud içinde oyuncu varsa yapılır. Kanalda dolum `× (1 + FillBonus)`. Birden çok kaynakta en yüksek bonus (toplanmaz).
+- **Deve:** `MountsConfig` (Camel, `MaxLevel` 5, fiyat 20.000 × 2^(seviye−1), hız ×1.5 → ×2.5, geçici). Oyuncu verisi `Mounts.Camel`, attribute `MountCamel`. `DataService:GetMountLevel/SetMountLevel`.
+- **Satın alma:** `BuyMount` RemoteFunction, `ShopService`'te aynı kilit. Mağazada Upgrades sekmesinin sonunda "Camel" kartı.
+- **Binme:** `MountService` + `MountRequest` RemoteEvent (argümansız, 0.5 sn bekleme). `Mounted` attribute'u, kayda girmez, ölünce ve yenilenince sıfırlanır. `WaterService:ApplyWalkSpeed` bineği çarpar.
+  - Model karaktere kaynaklı, çarpışmasız `CamelMount`. `HipHeight` +2.6. İstemcide hafif sallanma (`MountController`, 120 stud).
+  - Girdi: `Gameplay.Mount` (C, gamepad X, dokunmatik `MountButton` Pour'un solunda). Binerken dökme ve doldurma serbest.
+- Açık: 2 istemcili test (başkasının devesini görme) ve gamepad gerçek cihazla denenmedi. Karakter deve üstünde ayakta (oturma pozu yok, cila).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -398,7 +411,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ✅ bitti |
 | G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ✅ bitti |
 | G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ✅ bitti |
-| G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ⏳ sırada |
+| G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
 | G22 | Pasif gelir, bütün bölgeler 150 su ve buna göre bütün ekonomi, M3 test turu | Opus 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
