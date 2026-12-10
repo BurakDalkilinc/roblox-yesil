@@ -15,7 +15,8 @@ local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 -- Teknik sabitler (denge sayısı değil)
 local PLAYER_STORE_NAME = "PlayerData_v1"
 local DESERT_STORE_NAME = "DesertData_v1"
-local DATA_VERSION = 1
+local PLAYER_DATA_VERSION = 1
+local DESERT_DATA_VERSION = 2 -- G10: bölge kaydına karo verisi (Tiles) eklendi
 local LOCK_TIMEOUT = 300 -- sn; bu süreden eski kilit sahipsiz sayılır
 local LOCK_RETRY_DELAY = 5 -- sn
 local LOCK_RETRY_COUNT = 4 -- ilk denemeden sonra; toplam ~20 sn
@@ -67,7 +68,7 @@ end
 
 local function playerTemplate()
 	return {
-		Version = DATA_VERSION,
+		Version = PLAYER_DATA_VERSION,
 		Leaves = 0,
 		OwnedContainers = { GameConfig.StartingContainer },
 		Upgrades = {},
@@ -78,27 +79,43 @@ end
 local function desertTemplate()
 	local zones = {}
 	for _, zone in ZonesConfig.List do
-		zones[tostring(zone.Id)] = { Progress = 0, Completed = false }
+		-- Tiles: karo başına 2 karakterlik doluluk metni (TileCodec). Boş = karo verisi yok.
+		zones[tostring(zone.Id)] = { Progress = 0, Completed = false, Tiles = "" }
 	end
 	return {
-		Version = DATA_VERSION,
+		Version = DESERT_DATA_VERSION,
 		Zones = zones,
 		Structures = {},
 	}
 end
 
--- İleride sürüm yükseltmeleri burada yapılır (data.Version < DATA_VERSION).
-local function migrate(data)
-	if type(data.Version) ~= "number" or data.Version < DATA_VERSION then
-		data.Version = DATA_VERSION
+-- Sürüm yükseltmeleri burada yapılır (data.Version < version).
+local function migratePlayer(data)
+	if type(data.Version) ~= "number" or data.Version < PLAYER_DATA_VERSION then
+		data.Version = PLAYER_DATA_VERSION
 	end
+	return data
+end
+
+local function migrateDesert(data)
+	local version = if type(data.Version) == "number" then data.Version else 1
+	if version < 2 and type(data.Zones) == "table" then
+		-- v1 -> v2: bölgelerde karo verisi yok. Boş Tiles bırakılır; ZoneService yüklerken
+		-- Progress kadar suyu bölge merkezinden dışa dağıtır (karo geometrisi orada).
+		for _, zone in data.Zones do
+			if type(zone) == "table" then
+				zone.Tiles = ""
+			end
+		end
+	end
+	data.Version = math.max(version, DESERT_DATA_VERSION)
 	return data
 end
 
 local function preparePlayerData(raw)
 	local data = if type(raw) == "table" then raw else {}
 	data._lock = nil
-	migrate(data)
+	migratePlayer(data)
 	reconcile(data, playerTemplate())
 	if not isValidAmount(data.Leaves) then
 		data.Leaves = 0
@@ -113,7 +130,7 @@ end
 local function prepareDesertData(raw)
 	local data = if type(raw) == "table" then raw else {}
 	data._lock = nil
-	migrate(data)
+	migrateDesert(data)
 	reconcile(data, desertTemplate())
 	return data
 end

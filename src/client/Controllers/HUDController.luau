@@ -130,16 +130,17 @@ local function updateZonePanel()
 	local id = zone:GetAttribute("ZoneId")
 	local def = if id then ZonesConfig.ById[id] else nil
 	ui.ZoneName.Text = if def then def.DisplayName else zone.Name
-	local required = zone:GetAttribute("Required") or 0
+	-- Yüzde, tamamlanma hedefine göre (G10): %90 su = %100 / Complete.
+	local target = ZonesConfig.GetTarget(zone:GetAttribute("Required") or 1)
 	local progress = zone:GetAttribute("Progress") or 0
 	local completed = zone:GetAttribute("Completed") == true
-	local ratio = if completed then 1 else math.clamp(progress / math.max(required, 1), 0, 1)
+	local ratio = if completed then 1 else math.clamp(progress / target, 0, 1)
 	if completed then
 		ui.ZoneStatus.Text = "Complete"
 	else
 		ui.ZoneStatus.Text = string.format("%d%%", math.floor(ratio * 100))
 	end
-	ui.ZoneProgress.Text = Format.Number(if completed then required else progress) .. " / " .. Format.Number(required)
+	ui.ZoneProgress.Text = Format.Number(if completed then target else progress) .. " / " .. Format.Number(target)
 	UIAnim.Tween(ui.ZoneFill, 0.2, { Size = UDim2.fromScale(ratio, 1) })
 end
 

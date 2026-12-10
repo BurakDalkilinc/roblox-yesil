@@ -1,5 +1,6 @@
--- ZoneService (G04): bölge tespiti, su ekleme, tamamlanma, bonus, bitkiler.
--- Karo renkleri istemcide çizilir (ZoneController); sunucu sadece attribute günceller.
+-- ZoneService (G04, G10): bölge tespiti, karo bazlı su dağıtımı, tamamlanma, bonus, bitkiler.
+-- Karo durumu sunucudadır; istemciye bölge attribute'larıyla (Tiles1..K, PourPoint) yayınlanır,
+-- renkler istemcide çizilir (ZoneController).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -8,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
+local TileCodec = require(Shared:WaitForChild("Util"):WaitForChild("TileCodec"))
 local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 
 local ZoneService = {}
@@ -168,11 +170,257 @@ local function buildPlants(zone: Model)
 	folder.Parent = zone
 end
 
+
+-- Karo durumu (G10) ------------------------------------------------------
+-- Sunucuda her bölge için karo başına doluluk oranı (0..1) tutulur: fill[Index].
+-- Karo ihtiyacı q = Required / karoSayısı. Karodaki su = fill * q.
+-- Progress tam sayıdır ve tek doğru kaynaktır (Leaves ile birebir); karolar ona göre tutarlı tutulur:
+-- Σ fill * q = Progress (kayan nokta payıyla).
+
+type ZoneState = {
+	Fill: { number },
+	X: { number }, -- karo merkezi dünya X
+	Z: { number }, -- karo merkezi dünya Z
+	Count: number,
+}
+local zoneStates: { [Model]: ZoneState } = {}
+
+local WATER_EPS = 1e-7
+
+local function getState(zone: Model): ZoneState?
+	local state = zoneStates[zone]
+	if state then
+		return state
+	end
+	local tilesFolder = zone:FindFirstChild("Tiles")
+	if not tilesFolder then
+		return nil
+	end
+	local n = TileCodec.TileCount
+	local xs, zs = table.create(n, 0), table.create(n, 0)
+	local found = 0
+	for _, tile in tilesFolder:GetChildren() do
+		local index = tile:GetAttribute("Index")
+		if tile:IsA("BasePart") and type(index) == "number" and index >= 1 and index <= n then
+			xs[index] = tile.Position.X
+			zs[index] = tile.Position.Z
+			found += 1
+		end
+	end
+	if found ~= n then
+		warn("[ZoneService] karo sayısı beklenenden farklı:", zone.Name, found, n)
+		return nil
+	end
+	state = { Fill = table.create(n, 0), X = xs, Z = zs, Count = n }
+	zoneStates[zone] = state
+	return state
+end
+
+local function tileNeed(zone: Model, state: ZoneState): number
+	return (zone:GetAttribute("Required") :: number) / state.Count
+end
+
+local function targetOf(zone: Model): number
+	return ZonesConfig.GetTarget(zone:GetAttribute("Required") :: number)
+end
+
+-- Döküm noktasını bölge kutusunun içine sıkıştırır (PourRange toleransıyla dışarıda kalmış olabilir).
+local function clampToZone(zone: Model, position: Vector3?): Vector3
+	local bounds = zone:FindFirstChild("Bounds") :: BasePart
+	if typeof(position) ~= "Vector3" then
+		return Vector3.new(bounds.Position.X, 0, bounds.Position.Z)
+	end
+	local rel = bounds.CFrame:PointToObjectSpace(position :: Vector3)
+	local half = bounds.Size / 2
+	local clamped = Vector3.new(math.clamp(rel.X, -half.X, half.X), 0, math.clamp(rel.Z, -half.Z, half.Z))
+	local world = bounds.CFrame:PointToWorldSpace(clamped)
+	return Vector3.new(world.X, 0, world.Z)
+end
+
+-- Suyu noktaya en yakın dolmamış karolardan başlayarak dağıtır. Eşit mesafede küçük Index önce.
+-- Dönüş: değişen karo Index'leri.
+local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number): { number }
+	local fill, xs, zs = state.Fill, state.X, state.Z
+	local dist = table.create(state.Count, 0)
+	local cand = table.create(state.Count)
+	for i = 1, state.Count do
+		if fill[i] < 1 then
+			local dx, dz = xs[i] - px, zs[i] - pz
+			dist[i] = dx * dx + dz * dz
+			table.insert(cand, i)
+		end
+	end
+	table.sort(cand, function(a, b)
+		local da, db = dist[a], dist[b]
+		if da ~= db then
+			return da < db
+		end
+		return a < b
+	end)
+	local changed = {}
+	local remaining = amount
+	for _, i in cand do
+		if remaining <= WATER_EPS then
+			break
+		end
+		local need = (1 - fill[i]) * q
+		if remaining >= need - WATER_EPS then
+			fill[i] = 1
+			remaining -= need
+		else
+			fill[i] += remaining / q
+			remaining = 0
+		end
+		table.insert(changed, i)
+	end
+	return changed
+end
+
+-- Karoları Progress ile tutarlı hale getirir (kayıt yükleme, göç, Required değişimi, kuantalama payı).
+-- Fazla su: en az dolu karolardan geri alınır (eşitlikte büyük Index önce), yani lekeler kenardan küçülür.
+-- Eksik su: önce kısmi karolar (en dolu önce), sonra kuru karolar ıslak karolara ızgara mesafesine göre
+-- (hiç ıslak karo yoksa bölge merkezine uzaklığa göre) doldurulur, yani lekeler büyür.
+local function normalize(zone: Model, state: ZoneState, progress: number)
+	local fill, n = state.Fill, state.Count
+	local q = tileNeed(zone, state)
+	local sum = 0
+	for i = 1, n do
+		fill[i] = math.clamp(fill[i], 0, 1)
+		sum += fill[i] * q
+	end
+	local delta = progress - sum
+	if math.abs(delta) <= 1e-6 then
+		return
+	end
+
+	if delta < 0 then
+		local order = {}
+		for i = 1, n do
+			if fill[i] > 0 then
+				table.insert(order, i)
+			end
+		end
+		table.sort(order, function(a, b)
+			if fill[a] ~= fill[b] then
+				return fill[a] < fill[b]
+			end
+			return a > b
+		end)
+		local excess = -delta
+		for _, i in order do
+			if excess <= WATER_EPS then
+				break
+			end
+			local has = fill[i] * q
+			if has <= excess + WATER_EPS then
+				fill[i] = 0
+				excess -= has
+			else
+				fill[i] -= excess / q
+				excess = 0
+			end
+		end
+		return
+	end
+
+	-- Eksik su: kuru karolar için ıslak karolardan BFS (4 komşu) mesafesi.
+	local G = TileCodec.GridSize
+	local step = table.create(n, math.huge)
+	local queue = {}
+	for i = 1, n do
+		if fill[i] > 0 then
+			step[i] = 0
+			table.insert(queue, i)
+		end
+	end
+	local head = 1
+	while head <= #queue do
+		local i = queue[head]
+		head += 1
+		local row, col = (i - 1) // G, (i - 1) % G
+		local s = step[i] + 1
+		local function visit(j: number)
+			if step[j] > s then
+				step[j] = s
+				table.insert(queue, j)
+			end
+		end
+		if row > 0 then visit(i - G) end
+		if row < G - 1 then visit(i + G) end
+		if col > 0 then visit(i - 1) end
+		if col < G - 1 then visit(i + 1) end
+	end
+	local useCenter = #queue == 0
+	local cx, cz = 0, 0
+	if useCenter then
+		local center = clampToZone(zone, nil)
+		cx, cz = center.X, center.Z
+	end
+	local key = table.create(n, 0)
+	local order = {}
+	for i = 1, n do
+		if fill[i] < 1 then
+			if fill[i] > 0 then
+				key[i] = -fill[i] -- kısmiler önce, en dolu önce
+			elseif useCenter then
+				local dx, dz = state.X[i] - cx, state.Z[i] - cz
+				key[i] = 1 + dx * dx + dz * dz
+			else
+				key[i] = 1 + step[i]
+			end
+			table.insert(order, i)
+		end
+	end
+	table.sort(order, function(a, b)
+		if key[a] ~= key[b] then
+			return key[a] < key[b]
+		end
+		return a < b
+	end)
+	local missing = delta
+	for _, i in order do
+		if missing <= WATER_EPS then
+			break
+		end
+		local need = (1 - fill[i]) * q
+		if missing >= need - WATER_EPS then
+			fill[i] = 1
+			missing -= need
+		else
+			fill[i] += missing / q
+			missing = 0
+		end
+	end
+end
+
+-- Karo durumunu bölge attribute'larına yazar. chunks nil ise tüm parçalar.
+-- Tamamlanmış bölgede parça attribute'ları silinir (istemci Completed'ı tam yeşil sayar).
+local function publishTiles(zone: Model, state: ZoneState, chunks: { [number]: boolean }?)
+	local completed = zone:GetAttribute("Completed") == true
+	for k = 1, TileCodec.ChunkCount do
+		if not chunks or chunks[k] then
+			local text = if completed then nil else TileCodec.EncodeChunk(state.Fill, k)
+			zone:SetAttribute(TileCodec.AttrNames[k], text)
+		end
+	end
+end
+
+local function fillAll(state: ZoneState)
+	for i = 1, state.Count do
+		state.Fill[i] = 1
+	end
+end
+
 -- Tamamlanma ------------------------------------------------------------
 
 local function completeZone(zone: Model, giveBonus: boolean)
 	local id = zone:GetAttribute("ZoneId") :: number
 	zone:SetAttribute("Completed", true)
+	local state = getState(zone)
+	if state then
+		fillAll(state)
+		publishTiles(zone, state, nil)
+	end
 	buildPlants(zone)
 
 	if giveBonus then
@@ -201,7 +449,9 @@ local function applyConfigRequired()
 	end
 end
 
--- Kayıtlı ilerlemeyi bölge attribute'larına yükler (yoksa kayıt sıfırın üstüne yazılırdı).
+-- Kayıtlı ilerlemeyi ve karoları bölgelere yükler (yoksa kayıt sıfırın üstüne yazılırdı).
+-- Göç: karo verisi olmayan kayıtta Progress kadar su bölge merkezinden dışa dağıtılmış sayılır.
+-- Required değişmişse karolar normalize ile Progress'e uydurulur, Progress hedefe kısılır.
 local function restoreFromDesert(desertData)
 	local folder = getZonesFolder()
 	if not folder or type(desertData) ~= "table" then
@@ -210,11 +460,36 @@ local function restoreFromDesert(desertData)
 	for _, zone in folder:GetChildren() do
 		local id = zone:GetAttribute("ZoneId")
 		local saved = id and desertData.Zones[tostring(id)]
-		if saved then
-			-- Denge değişikliğinde Required düşmüş olabilir: ilerleme ihtiyaca kısılır.
-			local required = zone:GetAttribute("Required") :: number
-			zone:SetAttribute("Progress", math.min(saved.Progress, required))
-			zone:SetAttribute("Completed", saved.Completed or saved.Progress >= required)
+		local state = zone:IsA("Model") and getState(zone)
+		if saved and state then
+			local target = targetOf(zone)
+			local progress = if type(saved.Progress) == "number" and saved.Progress == saved.Progress
+				then math.clamp(math.floor(saved.Progress), 0, target)
+				else 0
+			local completed = saved.Completed == true or progress >= target
+			zone:SetAttribute("PourPoint", nil) -- istemci: animasyonsuz çizim
+			if completed then
+				progress = target
+				fillAll(state)
+			else
+				local loaded = TileCodec.DecodeSave(saved.Tiles)
+				for i = 1, state.Count do
+					state.Fill[i] = if loaded then loaded[i] else 0
+				end
+				normalize(zone, state, progress)
+			end
+			zone:SetAttribute("Progress", progress)
+			zone:SetAttribute("Completed", completed)
+			publishTiles(zone, state, nil)
+
+			-- Göç / düzeltme sonucunu çöl verisine geri yaz.
+			local tiles = if completed or progress == 0 then "" else TileCodec.EncodeSave(state.Fill)
+			if saved.Progress ~= progress or saved.Completed ~= completed or saved.Tiles ~= tiles then
+				saved.Progress = progress
+				saved.Completed = completed
+				saved.Tiles = tiles
+				DataService:MarkDesertDirty()
+			end
 		end
 	end
 	for _, zone in folder:GetChildren() do
@@ -252,7 +527,9 @@ function ZoneService:GetZoneAt(position: Vector3): Model?
 	return best
 end
 
-function ZoneService:AddWater(zone: Model, amount: number, player: Player): number
+-- Bölgeye su ekler. position: döküm noktası (sunucudaki karakter konumu); bölge dışındaysa içine sıkıştırılır.
+-- Dönüş: kabul edilen su (tam sayı) ve kullanılan döküm noktası.
+function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?): (number, Vector3?)
 	if
 		type(amount) ~= "number"
 		or amount ~= amount
@@ -261,21 +538,26 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player): numb
 		or not zone
 		or not zone.Parent
 	then
-		return 0
+		return 0, nil
 	end
 	if zone:GetAttribute("Completed") then
-		return 0
+		return 0, nil
 	end
-	local required = zone:GetAttribute("Required") :: number
+	local state = getState(zone)
+	if not state then
+		return 0, nil
+	end
+	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
-	local accepted = math.min(math.floor(amount), required - progress)
+	local accepted = math.min(math.floor(amount), target - progress)
 	if accepted <= 0 then
-		return 0
+		return 0, nil
 	end
 
+	local point = clampToZone(zone, position)
+	local changed = distribute(state, tileNeed(zone, state), point.X, point.Z, accepted)
 	progress += accepted
-	zone:SetAttribute("Progress", progress)
-	local completed = progress >= required
+	local completed = progress >= target
 
 	-- Önce çöl verisi yazılır, sonra tamamlanma işlenir (yield yok, tek seferlik).
 	local desertData = DataService:GetDesert()
@@ -284,12 +566,24 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player): numb
 	if saved then
 		saved.Progress = progress
 		saved.Completed = completed
+		saved.Tiles = if completed then "" else TileCodec.EncodeSave(state.Fill)
 		DataService:MarkDesertDirty()
 	end
+
+	-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
+	zone:SetAttribute("PourPoint", point)
+	if not completed then
+		local chunks = {}
+		for _, i in changed do
+			chunks[TileCodec.ChunkOf[i]] = true
+		end
+		publishTiles(zone, state, chunks)
+	end
+	zone:SetAttribute("Progress", progress)
 	if completed then
 		completeZone(zone, true)
 	end
-	return accepted
+	return accepted, point
 end
 
 function ZoneService:Init()

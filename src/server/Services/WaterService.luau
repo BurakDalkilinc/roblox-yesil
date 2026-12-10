@@ -185,7 +185,8 @@ local function onPourRequest(player: Player)
 	end
 
 	-- 6. su ekle
-	local accepted = ZoneService:AddWater(zone, math.floor(water), player)
+	-- Döküm noktası sunucudaki karakterden alınır, istemciden gelen hiçbir değer kullanılmaz.
+	local accepted, point = ZoneService:AddWater(zone, math.floor(water), player, root.Position)
 	if accepted <= 0 then
 		notifyError(player, state, "ZoneComplete")
 		return
@@ -194,7 +195,7 @@ local function onPourRequest(player: Player)
 	player:SetAttribute("Water", water - accepted)
 	DataService:AddLeaves(player, accepted)
 	DataService:AddPoured(player, accepted)
-	Notify:FireClient(player, { Type = "Poured", Amount = accepted, ZoneId = zone:GetAttribute("ZoneId") })
+	Notify:FireClient(player, { Type = "Poured", Amount = accepted, ZoneId = zone:GetAttribute("ZoneId"), Position = point })
 end
 
 function WaterService:Init()

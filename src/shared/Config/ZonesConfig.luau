@@ -42,6 +42,12 @@ function ZonesConfig.GetCenter(def: Zone): Vector3
 	return Vector3.new(def.Cell.X * GameConfig.ZoneCellSize, 0, def.Cell.Y * GameConfig.ZoneCellSize)
 end
 
+-- Bölgenin tamamlanması için gereken su: ceil(Required * CompletionThreshold).
+-- Küçük pay, kayan nokta hatasının (150 * 0.9 = 135.00000000000003) bir fazla yuvarlamasını önler.
+function ZonesConfig.GetTarget(required: number): number
+	return math.max(1, math.ceil(required * GameConfig.CompletionThreshold - 1e-9))
+end
+
 -- Bir bölgenin kenarındaki karo sayısı.
 function ZonesConfig.GetGridSize(): number
 	return GameConfig.ZoneCellSize // GameConfig.ZoneTileSize
