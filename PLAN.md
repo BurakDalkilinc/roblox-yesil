@@ -88,7 +88,7 @@ Her birinin seviyeleri vardır, fiyat her seviyede ~1.6x artar.
 - RemoteEvent'lere gelen her veri doğrulanır, sıklık sınırı uygulanır (spam koruması).
 - Tüm denge sayıları `Config` modüllerinde durur. Kodun içine sayı gömülmez.
 - Girdi için **Input Action System** (`InputContext` / `InputAction`) kullanılır, `ContextActionService` / `UserInputService.InputBegan` değil.
-- Yürüyüş hızı yükseltmesi için önce `get_best_practices` ile **Character Controller Library** kontrol edilir. `Humanoid.WalkSpeed` sadece o kullanılamıyorsa kullanılır.
+- Yürüyüş hızı yükseltmesi için önce `get_best_practices` ile **Character Controller Library** kontrol edilir. `Humanoid.WalkSpeed` sadece o kullanılamıyorsa kullanılır. (G11: kütüphane Avatar Settings'te elle seçilmeyi gerektirdiği için kullanılmadı, hız sunucuda `WaterService:ApplyWalkSpeed` ile yazılıyor. İleride seçilirse sadece bu fonksiyon değişir.)
 - Ses: **Audio API** (`AudioPlayer`, `AudioEmitter`). Eski `Sound` kullanılmaz.
 - UI için mobil/PC ayrımı `UserInputService.PreferredInput` ile yapılır.
 - DataStore anahtarları **UserId** içerir: `player_<UserId>`, `desert_<UserId>`.
@@ -164,12 +164,13 @@ Workspace
 ### 5.3 Oyuncu durumunu tutma
 - Anlık durum (kaptaki su, kuşanılan kap) sunucuda tutulur ve `Player` üzerinde **Attribute** olarak yayınlanır: `Container` (Id), `Capacity`, `FillTime`, `Water`. Yaprak `leaderstats` + Attribute `Leaves`. Yükleme bitince `DataLoaded = true`.
 - Workspace attribute'ları: `HostUserId`, `DesertLoaded`.
-- Bölge ilerlemesi `Zone_X` modelinde Attribute olarak tutulur: `Progress`, `Required`, `Completed`. İstemci UI'ı bunları dinler, ayrı remote gerekmez. Karo bazlı durumun nasıl yayınlanacağı G10'da kararlaştırılır.
+- Bölge ilerlemesi `Zone_X` modelinde Attribute olarak tutulur: `Progress`, `Required`, `Completed`. İstemci UI'ı bunları dinler, ayrı remote gerekmez. Karo bazlı durum için bkz. 5.5.6.
 
 ### 5.4 Veri şemaları
 ```lua
 -- player_<UserId>
-{ Version = 1, Leaves = 0, OwnedContainers = { "Spoon" }, Upgrades = {}, Stats = { TotalPoured = 0 } }
+{ Version = 1, Leaves = 0, LeafFraction = 0, OwnedContainers = { "Spoon" },
+  Upgrades = { WalkSpeed = 0, FillSpeed = 0, Carry = 0, LeafBonus = 0 }, Stats = { TotalPoured = 0 } }
 
 -- desert_<UserId>  (host'un çölü)
 { Version = 2, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } }, Structures = {} }
@@ -232,9 +233,17 @@ Workspace
 - **İstemci:** renk karonun seviyesinden gelir: kum → `WetSandColor` (en az `WetSandMinBlend`) → karonun sabit çimen tonu. Döküm dalgası `PourPoint`'ten (`TileWaveSpeed`, en fazla `PourWaveTime`), tamamlanma dalgası `CompleteWaveTime`. İlk çizim ve kayıt yükleme animasyonsuz (`PourPoint` nil).
 - Performans (Studio): döküm başına sunucu ~0.3 ms (en kötü 0.8 ms).
 
+### 5.5.7 Karakter geliştirmeleri (G11'de kuruldu)
+- `Config/UpgradesConfig`: `List`, `ById`, `GetMultiplier`, `GetPrice` (son seviyede nil), `ClampLevel`, `FloorScaled`, `ApplyLeafBonus`, `AttributeName`. Formül ve fiyat başka yerde yazılmaz. `GameConfig.BaseWalkSpeed = 16`.
+- Player attribute'ları: `UpgradeWalkSpeed`, `UpgradeFillSpeed`, `UpgradeCarry`, `UpgradeLeafBonus`. Yüklemede seviyeler 0..MaxLevel'a kısılır, bilinmeyen anahtar silinir.
+- `EquipBest` kabın taban `Capacity`/`FillTime` değerine Carry ve FillSpeed etkisini uygular ve yürüyüş hızını da yazar.
+- **Kazanç yolu:** oyuncunun **kazandığı** her Leaves `DataService:AwardLeaves` üzerinden geçer (döküm, bölge bonusu) ve Leaf Bonus uygulanır. Kesir `LeafFraction`'da birikir ve kaydedilir. `AddLeaves` ham kalır (test/yönetici), `TrySpendLeaves` çarpandan etkilenmez. `TotalPoured` ve bölge suyu çarpandan etkilenmez.
+- `ShopService`: `BuyUpgrade` → `{ Ok, UpgradeId, Level }` veya `Error` (`Invalid`, `NotLoaded`, `Busy`, `Max`, `NotEnough`, `Failed`). Kap ve geliştirme alımları aynı kilidi paylaşır (`withLock`). Test için `ShopService.TryBuyUpgrade`.
+- Mağaza: `Containers` / `Upgrades` sekmeleri (`Tab_Upgrades`, `UpgradeTemplate`). Kap kartları Carry/FillSpeed uygulanmış **etkili** kapasite ve dolum süresini gösterir. Yeni toast: `"Max level"`.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
-- [ ] Kalıcılık testi: bakiye oyundan çıkıp girince geri geliyor mu (G02 test 5)
+- [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri ve `LeafFraction` oyundan çıkıp girince geri geliyor mu (G02 test 5, G11)
 - [ ] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl
 - [ ] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `player_{UserId}`, `desert_{UserId}`
 
@@ -262,8 +271,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G08 | Rojo kurulumu: script'ler repo'da `.luau` dosyası | Opus 5.5 | ✅ bitti |
 | G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ✅ bitti |
 | G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ✅ bitti |
-| G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | ⏳ sırada |
-| G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
+| G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | ✅ bitti |
+| G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | ⏳ sırada |
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | bekliyor |
 | G14 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
 
@@ -272,7 +281,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 **M1 durumu: ✅ tamamlandı** (2026-12-10). Kullanıcının yapacağı açık işler:
 - [ ] Yayınlama ve 5.6'daki yayın testleri
 - [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
-- [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza ve (G09'dan) 4.800 karolu haritada FPS
+- [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza (G11'den Upgrades sekmesi, `"10 / 10"` gibi küçük etiketler) ve (G09'dan) 4.800 karolu haritada FPS
 - [ ] (G10) 2 oyunculu testte ayrıca: iki oyuncu aynı bölgenin farklı yerlerine döküyor, ikisi de iki lekeyi görüyor
 
 ## 8. M2 planı (2026-12-10)
@@ -303,4 +312,5 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - **G14 (ileride):** her bölgenin zemini tek bir low-poly üçgen yüzey (EditableMesh) olur, üçgenler sulandıkça çimene döner. 4.800 parçayı 12 yüzeye indirir, telefon performansına da yarar. Telefon FPS testi kötü çıkarsa M2 sonunda, iyi çıkarsa M4'te (cila) yapılır. Roblox Terrain ve daha küçük karolar düşünüldü ama seçilmedi: Terrain'in gerçekçi görüntüsü low-poly tarza uymuyor, küçük karolar parça sayısını 4 katına çıkarıyor.
   - Bu yüzden G10'daki karo verisi, çizim yönteminden bağımsız tasarlanmalıdır.
 - **Uzak bölgelerde ilerleme hissi (G10 gözlemi):** Zone 12'de bir karo ~137 su istiyor, Cup ile dökünce tek karo zar zor koyulaşıyor. G12 döküm noktasında görsel bir ıslak halka/sıçrama ekler (su hesabı değişmez). G13 halka 2'nin karo ihtiyacını oyuncunun o sırada sahip olduğu kapla birlikte düşünür: hedef, her dökümde en az birkaç karonun gözle görülür değişmesi.
+- **G13 için G11 girdileri:** Spoon'un kapasitesi 1 olduğu için `floor(1 × 1.1)` = 1, Carry Spoon ile ancak seviye 10'da fark yaratır. Geliştirme taban fiyatları (40/60/100/150) geçicidir.
 - **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
