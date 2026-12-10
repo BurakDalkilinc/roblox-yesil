@@ -11,6 +11,7 @@ local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
 local Signal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Signal"))
 local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
+local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 
 -- Teknik sabitler (denge sayısı değil)
 local PLAYER_STORE_NAME = "PlayerData_v1"
@@ -67,11 +68,16 @@ local function isValidAmount(amount)
 end
 
 local function playerTemplate()
+	local upgrades = {}
+	for _, u in UpgradesConfig.List do
+		upgrades[u.Id] = 0
+	end
 	return {
 		Version = PLAYER_DATA_VERSION,
 		Leaves = 0,
+		LeafFraction = 0, -- G11: Leaf Bonus'tan biriken kesir (0 <= x < 1), kayda girer
 		OwnedContainers = { GameConfig.StartingContainer },
-		Upgrades = {},
+		Upgrades = upgrades,
 		Stats = { TotalPoured = 0 },
 	}
 end
@@ -121,6 +127,18 @@ local function preparePlayerData(raw)
 		data.Leaves = 0
 	end
 	data.Leaves = math.floor(data.Leaves)
+	if not isValidAmount(data.LeafFraction) or data.LeafFraction >= 1 then
+		data.LeafFraction = 0
+	end
+	-- Geliştirme seviyeleri: bozuk değer 0, fazla değer MaxLevel; bilinmeyen anahtarlar silinir
+	for id in data.Upgrades do
+		if not UpgradesConfig.ById[id] then
+			data.Upgrades[id] = nil
+		end
+	end
+	for _, u in UpgradesConfig.List do
+		data.Upgrades[u.Id] = UpgradesConfig.ClampLevel(u.Id, data.Upgrades[u.Id])
+	end
 	if not table.find(data.OwnedContainers, GameConfig.StartingContainer) then
 		table.insert(data.OwnedContainers, 1, GameConfig.StartingContainer)
 	end
@@ -330,6 +348,13 @@ local function publishOwned(player, data)
 	player:SetAttribute("OwnedContainers", table.concat(data.OwnedContainers, ","))
 end
 
+-- Geliştirme seviyelerini Player attribute'una yazar ("UpgradeWalkSpeed" vb.).
+local function publishUpgrades(player, data)
+	for _, u in UpgradesConfig.List do
+		player:SetAttribute(UpgradesConfig.AttributeName(u.Id), data.Upgrades[u.Id])
+	end
+end
+
 local function savePlayer(userId, profile, release)
 	return exclusive(profile, function()
 		if profile.Released then
@@ -399,6 +424,7 @@ local function onPlayerAdded(player)
 	player:SetAttribute("Leaves", profile.Data.Leaves)
 	player:SetAttribute("TotalPoured", profile.Data.Stats.TotalPoured)
 	publishOwned(player, profile.Data)
+	publishUpgrades(player, profile.Data)
 	player:SetAttribute("DataLoaded", true)
 	DataService.ProfileLoaded:Fire(player, profile.Data)
 end
@@ -454,6 +480,44 @@ function DataService:AddLeaves(player, amount)
 	profile.Data.Leaves += amount
 	profile.Dirty = true
 	updateLeavesDisplay(player, profile.Data.Leaves)
+	return true
+end
+
+-- Oyuncunun KAZANDIĞI Leaves için tek yol (döküm, bölge bonusu): Leaf Bonus çarpanı uygulanır.
+-- Kesirli kısım LeafFraction'da birikir, kaybolmaz. Dönüş: eklenen tam Leaves miktarı.
+function DataService:AwardLeaves(player, amount)
+	local profile = profiles[player]
+	if not profile or not isValidAmount(amount) then
+		return 0
+	end
+	local level = profile.Data.Upgrades.LeafBonus
+	local whole, fraction = UpgradesConfig.ApplyLeafBonus(math.floor(amount), level, profile.Data.LeafFraction)
+	profile.Data.LeafFraction = fraction
+	profile.Dirty = true
+	if whole > 0 then
+		DataService:AddLeaves(player, whole)
+	end
+	return whole
+end
+
+function DataService:GetUpgradeLevel(player, upgradeId)
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	return UpgradesConfig.ClampLevel(upgradeId, profile.Data.Upgrades[upgradeId])
+end
+
+-- Seviyeyi yazar ve attribute'u günceller (ShopService çağırır; fiyat/sınır kontrolü orada).
+function DataService:SetUpgradeLevel(player, upgradeId, level)
+	local profile = profiles[player]
+	if not profile or not UpgradesConfig.ById[upgradeId] then
+		return false
+	end
+	level = UpgradesConfig.ClampLevel(upgradeId, level)
+	profile.Data.Upgrades[upgradeId] = level
+	profile.Dirty = true
+	player:SetAttribute(UpgradesConfig.AttributeName(upgradeId), level)
 	return true
 end
 

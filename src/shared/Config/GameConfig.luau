@@ -8,6 +8,7 @@ local GameConfig = {
 	AutosaveInterval = 120, -- saniye
 	PourCooldown = 0.3, -- saniye, dökme isteği spam koruması
 	StartingContainer = "Spoon",
+	BaseWalkSpeed = 16, -- yürüyüş hızı geliştirmesinin tabanı (G11)
 
 	-- Harita (G09)
 	ZoneCellSize = 80, -- bir bölge hücresinin kenarı (stud)

@@ -427,7 +427,7 @@ local function completeZone(zone: Model, giveBonus: boolean)
 		local required = zone:GetAttribute("Required") :: number
 		local bonus = math.floor(required * GameConfig.CompletionBonusRatio)
 		for _, player in Players:GetPlayers() do
-			DataService:AddLeaves(player, bonus)
+			DataService:AwardLeaves(player, bonus)
 		end
 		Notify:FireAllClients({ Type = "ZoneCompleted", ZoneId = id, Bonus = bonus })
 		ZoneService.ZoneCompleted:Fire(zone, id)

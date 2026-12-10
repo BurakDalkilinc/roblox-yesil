@@ -8,6 +8,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
+local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local PourRequest = Remotes:WaitForChild("PourRequest") :: RemoteEvent
@@ -72,7 +73,20 @@ end
 
 -- Kap kuşanma ---------------------------------------------------------------
 
--- Oyuncunun sahip olduğu en yüksek Order'lı kabı kuşanır. Kaptaki su yeni kapasiteye göre kısılır.
+-- Yürüyüş hızı geliştirmesi: Character Controller Library projede seçili değil (Avatar Settings'te
+-- kullanıcı seçer), bu yüzden sunucuda Humanoid.WalkSpeed yazılır.
+function WaterService:ApplyWalkSpeed(player: Player)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
+	end
+	local level = player:GetAttribute(UpgradesConfig.AttributeName("WalkSpeed"))
+	humanoid.WalkSpeed = GameConfig.BaseWalkSpeed * UpgradesConfig.GetMultiplier("WalkSpeed", if type(level) == "number" then level else 0)
+end
+
+-- Oyuncunun sahip olduğu en yüksek Order'lı kabı kuşanır, Carry ve FillSpeed etkisini uygular
+-- ve yürüyüş hızını yeniler. Kaptaki su yeni kapasiteye göre kısılır.
 function WaterService:EquipBest(player: Player)
 	local data = DataService:GetData(player)
 	if not data then
@@ -93,9 +107,14 @@ function WaterService:EquipBest(player: Player)
 		water = 0
 	end
 	player:SetAttribute("Container", best.Id)
-	player:SetAttribute("Capacity", best.Capacity)
-	player:SetAttribute("FillTime", best.FillTime)
-	player:SetAttribute("Water", math.min(water, best.Capacity))
+	local carryLevel = DataService:GetUpgradeLevel(player, "Carry")
+	local fillLevel = DataService:GetUpgradeLevel(player, "FillSpeed")
+	local capacity = UpgradesConfig.FloorScaled(best.Capacity, UpgradesConfig.GetMultiplier("Carry", carryLevel))
+	local fillTime = best.FillTime * UpgradesConfig.GetMultiplier("FillSpeed", fillLevel)
+	player:SetAttribute("Capacity", capacity)
+	player:SetAttribute("FillTime", fillTime)
+	player:SetAttribute("Water", math.min(water, capacity))
+	WaterService:ApplyWalkSpeed(player)
 end
 
 -- Dolum ---------------------------------------------------------------------
@@ -193,7 +212,7 @@ local function onPourRequest(player: Player)
 	end
 
 	player:SetAttribute("Water", water - accepted)
-	DataService:AddLeaves(player, accepted)
+	DataService:AwardLeaves(player, accepted)
 	DataService:AddPoured(player, accepted)
 	Notify:FireClient(player, { Type = "Poured", Amount = accepted, ZoneId = zone:GetAttribute("ZoneId"), Position = point })
 end
@@ -213,6 +232,20 @@ function WaterService:Start()
 			getState(player)
 			WaterService:EquipBest(player)
 		end
+	end
+	-- Yeniden doğunca yürüyüş hızı korunur
+	local function watchCharacters(player: Player)
+		player.CharacterAdded:Connect(function(character)
+			character:WaitForChild("Humanoid", 10)
+			WaterService:ApplyWalkSpeed(player)
+		end)
+		if player.Character then
+			WaterService:ApplyWalkSpeed(player)
+		end
+	end
+	Players.PlayerAdded:Connect(watchCharacters)
+	for _, player in Players:GetPlayers() do
+		watchCharacters(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil

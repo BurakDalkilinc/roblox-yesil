@@ -1,6 +1,6 @@
--- ShopController (G06): kap mağazası arayüzü.
--- Sadece gösterir: fiyat/sıra kararları sunucudadır (ShopService). Kartlar Leaves, OwnedContainers ve
--- Container attribute'ları değişince güncellenir. Sekmeli yapıya hazır (şimdilik tek sekme: Containers).
+-- ShopController (G06, G11): kap ve geliştirme mağazası arayüzü.
+-- Sadece gösterir: fiyat/sıra kararları sunucudadır (ShopService). Kartlar Leaves, OwnedContainers,
+-- Container ve Upgrade* attribute'ları değişince güncellenir. İki sekme: Containers, Upgrades.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
+local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
@@ -23,7 +24,8 @@ local DIM = 0.5 -- soluk kart saydamlığı
 local BURST_COUNT = 8
 local BURST_TIME = 0.7
 
-local ERROR_TOAST = { NotEnough = "NotEnough" }
+local ERROR_TOAST = { NotEnough = "NotEnough", Max = "MaxLevel" }
+local TABS = { "Containers", "Upgrades" }
 
 local ShopController = {}
 
@@ -32,6 +34,8 @@ local gui: ScreenGui
 local root: Frame
 local list: ScrollingFrame
 local template: Frame
+local upgradeTemplate: Frame
+local tabButtons: { [string]: TextButton } = {}
 local closeButton: TextButton
 local popScale: UIScale
 local menuContext: InputContext
@@ -40,6 +44,8 @@ local prompt: ProximityPrompt
 local counter: BasePart
 
 local cards: { [string]: Frame } = {}
+local upgradeCards: { [string]: Frame } = {}
+local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
 local pending = false
 local openToken = 0
@@ -89,7 +95,19 @@ local function setDim(card: Frame, dim: boolean)
 end
 
 local function fillText(n: number): string
-	return string.format("%g", n)
+	return string.format("%g", tonumber(string.format("%.2f", n)))
+end
+
+local function getLevel(id: string): number
+	local v = player:GetAttribute(UpgradesConfig.AttributeName(id))
+	return UpgradesConfig.ClampLevel(id, v)
+end
+
+-- Etki yüzdesi: "+24%" (FillSpeed için dolum süresi azalması: "-7%")
+local function effectText(def: UpgradesConfig.Upgrade, level: number): string
+	local m = UpgradesConfig.GetMultiplier(def.Id, level)
+	local pct = math.floor(math.abs(m - 1) * 100 + 0.5)
+	return (if def.Kind == "Pow" then "-" else "+") .. tostring(pct) .. "%"
 end
 
 local function refreshCard(card: Frame, def: ContainersConfig.Container, state: string, leaves: number)
@@ -97,8 +115,11 @@ local function refreshCard(card: Frame, def: ContainersConfig.Container, state: 
 	local isLocked = state == "Locked"
 
 	(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName -- "Name" özelliği çocuğu gölgeler
-	card.CapacityValue.Text = if isLocked then "?" else Format.Number(def.Capacity)
-	card.FillValue.Text = if isLocked then "?" else fillText(def.FillTime)
+	-- Oyuncunun Carry / FillSpeed seviyesiyle etkili değer (satın alınca ne alacağını görsün)
+	local capacity = UpgradesConfig.FloorScaled(def.Capacity, UpgradesConfig.GetMultiplier("Carry", getLevel("Carry")))
+	local fillTime = def.FillTime * UpgradesConfig.GetMultiplier("FillSpeed", getLevel("FillSpeed"))
+	card.CapacityValue.Text = if isLocked then "?" else Format.Number(capacity)
+	card.FillValue.Text = if isLocked then "?" else fillText(fillTime)
 	card.FillUnit.Visible = not isLocked
 	card.PriceValue.Text = if isLocked then "?" else Format.Number(def.Price)
 	card.PriceIcon.Visible = true
@@ -128,7 +149,53 @@ local function refreshCard(card: Frame, def: ContainersConfig.Container, state: 
 	card.BackgroundTransparency = if state == "Owned" or isLocked then 0.35 else 0
 end
 
+local function refreshUpgradeCard(card: Frame, def: UpgradesConfig.Upgrade, leaves: number)
+	local level = getLevel(def.Id)
+	local price = UpgradesConfig.GetPrice(def.Id, level)
+	local isMax = price == nil
+	local canAfford = price ~= nil and leaves >= price
+	local buy = card.BuyButton :: TextButton
+
+	(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName
+	card.Desc.Text = def.Description
+	card.LevelValue.Text = tostring(level) .. " / " .. tostring(def.MaxLevel)
+	card.EffectNow.Text = effectText(def, level)
+	card.EffectNext.Visible = not isMax
+	card.Arrow.Visible = not isMax
+	if not isMax then
+		card.EffectNext.Text = effectText(def, level + 1)
+	end
+
+	card.PriceIcon.Visible = not isMax
+	card.PriceValue.Visible = not isMax
+	card.PriceValue.Text = if price then Format.Number(price) else ""
+
+	buy.Visible = not isMax
+	buy.Active = not isMax
+	buy.Selectable = not isMax
+	setBuyTags(buy, if isMax then nil elseif canAfford then "Green" else "Gray")
+	card.NeedText.Visible = not isMax and not canAfford
+	card.NeedValue.Visible = not isMax and not canAfford
+	card.NeedValue.Text = Format.Number(math.max((price or 0) - leaves, 0))
+
+	card.Status.Visible = isMax
+	card.Status.Text = "Max"
+	card:SetAttribute("State", if isMax then "Max" else "Buy")
+end
+
 local function render()
+	local leaves0 = player:GetAttribute("Leaves") or 0
+	for _, def in UpgradesConfig.List do
+		local card = upgradeCards[def.Id]
+		if card then
+			refreshUpgradeCard(card, def, leaves0)
+			card.Visible = currentTab == "Upgrades"
+		end
+	end
+	for name, button in tabButtons do
+		setBuyTags(button, if name == currentTab then "Green" else "Gray")
+	end
+
 	local owned = getOwned()
 	local best = getBest(owned)
 	local equippedId = player:GetAttribute("Container")
@@ -137,6 +204,7 @@ local function render()
 	for _, def in ContainersConfig.List do
 		local card = cards[def.Id]
 		if card then
+			card.Visible = currentTab == "Containers"
 			local state
 			if def.Id == equippedId or (not equippedId and best and def.Id == best.Id) then
 				state = "Equipped"
@@ -217,6 +285,46 @@ local function onBuy(def: ContainersConfig.Container)
 	end
 end
 
+local function ensureScale(label: GuiObject): UIScale
+	local scale = label:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
+	scale.Parent = label
+	return scale
+end
+
+local function onBuyUpgrade(def: UpgradesConfig.Upgrade)
+	if pending then
+		return
+	end
+	local card = upgradeCards[def.Id]
+	if not card or card:GetAttribute("State") ~= "Buy" then
+		return
+	end
+	local price = UpgradesConfig.GetPrice(def.Id, getLevel(def.Id))
+	if price and (player:GetAttribute("Leaves") or 0) < price then
+		HUDController:Toast("NotEnough")
+		return
+	end
+	pending = true
+	local buy = card.BuyButton :: TextButton
+	buy.Active = false
+	setBuyTags(buy, "Gray")
+
+	local remote = ReplicatedStorage.Remotes.BuyUpgrade :: RemoteFunction
+	local ok, result = pcall(function()
+		return remote:InvokeServer(def.Id)
+	end)
+	pending = false
+
+	if ok and type(result) == "table" and result.Ok == true then
+		render()
+		UIAnim.Pop(ensureScale(card.LevelValue), 0.35)
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
 local function buildCards()
 	for _, def in ContainersConfig.List do
 		local card = template:Clone()
@@ -228,6 +336,29 @@ local function buildCards()
 		;(card.BuyButton :: TextButton).Activated:Connect(function()
 			onBuy(def)
 		end)
+	end
+	for _, def in UpgradesConfig.List do
+		local card = upgradeTemplate:Clone()
+		card.Name = "Upgrade_" .. def.Id
+		card.LayoutOrder = 100 + def.Order
+		card.Visible = false
+		card.Parent = list
+		upgradeCards[def.Id] = card
+		;(card.BuyButton :: TextButton).Activated:Connect(function()
+			onBuyUpgrade(def)
+		end)
+	end
+end
+
+local function setTab(name: string)
+	if currentTab == name then
+		return
+	end
+	currentTab = name
+	list.CanvasPosition = Vector2.zero
+	render()
+	if GuiService.SelectedObject and UserInputService.PreferredInput == Enum.PreferredInput.Gamepad then
+		GuiService.SelectedObject = tabButtons[name]
 	end
 end
 
@@ -241,9 +372,11 @@ local function focusEntry()
 		if not isOpen then
 			return
 		end
-		local target: GuiObject = closeButton
-		for _, def in ContainersConfig.List do
-			local card = cards[def.Id]
+		local target: GuiObject = tabButtons[currentTab] or closeButton
+		local group = if currentTab == "Upgrades" then upgradeCards else cards
+		local order = if currentTab == "Upgrades" then UpgradesConfig.List else ContainersConfig.List
+		for _, def in order do
+			local card = group[def.Id]
 			if card and card:GetAttribute("State") == "Buy" and (card.BuyButton :: TextButton).Selectable then
 				target = card.BuyButton
 				break
@@ -298,6 +431,11 @@ function ShopController:Init()
 	root = gui:WaitForChild("Root") :: Frame
 	list = root:WaitForChild("List") :: ScrollingFrame
 	template = gui:WaitForChild("CardTemplate") :: Frame
+	upgradeTemplate = gui:WaitForChild("UpgradeTemplate") :: Frame
+	local tabsFrame = root:WaitForChild("Tabs")
+	for _, name in TABS do
+		tabButtons[name] = tabsFrame:WaitForChild("Tab_" .. name) :: TextButton
+	end
 	closeButton = root:WaitForChild("Header"):WaitForChild("CloseButton") :: TextButton
 	popScale = root:WaitForChild("Pop") :: UIScale
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
@@ -310,6 +448,11 @@ end
 
 function ShopController:Start()
 	buildCards()
+	for name, button in tabButtons do
+		button.Activated:Connect(function()
+			setTab(name)
+		end)
+	end
 	render()
 
 	prompt.Triggered:Connect(function()
@@ -326,7 +469,11 @@ function ShopController:Start()
 		ShopController:Close()
 	end)
 
-	for _, attr in { "Leaves", "OwnedContainers", "Container" } do
+	local watched = { "Leaves", "OwnedContainers", "Container" }
+	for _, def in UpgradesConfig.List do
+		table.insert(watched, UpgradesConfig.AttributeName(def.Id))
+	end
+	for _, attr in watched do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if isOpen then
 				render()

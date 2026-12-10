@@ -1,13 +1,18 @@
--- ShopService (G06): kap satın alma. Fiyat ve sıra kuralı sadece sunucuda, Config'den okunur.
--- İstemci yalnızca kap Id'si yollar. Sonuç her zaman bir tablodur: { Ok = true, ContainerId } veya { Ok = false, Error }.
--- Hata anahtarları: Invalid, NotLoaded, Busy, Owned, Locked, NotEnough, Failed.
+-- ShopService (G06, G11): kap ve karakter geliştirmesi satın alma. Fiyat ve sıra kuralı sadece sunucuda, Config'den okunur.
+-- İstemci yalnızca Id yollar. Sonuç her zaman bir tablodur:
+--   BuyContainer: { Ok = true, ContainerId } veya { Ok = false, Error }
+--   BuyUpgrade:   { Ok = true, UpgradeId, Level } veya { Ok = false, Error }
+-- Hata anahtarları: Invalid, NotLoaded, Busy, Owned, Locked, Max, NotEnough, Failed.
+-- Kap ve geliştirme alımları aynı kilidi ve bekleme süresini paylaşır.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
+local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local BuyContainer = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyContainer") :: RemoteFunction
+local BuyUpgrade = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyUpgrade") :: RemoteFunction
 
 -- Teknik sabit (denge sayısı değil)
 local BUY_COOLDOWN = 0.5 -- sn; oyuncu başına satın alma aralığı
@@ -36,23 +41,13 @@ local function getBestOwned(data): ContainersConfig.Container?
 	return best
 end
 
-local function tryBuy(player: Player, containerId: any)
-	-- 1. girdi doğrulama
-	if type(containerId) ~= "string" then
-		return fail("Invalid")
-	end
-	local def = ContainersConfig.ById[containerId]
-	if not def then
-		return fail("Invalid")
-	end
-
-	-- 2. veri yüklendi mi
+-- Ortak giriş: veri yüklendi mi + bekleme süresi + tek işlem kilidi (ilk yield'den önce alınır).
+-- body(data) bir sonuç tablosu döndürür.
+local function withLock(player: Player, body: (any) -> any)
 	local data = DataService:GetData(player)
 	if not data or not player:GetAttribute("DataLoaded") then
 		return fail("NotLoaded")
 	end
-
-	-- 3. bekleme süresi + tek işlem kilidi (ilk yield'den önce alınır)
 	if busy[player] then
 		return fail("Busy")
 	end
@@ -63,28 +58,7 @@ local function tryBuy(player: Player, containerId: any)
 	busy[player] = true
 	lastBuy[player] = now
 
-	local ok, result = pcall(function()
-		-- 4. zaten sahip mi
-		if table.find(data.OwnedContainers, def.Id) then
-			return fail("Owned")
-		end
-		-- 5. sıra kuralı: sadece en iyi kabın bir sonrakisi
-		local best = getBestOwned(data)
-		local nextDef = if best then ContainersConfig.GetNext(best.Id) else nil
-		if not nextDef or nextDef.Id ~= def.Id then
-			return fail("Locked")
-		end
-		-- 6. fiyat sadece Config'den
-		if not DataService:TrySpendLeaves(player, def.Price) then
-			return fail("NotEnough")
-		end
-		-- 7. ver ve kuşan
-		table.insert(data.OwnedContainers, def.Id)
-		DataService:MarkDirty(player)
-		DataService:PublishOwned(player)
-		WaterService:EquipBest(player)
-		return { Ok = true, ContainerId = def.Id }
-	end)
+	local ok, result = pcall(body, data)
 	busy[player] = nil
 
 	if not ok then
@@ -92,6 +66,66 @@ local function tryBuy(player: Player, containerId: any)
 		return fail("Failed")
 	end
 	return result
+end
+
+local function tryBuy(player: Player, containerId: any)
+	-- girdi doğrulama
+	if type(containerId) ~= "string" then
+		return fail("Invalid")
+	end
+	local def = ContainersConfig.ById[containerId]
+	if not def then
+		return fail("Invalid")
+	end
+
+	return withLock(player, function(data)
+		-- zaten sahip mi
+		if table.find(data.OwnedContainers, def.Id) then
+			return fail("Owned")
+		end
+		-- sıra kuralı: sadece en iyi kabın bir sonrakisi
+		local best = getBestOwned(data)
+		local nextDef = if best then ContainersConfig.GetNext(best.Id) else nil
+		if not nextDef or nextDef.Id ~= def.Id then
+			return fail("Locked")
+		end
+		-- fiyat sadece Config'den
+		if not DataService:TrySpendLeaves(player, def.Price) then
+			return fail("NotEnough")
+		end
+		-- ver ve kuşan
+		table.insert(data.OwnedContainers, def.Id)
+		DataService:MarkDirty(player)
+		DataService:PublishOwned(player)
+		WaterService:EquipBest(player)
+		return { Ok = true, ContainerId = def.Id }
+	end)
+end
+
+local function tryBuyUpgrade(player: Player, upgradeId: any)
+	if type(upgradeId) ~= "string" then
+		return fail("Invalid")
+	end
+	local def = UpgradesConfig.ById[upgradeId]
+	if not def then
+		return fail("Invalid")
+	end
+
+	return withLock(player, function(data)
+		-- seviye ve fiyat sadece sunucudaki veriden + Config'den
+		local level = UpgradesConfig.ClampLevel(def.Id, data.Upgrades[def.Id])
+		local price = UpgradesConfig.GetPrice(def.Id, level)
+		if level >= def.MaxLevel or not price then
+			return fail("Max")
+		end
+		if not DataService:TrySpendLeaves(player, price) then
+			return fail("NotEnough")
+		end
+		DataService:SetUpgradeLevel(player, def.Id, level + 1)
+		-- etki hemen: kapasite, dolum süresi, yürüyüş hızı
+		WaterService:EquipBest(player)
+		return { Ok = true, UpgradeId = def.Id, Level = level + 1 }
+	end)
 end
 
 function ShopService:Init()
@@ -109,6 +143,15 @@ function ShopService:Start()
 		return fail("Failed")
 	end
 
+	BuyUpgrade.OnServerInvoke = function(player: Player, upgradeId: any)
+		local ok, result = pcall(tryBuyUpgrade, player, upgradeId)
+		if ok and type(result) == "table" then
+			return result
+		end
+		warn("[ShopService] beklenmeyen hata:", result)
+		return fail("Failed")
+	end
+
 	Players.PlayerRemoving:Connect(function(player)
 		busy[player] = nil
 		lastBuy[player] = nil
@@ -117,5 +160,6 @@ end
 
 -- Test için: aynı mantığı doğrudan çağırır.
 ShopService.TryBuy = tryBuy
+ShopService.TryBuyUpgrade = tryBuyUpgrade
 
 return ShopService

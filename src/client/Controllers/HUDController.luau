@@ -29,6 +29,7 @@ local TOAST_TEXT = {
 	ZoneComplete = "This zone is already green",
 	NotEnough = "Not enough Leaves",
 	PurchaseFailed = "Purchase failed",
+	MaxLevel = "Max level",
 	NewContainer = "New container available!",
 }
 
