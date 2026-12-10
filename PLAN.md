@@ -344,6 +344,17 @@ Workspace
 - Açık (kullanıcı, telefon): ilk "Place" dokunuşunda bir kez görülen iptal, dünyaya dokunarak onay, FPS.
 - G22 notu: erken bölgelerde daire saniyeler içinde dolar. Yapı başına "işi bitirme süresi" ve kaldır–yeniden kur döngüsü (%50 kayıp) birlikte düşünülmeli.
 
+### 5.5.17 Boru (G20'de kuruldu)
+- `PipeService` (yeni). `StructureAction` isteklerinden `PlacePipe`/`RemovePipe`'ı devralır, kilit ortak. Yapı ve boru kimlikleri aynı ad alanında (`StructureService:NewId`).
+- `StructuresConfig.Pipe`: uzunluk 4–32 stud, 50 Leaves/stud, `SnapDistance` 1.5, `ConnectDistance` 2, `SourceRadius` 3, `MaxPipes` 150, `OasisX/Z` + `OasisWaterRadius` 18 (sunucu açılışta `WaterArea` ile karşılaştırır). **Sayılar geçici (G22).**
+- Kural tek yerde, `StructuresConfig.ResolvePipe` (istemci ve sunucu aynı). A bir uca yapışır ya da vaha kaynağında olmalı. B yakın uca yapışır. Sınırlar: harita, uzunluk, oyuncuya 60 stud, sudan geçmeme, `MaxPipes`, fiyat `ceil(uzunluk × 50)`.
+- İstekler: `{Action="PlacePipe", AX, AZ, BX, BZ}` → `{Ok, Id, AX, AZ, BX, BZ, Cost}` (yapışmış koordinatlar). `{Action="RemovePipe", Id}` → `{Ok, Id, Refund}` (kuran, %50). Hatalar: NotLoaded, ReadOnly, Invalid, NoStart, Outside, TooShort, TooLong, TooFar, Water, Limit, NotOwner, NotEnough, Busy, Failed.
+- Ağ: her değişiklikte (aynı karedekiler toplanır) uçlar düğümlere birleşir, vaha düğümlerinden BFS yapılır. Kesişen hatlar birleşmez. Yapı, bağlı bir düğüm `Footprint + ConnectDistance` içindeyse bağlıdır. `Connected`: `structure.Connected` (işleyiciler), yapı modelinin attribute'u (istemci) ve boru modelinin (`Map/Pipes/<Id>`) attribute'u + rengi. Yazan: `StructureService:SetConnected`.
+- Pompa ve fıskiye bağlı değilse "Not connected", su dökmez. Kayıt: `desert.Pipes`, `Version` 3'te kaldı.
+- İstemci: boru modu `PlacementController`'da. Zincir döşeme, uca tıklayarak başlangıç seçme, Remove (iki basış), Done. Bağlı boru mavi, bağlısız gri, yapının bağlanma halkası (yeşil/turuncu), "Connected!" toast'u, panelde "Connect a pipe from the oasis". Placement context'ine `Done` (Enter / L1) ve `Remove` (X / Y). Mağazada Pipe kartı.
+- Performans: 150 parça + 20 yapı, sunucuda ağ hesabı ~0.9 ms, istemcide 450 parça.
+- Açık: gamepad gerçek kumandayla denenmedi. Uzunluk/fiyat etiketi gözle doğrulanmadı. `ConnectDistance` küçük gelebilir (G22). "Connected!" toast'u kayıt yüklenince bir kez çıkabilir.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -386,8 +397,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G18 | Pompa ve fıskiye | Sonnet 5.5 | ✅ bitti |
 | G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ✅ bitti |
 | G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ✅ bitti |
-| G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ⏳ sırada |
-| G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | bekliyor |
+| G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ✅ bitti |
+| G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ⏳ sırada |
 | G22 | Pasif gelir, bütün bölgeler 150 su ve buna göre bütün ekonomi, M3 test turu | Opus 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
