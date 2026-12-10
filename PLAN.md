@@ -420,7 +420,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ✅ bitti |
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
 | G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ✅ bitti |
-| G23 | Denge: bütün bölgeler 150 su, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey) | Opus 5.5 | bekliyor (kullanıcı sonra karar verecek) |
+| G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ⏳ sırada |
+| G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -501,8 +502,17 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 
 ### 9.5 Denge ayrıldı (2026-12-11, kullanıcı kararı)
 - **G23'e girdiler (G22 raporu):** `ConnectDistance` çok küçük (boru ucu yapıya 6 stud kalınca bağlanmıyor), en az 4–6 olmalı veya uç yapıya yapışmalı. 24 bölge tamamken pasif gelir 372/sn, otomasyon Leaves'inin (20–200/sn) yanında çok büyük. 150 su ile Leaves'in neredeyse tamamı bonus ve pasif gelirden gelir. Boru 50/stud yapıların yanında önemsiz. Kanal L1 bonusu 0. Pompa/fıskiye daireleri erken bölgelerde saniyeler içinde dolar.
-- G22 sadece pasif gelir ve M3 test turudur. Bütün denge işi (150 su, kap/geliştirme/yapı/boru/deve fiyatları, pasif gelir miktarları, `ConnectDistance` vb.) **G23**'e taşındı. Kullanıcı dengeyi sonra düşünecek, G23 o zaman planlanır.
+- (Güncelleme 9.7: denge işi **G24**'e kaydı, G23 halka 4–5 haritasıdır.) G22 sadece pasif gelir ve M3 test turudur. Bütün denge işi (150 su, kap/geliştirme/yapı/boru/deve fiyatları, pasif gelir miktarları, `ConnectDistance` vb.) **G23**'e taşındı. Kullanıcı dengeyi sonra düşünecek, G23 o zaman planlanır.
 - Kodda ve bu planda "geçici, G22" yazan sayıların hepsi artık G23'ün işidir.
+
+### 9.7 Denge kararları (2026-12-11, kullanıcı)
+- **Hedef:** yeni bir oyuncu bütün bölgeleri tek başına **~2 saatte** bitirir.
+- **Bölge sayısı: 60** (5 halka: 4 + 8 + 12 + 16 + 20). Bölge boyu aynı (80x80, 400 karo). Halka 4–5 **G23**'te eklenir. Bir bölge ortalama ~2 dakika.
+- **Her bölge 150 su** ister ve **her yer aynıdır:** 1 su = 1 Leaves her bölgede, halka çarpanı yok. Bütün fiyatlar bu ekonomiye göre baştan kurulur (G24).
+- **Kapların kapasitesi küçülür:** en büyük kap bir bölgenin ~1/4'ünü doldurur. Her bölgeye birkaç sefer gerekir.
+- **Pasif gelir:** her tamamlanmış bölge **aynı, küçük** miktarı verir (halka farkı yok). Ana para su dökmekten gelir.
+- **Otomasyonun rolü:** uzak bölgeler için yardım. Yakın bölgeleri elle bitirmek daha hızlıdır. Dış halkalara yaya taşımak çok uzun sürer, orada boru + fıskiye/kanal asıl yol olur. Deve de yürümeyi kısaltır.
+- Bölge bonusu (`CompletionBonusRatio`), geliştirmeler, yapı/boru/deve fiyatları, `ConnectDistance` ve Tank Cart G24'te bu çerçeveye göre kurulur.
 
 ### 9.6 M3 durumu (2026-12-11)
 - M3'ün özellikleri bitti (G15–G22). Kalan: **G23 denge** (kullanıcı sonra karar verecek).
