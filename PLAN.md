@@ -291,6 +291,7 @@ Workspace
 ### 5.5.11 Low-poly zemin (G15'te kuruldu)
 - Karo parçaları (4.800) haritadan kalktı. Karo merkezi `ZonesConfig.GetTileCenter(def, index)` ile hesaplanır, sunucu ve istemci aynısını kullanır. Eski parça merkezleriyle birebir aynı. Oyuncu `Ground/Sand` üstünde yürür.
 - İstemci tüm bölgeleri **tek bir ortak EditableMesh**'te çizer (`workspace/ZoneGround/Ground1`, çarpışmasız). Bölge başına mesh denenmedi, çünkü istemcinin editable bütçesi mesh **sayısına** göre doluyor (~8 mesh). Mesh başına üçgen sınırı 20.000: 24 bölge = 19.200 üçgen, sığıyor. 25. bölgede kod otomatik ikinci mesh açar.
+- **Konum (G23b):** motor EditableMesh köşelerini MeshPart'ın CFrame'ine göre olduğu gibi çizer, mesh'i ortalamaz. Köşeler her mesh grubunun sınır kutusu merkezine göre **yerel** yazılır ve parça o merkeze konur. (G23'te 3 mesh'e bölününce merkezler kaydı ve yeşil 40–200 stud kaymış çiziliyordu.)
 - Karo başına 2 üçgen, düz (faceted) gölgeleme, köşe yüksekliği 0.12–0.34, köşeler yatayda ±0.9 kaydırılmış. Tohum köşenin dünya koordinatıdır, bu yüzden bölgeler arasında çatlak olmaz.
 - Renk: karo başına bir renk ID'si, sadece değişen karolar yazılır. Pop animasyonu sadece renktir (kısa parlama, `PopFlash`). Bitkiler sabit `ZoneGround.BaseHeight` yüksekliğine dikilir.
 - `GameConfig.ZoneGround` (`MeshEnabled`, `BaseHeight`, `HeightJitter`, `CornerJitter`, `Seed`, `PopFlash`, `FallbackThickness`). `TilePopHeight` silindi.
@@ -452,7 +453,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
 | G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ✅ bitti |
 | G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ✅ bitti |
-| G23b | Hata: çimen çıkıyor ama zemin yeşile dönmüyor / geç dönüyor (9.8) | Opus 5.5 | ⏳ sırada |
+| G23b | Hata: çimen çıkıyor ama zemin yeşile dönmüyor / geç dönüyor (9.8) | Opus 5.5 | ✅ bitti |
 | G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ✅ bitti |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
@@ -548,6 +549,8 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 
 ### 9.8 Kullanıcı testi (2026-12-11, G23 sonrası)
 - **Hata:** "Yerlerin yeşile dönmesi biraz bozulmuş." Ayrıntı henüz yok. Şüpheliler: G23'ün öbek gizleme/yeniden kurma kodu (`ZoneController`), 3 mesh'e bölünme, G18b'nin seyrek yayını. G24'ten sonra kullanıcıdan ne gördüğü (hangi bölge, döküm mü otomasyon mu, renk mi öbek mi, ekran görüntüsü) alınıp **G23b** yazılacak.
+- **Çözüldü (G23b):** kök neden 3 mesh'e bölünmede zemin renginin kaymış konuma çizilmesiydi (gecikme değil). Düzeltme sonrası öbek ve yeşil aynı yerde, kullanıcı gözle onayladı.
+- **Ders:** zemin/görsel değişikliklerinde Play'de ekran görüntüsü alınmalı (sayısal kontrol kaymayı göstermedi). `screen_capture` Studio penceresi simge durumundayken siyah gelir, pencere öne alınınca çalışır.
 - **Ayrıntı (kullanıcı, G24'ten sonra):** çimen öbekleri çıkıyor ama zemin yeşil değil, yeşil geç geliyor. Her bölgede, hem elle dökümde hem fıskiyede. Görev `GOREVLER/G23b.md`.
 
 ### 9.6 M3 durumu (2026-12-11)
