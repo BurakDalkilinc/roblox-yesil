@@ -134,7 +134,7 @@ StructuresConfig.List = {
 		},
 	},
 	{
-		-- Davranışı G21'de gelir (boruya bağlı dolum havuzu). Levels şimdilik G17'deki gibi.
+		-- G21: boruya bağlı dolum havuzu. Oyuncu kabını burada doldurur, hız × (1 + FillBonus). Vahada bonus yok.
 		Id = "Canal",
 		DisplayName = "Canal",
 		Order = 3,

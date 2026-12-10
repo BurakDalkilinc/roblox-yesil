@@ -12,6 +12,7 @@ local GameConfig = require(Config:WaitForChild("GameConfig"))
 local Signal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Signal"))
 local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
+local MountsConfig = require(Config:WaitForChild("MountsConfig"))
 
 -- Teknik sabitler (denge sayısı değil)
 local PLAYER_STORE_NAME = "PlayerData_v1"
@@ -72,12 +73,17 @@ local function playerTemplate()
 	for _, u in UpgradesConfig.List do
 		upgrades[u.Id] = 0
 	end
+	local mounts = {}
+	for _, m in MountsConfig.List do
+		mounts[m.Id] = 0
+	end
 	return {
 		Version = PLAYER_DATA_VERSION,
 		Leaves = 0,
 		LeafFraction = 0, -- G11: Leaf Bonus'tan biriken kesir (0 <= x < 1), kayda girer
 		OwnedContainers = { GameConfig.StartingContainer },
 		Upgrades = upgrades,
+		Mounts = mounts, -- G21: { Camel = seviye }, 0 = yok. reconcile ekler, Version artmaz
 		Stats = { TotalPoured = 0 },
 	}
 end
@@ -146,6 +152,15 @@ local function preparePlayerData(raw)
 	end
 	for _, u in UpgradesConfig.List do
 		data.Upgrades[u.Id] = UpgradesConfig.ClampLevel(u.Id, data.Upgrades[u.Id])
+	end
+	-- Binek seviyeleri (G21): bozuk değer 0, fazla değer MaxLevel; bilinmeyen anahtarlar silinir
+	for id in data.Mounts do
+		if not MountsConfig.ById[id] then
+			data.Mounts[id] = nil
+		end
+	end
+	for _, m in MountsConfig.List do
+		data.Mounts[m.Id] = MountsConfig.ClampLevel(m.Id, data.Mounts[m.Id])
 	end
 	if not table.find(data.OwnedContainers, GameConfig.StartingContainer) then
 		table.insert(data.OwnedContainers, 1, GameConfig.StartingContainer)
@@ -363,6 +378,13 @@ local function publishUpgrades(player, data)
 	end
 end
 
+-- Binek seviyelerini Player attribute'una yazar ("MountCamel").
+local function publishMounts(player, data)
+	for _, m in MountsConfig.List do
+		player:SetAttribute(MountsConfig.AttributeName(m.Id), data.Mounts[m.Id])
+	end
+end
+
 local function savePlayer(userId, profile, release)
 	return exclusive(profile, function()
 		if profile.Released then
@@ -433,6 +455,7 @@ local function onPlayerAdded(player)
 	player:SetAttribute("TotalPoured", profile.Data.Stats.TotalPoured)
 	publishOwned(player, profile.Data)
 	publishUpgrades(player, profile.Data)
+	publishMounts(player, profile.Data)
 	player:SetAttribute("DataLoaded", true)
 	DataService.ProfileLoaded:Fire(player, profile.Data)
 end
@@ -526,6 +549,27 @@ function DataService:SetUpgradeLevel(player, upgradeId, level)
 	profile.Data.Upgrades[upgradeId] = level
 	profile.Dirty = true
 	player:SetAttribute(UpgradesConfig.AttributeName(upgradeId), level)
+	return true
+end
+
+function DataService:GetMountLevel(player, mountId)
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	return MountsConfig.ClampLevel(mountId, profile.Data.Mounts[mountId])
+end
+
+-- Binek seviyesini yazar ve attribute'u günceller (ShopService çağırır; fiyat/sınır kontrolü orada).
+function DataService:SetMountLevel(player, mountId, level)
+	local profile = profiles[player]
+	if not profile or not MountsConfig.ById[mountId] then
+		return false
+	end
+	level = MountsConfig.ClampLevel(mountId, level)
+	profile.Data.Mounts[mountId] = level
+	profile.Dirty = true
+	player:SetAttribute(MountsConfig.AttributeName(mountId), level)
 	return true
 end
 

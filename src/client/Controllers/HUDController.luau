@@ -53,6 +53,8 @@ local TOAST_TEXT = {
 	TooLong = "Too long",
 	Water = "Can't go through the water",
 	Connected = "Connected!",
+	-- G21: deve
+	NoMount = "Buy a camel in the shop",
 }
 
 local HUDController = {}
@@ -100,7 +102,7 @@ local function updateContainer()
 	UIAnim.Tween(ui.WaterFill, FILL_TWEEN, { Size = UDim2.fromScale(ratio, 1) }, Enum.EasingStyle.Linear)
 
 	local full = capacity > 0 and water >= capacity
-	ui.Hint.Text = if full then "Pour it on a zone" else "Fill up at the oasis"
+	ui.Hint.Text = if full then "Pour it on a zone" else "Fill up at the oasis or a canal"
 	ui.Hint.Visible = (player:GetAttribute("TotalPoured") or 0) < HINT_HIDE_POURED
 
 	-- Dolunca nabız

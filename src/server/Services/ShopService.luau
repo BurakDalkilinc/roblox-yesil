@@ -12,6 +12,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local BuyContainer = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyContainer") :: RemoteFunction
+local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
+local BuyMount = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyMount") :: RemoteFunction
 local BuyUpgrade = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyUpgrade") :: RemoteFunction
 
 -- Teknik sabit (denge sayısı değil)
@@ -128,6 +130,31 @@ local function tryBuyUpgrade(player: Player, upgradeId: any)
 	end)
 end
 
+-- G21: binek satın alma / geliştirme. Seviye ve fiyat sadece sunucudaki veriden + Config'den.
+local function tryBuyMount(player: Player, mountId: any)
+	if type(mountId) ~= "string" then
+		return fail("Invalid")
+	end
+	local def = MountsConfig.ById[mountId]
+	if not def then
+		return fail("Invalid")
+	end
+	return withLock(player, function(data)
+		local level = MountsConfig.ClampLevel(def.Id, data.Mounts[def.Id])
+		local price = MountsConfig.GetPrice(def.Id, level)
+		if level >= def.MaxLevel or not price then
+			return fail("Max")
+		end
+		if not DataService:TrySpendLeaves(player, price) then
+			return fail("NotEnough")
+		end
+		DataService:SetMountLevel(player, def.Id, level + 1)
+		-- binmişse hız hemen yenilenir
+		WaterService:ApplyWalkSpeed(player)
+		return { Ok = true, MountId = def.Id, Level = level + 1 }
+	end)
+end
+
 function ShopService:Init()
 	DataService = require(script.Parent:WaitForChild("DataService"))
 	WaterService = require(script.Parent:WaitForChild("WaterService"))
@@ -152,6 +179,15 @@ function ShopService:Start()
 		return fail("Failed")
 	end
 
+	BuyMount.OnServerInvoke = function(player: Player, mountId: any)
+		local ok, result = pcall(tryBuyMount, player, mountId)
+		if ok and type(result) == "table" then
+			return result
+		end
+		warn("[ShopService] beklenmeyen hata:", result)
+		return fail("Failed")
+	end
+
 	Players.PlayerRemoving:Connect(function(player)
 		busy[player] = nil
 		lastBuy[player] = nil
@@ -161,5 +197,6 @@ end
 -- Test için: aynı mantığı doğrudan çağırır.
 ShopService.TryBuy = tryBuy
 ShopService.TryBuyUpgrade = tryBuyUpgrade
+ShopService.TryBuyMount = tryBuyMount
 
 return ShopService

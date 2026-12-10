@@ -91,13 +91,19 @@ local builders = {
 		end
 	end,
 	Canal = function(m: Instance, base: CFrame, s: number, flag: Color3)
-		newPart(m, "Bed", Enum.PartType.Block, Vector3.new(3, 0.4, 5) * s, base * CFrame.new(0, 0.2 * s, 1 * s), STONE)
-		newPart(m, "WallL", Enum.PartType.Block, Vector3.new(0.5, 1.2, 5) * s, base * CFrame.new(-1.5 * s, 0.8 * s, 1 * s), STONE)
-		newPart(m, "WallR", Enum.PartType.Block, Vector3.new(0.5, 1.2, 5) * s, base * CFrame.new(1.5 * s, 0.8 * s, 1 * s), STONE)
-		newPart(m, "Water", Enum.PartType.Block, Vector3.new(2.5, 0.5, 4.8) * s, base * CFrame.new(0, 0.6 * s, 1 * s), WATER, Enum.Material.Glass).Transparency = 0.2
-		newPart(m, "Pool", Enum.PartType.Cylinder, Vector3.new(0.4, 3.6, 3.6) * s, base * CFrame.new(0, 0.35 * s, -2.6 * s) * UPRIGHT, WATER, Enum.Material.Glass).Transparency = 0.2
-		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.4, 2.2, 0.4) * s, base * CFrame.new(1.9 * s, 1.1 * s, 3.4 * s), WOOD)
-		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(0.9, 0.6, 0.1) * s, base * CFrame.new(2.4 * s, 2 * s, 3.4 * s), flag)
+		-- G21: dolum havuzu. Taş kenarlı sekizgen havuz, ortada su yüzeyi. Bağlı değilken sunucu "Water"ı gizler (kuru havuz).
+		-- "FillArea": görünmez, çarpışmasız dolum alanı (oyuncunun gövdesi girer). Sunucu WaterService bunu kullanır.
+		newPart(m, "Bed", Enum.PartType.Cylinder, Vector3.new(0.3, 7.4, 7.4) * s, base * CFrame.new(0, 0.15 * s, 0) * UPRIGHT, Color3.fromRGB(190, 165, 120))
+		for k = 0, 7 do
+			local a = CFrame.Angles(0, math.rad(45 * k), 0)
+			newPart(m, "Wall" .. k, Enum.PartType.Block, Vector3.new(3.0, 0.9, 0.6) * s, base * a * CFrame.new(0, 0.45 * s, -3.3 * s), STONE)
+		end
+		newPart(m, "Water", Enum.PartType.Cylinder, Vector3.new(0.15, 6, 6) * s, base * CFrame.new(0, 0.5 * s, 0) * UPRIGHT, WATER, Enum.Material.Glass).Transparency = 0.2
+		local fill = newPart(m, "FillArea", Enum.PartType.Block, Vector3.new(6, 3.4, 6) * s, base * CFrame.new(0, 1.7 * s, 0), WATER)
+		fill.Transparency = 1
+		fill.CastShadow = false
+		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.4, 2.4, 0.4) * s, base * CFrame.new(3.6 * s, 1.2 * s, 3.6 * s), WOOD)
+		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(0.9, 0.6, 0.1) * s, base * CFrame.new(4.1 * s, 2.2 * s, 3.6 * s), flag)
 	end,
 }
 

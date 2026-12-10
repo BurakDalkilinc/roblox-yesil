@@ -14,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
+local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
@@ -53,6 +54,7 @@ local counter: BasePart
 
 local cards: { [string]: Frame } = {}
 local upgradeCards: { [string]: Frame } = {}
+local mountCards: { [string]: Frame } = {} -- G21: Upgrades sekmesinde, UpgradeTemplate ile
 local structureCards: { [string]: Frame } = {}
 local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
@@ -195,6 +197,46 @@ local function refreshUpgradeCard(card: Frame, def: UpgradesConfig.Upgrade, leav
 	card:SetAttribute("State", if isMax then "Max" else "Buy")
 end
 
+-- G21: binek kartı (Upgrades sekmesi). Seviye, hız çarpanı ve fiyat ayrı etiketlerde.
+local function mountLevel(id: string): number
+	return MountsConfig.ClampLevel(id, player:GetAttribute(MountsConfig.AttributeName(id)))
+end
+
+local function speedText(id: string, level: number): string
+	return "x" .. fillText(MountsConfig.GetSpeedMultiplier(id, level))
+end
+
+local function refreshMountCard(card: Frame, def: MountsConfig.Mount, leaves: number)
+	local level = mountLevel(def.Id)
+	local price = MountsConfig.GetPrice(def.Id, level)
+	local isMax = price == nil
+	local canAfford = price ~= nil and leaves >= price
+	local buy = card.BuyButton :: TextButton
+
+	(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName
+	card.Desc.Text = def.Description
+	card.LevelValue.Text = tostring(level) .. " / " .. tostring(def.MaxLevel)
+	card.EffectNow.Text = speedText(def.Id, level)
+	card.EffectNext.Visible = not isMax
+	card.Arrow.Visible = not isMax
+	if not isMax then
+		card.EffectNext.Text = speedText(def.Id, level + 1)
+	end
+	card.PriceIcon.Visible = not isMax
+	card.PriceValue.Visible = not isMax
+	card.PriceValue.Text = if price then Format.Number(price) else ""
+	buy.Visible = not isMax
+	buy.Active = not isMax
+	buy.Selectable = not isMax
+	setBuyTags(buy, if isMax then nil elseif canAfford then "Green" else "Gray")
+	card.NeedText.Visible = not isMax and not canAfford
+	card.NeedValue.Visible = not isMax and not canAfford
+	card.NeedValue.Text = Format.Number(math.max((price or 0) - leaves, 0))
+	card.Status.Visible = isMax
+	card.Status.Text = "Max"
+	card:SetAttribute("State", if isMax then "Max" else "Buy")
+end
+
 -- G19: yapı kartı. Sayılar ayrı etiketlerde: 1. seviye fiyatı, yarıçap, hız, çöldeki sayı / MaxCount.
 local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, leaves: number)
 	local stats = StructuresConfig.Stats(def.Id, 1) or {}
@@ -208,6 +250,14 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 	card.PriceValue.Text = Format.Number(price)
 	card.RadiusValue.Text = if stats.Radius then Format.Number(stats.Radius) else "-"
 	card.SpeedValue.Text = if stats.WaterPerSecond then Format.Number(stats.WaterPerSecond) else "-"
+	if def.Id == "Canal" then
+		-- G21: dolum havuzu. Boruya bağlanınca kabı burada dolar; geliştirme dolumu hızlandırır.
+		local top = StructuresConfig.Stats(def.Id, def.MaxLevel) or {}
+		card.RadiusLabel.Text = "Refill pool"
+		card.RadiusValue.Text = ""
+		card.SpeedLabel.Text = "Max bonus"
+		card.SpeedValue.Text = "+" .. Format.Number(math.floor((top.FillBonus or 0) * 100 + 0.5)) .. "%"
+	end
 	card.CountValue.Text = tostring(count) .. " / " .. tostring(def.MaxCount)
 
 	buy.Visible = true
@@ -262,6 +312,13 @@ local function render()
 		local card = upgradeCards[def.Id]
 		if card then
 			refreshUpgradeCard(card, def, leaves0)
+			card.Visible = currentTab == "Upgrades"
+		end
+	end
+	for _, def in MountsConfig.List do
+		local card = mountCards[def.Id]
+		if card then
+			refreshMountCard(card, def, leaves0)
 			card.Visible = currentTab == "Upgrades"
 		end
 	end
@@ -434,6 +491,38 @@ local function onPlace(def: StructuresConfig.Kind)
 	PlacementController:Begin(def.Id)
 end
 
+local function onBuyMount(def: MountsConfig.Mount)
+	if pending then
+		return
+	end
+	local card = mountCards[def.Id]
+	if not card or card:GetAttribute("State") ~= "Buy" then
+		return
+	end
+	local price = MountsConfig.GetPrice(def.Id, mountLevel(def.Id))
+	if price and (player:GetAttribute("Leaves") or 0) < price then
+		HUDController:Toast("NotEnough")
+		return
+	end
+	pending = true
+	local buy = card.BuyButton :: TextButton
+	buy.Active = false
+	setBuyTags(buy, "Gray")
+	local remote = ReplicatedStorage.Remotes.BuyMount :: RemoteFunction
+	local ok, result = pcall(function()
+		return remote:InvokeServer(def.Id)
+	end)
+	pending = false
+	if ok and type(result) == "table" and result.Ok == true then
+		render()
+		UIAnim.Pop(ensureScale(card.LevelValue), 0.35)
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
 local function buildCards()
 	for _, def in ContainersConfig.List do
 		local card = template:Clone()
@@ -455,6 +544,17 @@ local function buildCards()
 		upgradeCards[def.Id] = card
 		;(card.BuyButton :: TextButton).Activated:Connect(function()
 			onBuyUpgrade(def)
+		end)
+	end
+	for _, def in MountsConfig.List do
+		local card = upgradeTemplate:Clone()
+		card.Name = "Mount_" .. def.Id
+		card.LayoutOrder = 150 + def.Order
+		card.Visible = false
+		card.Parent = list
+		mountCards[def.Id] = card
+		;(card.BuyButton :: TextButton).Activated:Connect(function()
+			onBuyMount(def)
 		end)
 	end
 	for _, def in StructuresConfig.List do
@@ -503,11 +603,21 @@ local function focusEntry()
 		local target: GuiObject = tabButtons[currentTab] or closeButton
 		local group: { [string]: Frame } = if currentTab == "Upgrades" then upgradeCards elseif currentTab == "Structures" then structureCards else cards
 		local order: { { Id: string } } = if currentTab == "Upgrades" then UpgradesConfig.List elseif currentTab == "Structures" then StructuresConfig.List else ContainersConfig.List
+		local mountGroup = if currentTab == "Upgrades" then mountCards else {}
 		for _, def in order do
 			local card = group[def.Id]
 			if card and card:GetAttribute("State") == "Buy" and (card.BuyButton :: TextButton).Selectable then
 				target = card.BuyButton
 				break
+			end
+		end
+		if target == tabButtons[currentTab] then
+			for _, def in MountsConfig.List do
+				local card = mountGroup[def.Id]
+				if card and card:GetAttribute("State") == "Buy" and (card.BuyButton :: TextButton).Selectable then
+					target = card.BuyButton
+					break
+				end
 			end
 		end
 		GuiService.SelectedObject = target
@@ -614,6 +724,7 @@ function ShopController:Start()
 	for _, def in UpgradesConfig.List do
 		table.insert(watched, UpgradesConfig.AttributeName(def.Id))
 	end
+	table.insert(watched, MountsConfig.AttributeName("Camel"))
 	for _, attr in watched do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if isOpen then

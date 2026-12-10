@@ -40,7 +40,7 @@ local StructureAction = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("
 local ACTION_COOLDOWN = 0.5 -- sn; oyuncu başına istek aralığı (ShopService ile aynı)
 local MAX_ID_LENGTH = 16
 local HANDLER_WARN_INTERVAL = 30 -- sn; aynı türün işleyici hatası en fazla bu aralıkla yazılır
-local STATUS_NO_HANDLER = "Coming soon" -- davranışı henüz olmayan türler (kanal, G21)
+local STATUS_NO_HANDLER = "Coming soon" -- davranışı henüz olmayan türler (şu an yok, kanal G21'de işleyici aldı)
 local STATUS_NOT_CONNECTED = "Not connected" -- G20: boruyla vahaya bağlı değil
 
 local StructureService = {}

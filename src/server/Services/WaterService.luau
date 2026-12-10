@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
+local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local PourRequest = Remotes:WaitForChild("PourRequest") :: RemoteEvent
@@ -24,6 +25,7 @@ local WaterService = {}
 
 local DataService
 local ZoneService
+local StructureService
 
 type PlayerState = {
 	LastPour: number,
@@ -82,7 +84,12 @@ function WaterService:ApplyWalkSpeed(player: Player)
 		return
 	end
 	local level = player:GetAttribute(UpgradesConfig.AttributeName("WalkSpeed"))
-	humanoid.WalkSpeed = GameConfig.BaseWalkSpeed * UpgradesConfig.GetMultiplier("WalkSpeed", if type(level) == "number" then level else 0)
+	local speed = GameConfig.BaseWalkSpeed * UpgradesConfig.GetMultiplier("WalkSpeed", if type(level) == "number" then level else 0)
+	-- G21: binmişse deve çarpanı (Mounted attribute'unu MountService yazar)
+	if player:GetAttribute("Mounted") == true then
+		speed *= MountsConfig.GetSpeedMultiplier("Camel", player:GetAttribute(MountsConfig.AttributeName("Camel")))
+	end
+	humanoid.WalkSpeed = speed
 end
 
 -- Oyuncunun sahip olduğu en yüksek Order'lı kabı kuşanır, Carry ve FillSpeed etkisini uygular
@@ -119,6 +126,35 @@ end
 
 -- Dolum ---------------------------------------------------------------------
 
+-- G21: dolum kaynakları vahanın WaterArea'sı (bonus 0) ve vahaya BAĞLI kanalların FillArea'ları.
+-- Kanal listesi sunucudaki StructureService'ten gelir, istemciden hiçbir şey okunmaz. Kanalda hız × (1 + FillBonus).
+-- Kanal başına GetPartsInPart yalnızca yakınında oyuncu varsa çağrılır (en çok MaxCount = 4 kanal).
+local CANAL_NEAR = 12 -- stud; kanal merkezine bu kadar yakın oyuncu yoksa kanal sorgulanmaz
+
+local function collectSources(waterArea: BasePart, roots: { BasePart }): { { Part: BasePart, Bonus: number } }
+	local sources = { { Part = waterArea, Bonus = 0 } }
+	for _, structure in StructureService:GetStructures("Canal") do
+		if structure.Connected then
+			local visual = structure.Model:FindFirstChild("Visual")
+			local area = visual and visual:FindFirstChild("FillArea")
+			if area and area:IsA("BasePart") then
+				local near = false
+				for _, root in roots do
+					if (root.Position - structure.Position).Magnitude <= CANAL_NEAR then
+						near = true
+						break
+					end
+				end
+				if near then
+					local bonus = structure.Stats.FillBonus
+					table.insert(sources, { Part = area, Bonus = if type(bonus) == "number" then bonus else 0 })
+				end
+			end
+		end
+	end
+	return sources
+end
+
 local function fillStep(waterArea: BasePart, dt: number)
 	local roots = {}
 	local owners: { [Instance]: Player } = {}
@@ -137,20 +173,25 @@ local function fillStep(waterArea: BasePart, dt: number)
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = roots
 
-	local inside = {}
-	for _, part in workspace:GetPartsInPart(waterArea, params) do
-		local player = owners[part]
-		if player and not inside[player] then
-			inside[player] = true
-			local capacity = player:GetAttribute("Capacity") :: number
-			local fillTime = player:GetAttribute("FillTime") :: number
-			local water = player:GetAttribute("Water")
-			if type(water) ~= "number" then
-				water = 0
+	-- Oyuncu başına en yüksek bonus (kaynaklar üst üste binse de bonuslar toplanmaz)
+	local inside: { [Player]: number } = {}
+	for _, source in collectSources(waterArea, roots) do
+		for _, part in workspace:GetPartsInPart(source.Part, params) do
+			local player = owners[part]
+			if player and (inside[player] == nil or source.Bonus > inside[player]) then
+				inside[player] = source.Bonus
 			end
-			if water < capacity and fillTime > 0 then
-				player:SetAttribute("Water", math.min(capacity, water + capacity / fillTime * dt))
-			end
+		end
+	end
+	for player, bonus in inside do
+		local capacity = player:GetAttribute("Capacity") :: number
+		local fillTime = player:GetAttribute("FillTime") :: number
+		local water = player:GetAttribute("Water")
+		if type(water) ~= "number" then
+			water = 0
+		end
+		if water < capacity and fillTime > 0 then
+			player:SetAttribute("Water", math.min(capacity, water + capacity / fillTime * (1 + bonus) * dt))
 		end
 	end
 end
@@ -220,6 +261,7 @@ end
 function WaterService:Init()
 	DataService = require(script.Parent:WaitForChild("DataService"))
 	ZoneService = require(script.Parent:WaitForChild("ZoneService"))
+	StructureService = require(script.Parent:WaitForChild("StructureService"))
 end
 
 function WaterService:Start()
