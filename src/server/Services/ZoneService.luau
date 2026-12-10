@@ -68,19 +68,30 @@ end
 -- Silindirin ekseni X'tedir; dikey durması için Z etrafında 90 derece döndürülür.
 local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
 
-local function buildTree(parent: Instance, rng: Random, pos: Vector3)
+local function buildTree(parent: Instance, rng: Random, pos: Vector3, s: number, fruit: boolean?)
 	local model = Instance.new("Model")
-	model.Name = "Tree"
-	local h = rng:NextNumber(5, 7.5)
-	local trunk = newPart(model, "Trunk", Enum.PartType.Cylinder, Vector3.new(h, 1.1, 1.1), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.TrunkColor)
+	model.Name = if fruit then "FruitTree" else "Tree"
+	local h = rng:NextNumber(5, 7.5) * s
+	local trunk = newPart(model, "Trunk", Enum.PartType.Cylinder, Vector3.new(h, 1.1 * s, 1.1 * s), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.TrunkColor)
 	trunk.CanCollide = true
 	local leaf = pick(rng, GameConfig.LeafColors)
-	if rng:NextInteger(1, 2) == 1 then
-		local d = rng:NextNumber(4.5, 6)
-		newPart(model, "Canopy", Enum.PartType.Ball, Vector3.new(d, d * 0.9, d), CFrame.new(pos + Vector3.new(0, h + d * 0.3, 0)), leaf)
+	if fruit or rng:NextInteger(1, 2) == 1 then
+		local d = rng:NextNumber(4.5, 6) * s
+		local center = pos + Vector3.new(0, h + d * 0.3, 0)
+		newPart(model, "Canopy", Enum.PartType.Ball, Vector3.new(d, d * 0.9, d), CFrame.new(center), leaf)
+		if fruit then
+			-- Meyveler: tacın yüzeyine dağılmış küçük toplar.
+			local fd = 0.9 * s
+			for k = 1, 5 do
+				local yaw = rng:NextNumber(0, math.pi * 2)
+				local pitch = rng:NextNumber(-0.2, 0.9)
+				local dir = Vector3.new(math.cos(yaw) * math.cos(pitch), math.sin(pitch), math.sin(yaw) * math.cos(pitch))
+				newPart(model, "Fruit" .. k, Enum.PartType.Ball, Vector3.new(fd, fd, fd), CFrame.new(center + dir * (d * 0.46)), pick(rng, GameConfig.FruitColors))
+			end
+		end
 	else
 		-- low-poly çam: üst üste iki döndürülmüş blok
-		local d = rng:NextNumber(4.5, 5.5)
+		local d = rng:NextNumber(4.5, 5.5) * s
 		local yaw = CFrame.Angles(0, math.rad(45), 0)
 		newPart(model, "CanopyLow", Enum.PartType.Block, Vector3.new(d, d * 0.7, d), CFrame.new(pos + Vector3.new(0, h + 0.2, 0)) * yaw, leaf)
 		newPart(model, "CanopyHigh", Enum.PartType.Block, Vector3.new(d * 0.6, d * 0.6, d * 0.6), CFrame.new(pos + Vector3.new(0, h + d * 0.7, 0)) * yaw, leaf)
@@ -88,26 +99,74 @@ local function buildTree(parent: Instance, rng: Random, pos: Vector3)
 	model.Parent = parent
 end
 
-local function buildBush(parent: Instance, rng: Random, pos: Vector3)
+-- Palmiye: uzun gövde + tepeden sarkan yassı yapraklar (low-poly).
+local function buildPalm(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "Palm"
+	local h = rng:NextNumber(7, 9.5) * s
+	local trunk = newPart(model, "Trunk", Enum.PartType.Cylinder, Vector3.new(h, 0.9 * s, 0.9 * s), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.TrunkColor)
+	trunk.CanCollide = true
+	local top = pos + Vector3.new(0, h, 0)
+	local leaf = pick(rng, GameConfig.LeafColors)
+	local count = GameConfig.PalmFrondCount
+	local len = rng:NextNumber(4.2, 5.2) * s
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	for k = 1, count do
+		local yaw = yaw0 + (k - 1) * (math.pi * 2 / count)
+		local cf = CFrame.new(top) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, math.rad(-22)) * CFrame.new(len / 2, 0, 0)
+		newPart(model, "Frond" .. k, Enum.PartType.Block, Vector3.new(len, 0.25 * s, 1.3 * s), cf, leaf)
+	end
+	model.Parent = parent
+end
+
+local function buildBush(parent: Instance, rng: Random, pos: Vector3, s: number)
 	local model = Instance.new("Model")
 	model.Name = "Bush"
-	local d = rng:NextNumber(2.4, 3.4)
+	local d = rng:NextNumber(2.4, 3.4) * s
 	newPart(model, "Body", Enum.PartType.Ball, Vector3.new(d, d * 0.7, d), CFrame.new(pos + Vector3.new(0, d * 0.3, 0)), pick(rng, GameConfig.LeafColors))
 	model.Parent = parent
 end
 
-local function buildFlower(parent: Instance, rng: Random, pos: Vector3)
+local function buildFlower(parent: Instance, rng: Random, pos: Vector3, s: number)
 	local model = Instance.new("Model")
 	model.Name = "Flower"
-	local h = rng:NextNumber(GameConfig.FlowerStemHeight.Min, GameConfig.FlowerStemHeight.Max)
+	local h = rng:NextNumber(GameConfig.FlowerStemHeight.Min, GameConfig.FlowerStemHeight.Max) * s
 	local w = GameConfig.FlowerStemWidth
-	local d = GameConfig.FlowerBloomSize
+	local d = GameConfig.FlowerBloomSize * s
 	newPart(model, "Stem", Enum.PartType.Cylinder, Vector3.new(h, w, w), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.LeafColors[2])
 	newPart(model, "Bloom", Enum.PartType.Ball, Vector3.new(d, d, d), CFrame.new(pos + Vector3.new(0, h + d * 0.3, 0)), pick(rng, GameConfig.FlowerColors))
 	model.Parent = parent
 end
 
+local builders = {
+	Tree = function(parent, rng, pos, s) buildTree(parent, rng, pos, s, false) end,
+	FruitTree = function(parent, rng, pos, s) buildTree(parent, rng, pos, s, true) end,
+	Palm = buildPalm,
+	Bush = buildBush,
+	Flower = buildFlower,
+}
+
+-- Ağırlıklı tür seçimi. Anahtarlar sıralanır, böylece aynı tohum aynı sonucu verir.
+local function pickKind(rng: Random, weights: { [string]: number }): string
+	local names = {}
+	local total = 0
+	for name, w in weights do
+		table.insert(names, name)
+		total += w
+	end
+	table.sort(names)
+	local r = rng:NextNumber(0, total)
+	for _, name in names do
+		r -= weights[name]
+		if r <= 0 then
+			return name
+		end
+	end
+	return names[#names]
+end
+
 -- Aynı bölge her yüklemede aynı bitkileri aynı yerde alır (tohum = ZoneId).
+-- Karışım bölgenin Ring attribute'una göre GameConfig.PlantSets'ten gelir (G12).
 local function buildPlants(zone: Model)
 	local id = zone:GetAttribute("ZoneId")
 	local bounds = zone:FindFirstChild("Bounds") :: BasePart?
@@ -125,8 +184,10 @@ local function buildPlants(zone: Model)
 	local folder = Instance.new("Folder")
 	folder.Name = "Plants"
 
+	local ring = zone:GetAttribute("Ring")
+	local set = GameConfig.PlantSets[ring] or GameConfig.PlantSets[1]
 	local rng = Random.new(id)
-	local cfg = GameConfig.PlantsPerZone
+	local cfg = set.Count
 	local count = rng:NextInteger(cfg.Min, cfg.Max)
 	local halfX = bounds.Size.X / 2 - GameConfig.PlantMargin
 	local halfZ = bounds.Size.Z / 2 - GameConfig.PlantMargin
@@ -156,16 +217,9 @@ local function buildPlants(zone: Model)
 		end
 	end
 
-	-- Türler sırayla dağılsın: ağaç, çalı, çiçek (yaklaşık 1/3'er).
-	for i, pos in placed do
-		local kind = i % 3
-		if kind == 1 then
-			buildTree(folder, rng, pos)
-		elseif kind == 2 then
-			buildBush(folder, rng, pos)
-		else
-			buildFlower(folder, rng, pos)
-		end
+	for _, pos in placed do
+		local build = builders[pickKind(rng, set.Weights)]
+		build(folder, rng, pos, set.SizeScale)
 	end
 	folder.Parent = zone
 end
@@ -426,10 +480,11 @@ local function completeZone(zone: Model, giveBonus: boolean)
 	if giveBonus then
 		local required = zone:GetAttribute("Required") :: number
 		local bonus = math.floor(required * GameConfig.CompletionBonusRatio)
+		-- Her oyuncuya kendi aldığı (Leaf Bonus uygulanmış) miktar bildirilir (G12).
 		for _, player in Players:GetPlayers() do
-			DataService:AwardLeaves(player, bonus)
+			local got = DataService:AwardLeaves(player, bonus)
+			Notify:FireClient(player, { Type = "ZoneCompleted", ZoneId = id, Bonus = got })
 		end
-		Notify:FireAllClients({ Type = "ZoneCompleted", ZoneId = id, Bonus = bonus })
 		ZoneService.ZoneCompleted:Fire(zone, id)
 	end
 end
@@ -572,6 +627,8 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player, posit
 
 	-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
 	zone:SetAttribute("PourPoint", point)
+	zone:SetAttribute("PourAmount", accepted) -- G12: istemci efekt boyutu için
+	zone:SetAttribute("PourSeq", (zone:GetAttribute("PourSeq") or 0) + 1) -- aynı noktaya tekrar dökümde de tetikler
 	if not completed then
 		local chunks = {}
 		for _, i in changed do

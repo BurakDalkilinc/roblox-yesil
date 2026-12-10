@@ -33,8 +33,72 @@ local GameConfig = {
 	PourWaveTime = 0.5, -- döküm dalgasında en uzun gecikme (sn)
 	CompleteWaveTime = 1.2, -- tamamlanma dalgasının toplam süresi (sn)
 
-	-- Bitkiler (G04, sunucuda oluşur)
-	PlantsPerZone = { Min = 12, Max = 19 },
+	-- Döküm efekti (G12, istemci, havuzlu): sıçrama + zeminde genişleyen ıslak disk.
+	PourFx = {
+		PoolSize = 8, -- eşzamanlı efekt sayısı (döngüsel yeniden kullanım)
+		SplashMin = 6, -- en az parçacık
+		SplashPerSqrtWater = 1.5, -- sqrt(dökülen su) başına ek parçacık
+		SplashMax = 30,
+		SplashColor = Color3.fromRGB(90, 205, 235),
+		RingMinRadius = 3, -- stud; tek karo değişse de görünür
+		RingPerSqrtWater = 0.6, -- sqrt(dökülen su) başına ek yarıçap
+		RingMaxRadius = 14,
+		RingStartScale = 0.35, -- başlangıç boyutu (son yarıçapın oranı)
+		RingTime = 1.4, -- sn
+		RingColor = Color3.fromRGB(105, 78, 48),
+		RingStartTransparency = 0.45,
+		RingHeight = 0.12, -- disk kalınlığı
+		RingLift = 0.1, -- karonun üstünden yükseklik (z-fight olmasın)
+	},
+
+	-- Çimen öbekleri (G12, istemci, dolu karolara). Öbek = tek WedgePart, çiçek = tek Ball.
+	Tufts = {
+		BudgetPerZone = 150, -- bölge başına öbek + çiçek parçası üst sınırı
+		TileFraction = 0.8, -- bütçenin bu oranı kadar karo öbek alır (kalanı çiçeğe ayrılır)
+		FlowerFraction = 0.2, -- öbekli karoların bu oranına çiçek eklenir (bütçeyle sınırlı)
+		Overhang = 1.6, -- öbek merkezi karo kenarını en çok bu kadar aşar (stud)
+		Size = { Min = 1.0, Max = 1.9 }, -- öbek boyu
+		Colors = {
+			Color3.fromRGB(58, 150, 62),
+			Color3.fromRGB(88, 190, 64),
+			Color3.fromRGB(140, 226, 96),
+			Color3.fromRGB(110, 205, 80),
+		},
+		FlowerSize = 0.8,
+		GrowTime = 0.35, -- öbeğin büyüyerek çıkma süresi
+	},
+
+	-- Tamamlanma kutlaması ve bitkilerin büyüyerek çıkışı (G12, istemci)
+	CompleteFx = {
+		LeafCount = 40,
+		SparkleCount = 30,
+		Height = 5, -- bölge ortasının üstünde
+		LeafColors = { Color3.fromRGB(120, 225, 80), Color3.fromRGB(70, 190, 70), Color3.fromRGB(255, 220, 90) },
+		PlantGrowTime = 0.7, -- bir bitkinin büyüme süresi
+		PlantGrowSpread = 1.2, -- bitkilerin başlama gecikmesi 0..bu kadar
+		PlantStartScale = 0.05,
+	},
+
+	-- Bitkiler (G04, sunucuda oluşur). G12: halka başına karışım (Ring attribute'u).
+	-- Weights: tür ağırlıkları (Tree, Bush, Flower, Palm, FruitTree). Halka 3 (M3) için buraya [3] eklenir.
+	PlantSets = {
+		[1] = {
+			Count = { Min = 12, Max = 19 },
+			Weights = { Tree = 1, Bush = 1, Flower = 1 },
+			SizeScale = 1,
+		},
+		[2] = {
+			Count = { Min = 14, Max = 20 },
+			Weights = { Tree = 1, Bush = 0.5, Flower = 1, Palm = 1.2, FruitTree = 0.8 },
+			SizeScale = 1.35,
+		},
+	},
+	FruitColors = {
+		Color3.fromRGB(235, 60, 50),
+		Color3.fromRGB(255, 165, 30),
+		Color3.fromRGB(255, 220, 60),
+	},
+	PalmFrondCount = 6,
 	PlantMargin = 5, -- bölge kenarından uzaklık (stud)
 	PlantMinSpacing = 7, -- bitkiler arası en az mesafe (stud)
 	TrunkColor = Color3.fromRGB(139, 94, 60),
