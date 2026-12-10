@@ -115,6 +115,37 @@ function StructureModels.Build(kind: string, parent: Instance, base: CFrame, lev
 	return true
 end
 
+-- Boru parçası (G20): tek silindir "Body" + iki uçta küçük bağlantı halkası ("JointA", "JointB").
+-- Yoksa kurar, varsa yerini günceller (hayalet her karede çağırır). Parçalar çarpışmasız, sorgusuz.
+function StructureModels.SetPipe(parent: Instance, ax: number, az: number, bx: number, bz: number, color: Color3)
+	local P = StructuresConfig.Pipe
+	local a = Vector3.new(ax, P.Height, az)
+	local b = Vector3.new(bx, P.Height, bz)
+	local len = math.max((b - a).Magnitude, 0.05)
+	local mid = (a + b) / 2
+	-- Silindirin ekseni X: CFrame.lookAt -Z'yi hatta çevirir, 90° Y dönüşüyle X hatta gelir.
+	local cf = (if (b - a).Magnitude > 1e-3 then CFrame.lookAt(mid, b) else CFrame.new(mid)) * CFrame.Angles(0, math.rad(90), 0)
+	local body = parent:FindFirstChild("Body") :: Part?
+	if not body then
+		body = newPart(parent, "Body", Enum.PartType.Cylinder, Vector3.one, CFrame.identity, color, Enum.Material.SmoothPlastic)
+		;(body :: Part).CastShadow = false
+	end
+	local bodyPart = body :: Part
+	bodyPart.Size = Vector3.new(len, P.Diameter, P.Diameter)
+	bodyPart.CFrame = cf
+	bodyPart.Color = color
+	for _, item in { { "JointA", a }, { "JointB", b } } do
+		local joint = parent:FindFirstChild(item[1]) :: Part?
+		if not joint then
+			joint = newPart(parent, item[1], Enum.PartType.Cylinder, Vector3.one, CFrame.identity, P.JointColor, Enum.Material.Metal)
+			;(joint :: Part).CastShadow = false
+		end
+		local jointPart = joint :: Part
+		jointPart.Size = Vector3.new(0.5, P.Diameter * 1.35, P.Diameter * 1.35)
+		jointPart.CFrame = CFrame.new(item[2]) * cf.Rotation
+	end
+end
+
 -- Sulama dairesi önizlemesi: zeminde ince yarı saydam disk (zemin mesh'ine yazmaz, G18b kuralı).
 function StructureModels.NewAreaDisk(parent: Instance, radius: number): Part
 	local disk = newPart(parent, "AreaPreview", Enum.PartType.Cylinder, Vector3.new(0.08, radius * 2, radius * 2), CFrame.new(), StructuresConfig.Visual.AreaColor, Enum.Material.SmoothPlastic)

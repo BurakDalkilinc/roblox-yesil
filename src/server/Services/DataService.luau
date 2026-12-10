@@ -92,6 +92,8 @@ local function desertTemplate()
 		Version = DESERT_DATA_VERSION,
 		Zones = zones,
 		Structures = {},
+		-- G20: { [Id] = { AX, AZ, BX, BZ, OwnerUserId, Spent } }. Eski kayıtlara reconcile ekler, Version artmaz.
+		Pipes = {},
 	}
 end
 

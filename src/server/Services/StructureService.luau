@@ -9,6 +9,7 @@
 --       { Action = "Place", Kind, X, Z, Yaw }  -> { Ok = true, Id, Level = 1 }
 --       { Action = "Upgrade", Id, Level? }     -> { Ok = true, Id, Level }   (Level: istemcinin gördüğü seviye)
 --       { Action = "Remove", Id }              -> { Ok = true, Id, Refund }
+--       { Action = "PlacePipe", AX, AZ, BX, BZ } ve { Action = "RemovePipe", Id }: PipeService'e devredilir (G20).
 --       Hata: { Ok = false, Error }. Error: NotLoaded, ReadOnly, Invalid, Outside, TooFar, Overlap, Limit,
 --       MaxLevel, Changed, NotOwner, NotEnough, Busy, Failed.
 --   * Otomasyon döngüsü: her TickInterval'da her yapı için Structures/<Kind> işleyicisinin Tick(structure, dt).
@@ -22,6 +23,7 @@
 --   Id: string, Kind: string, Level: number, Stats: { [string]: number } (o seviyenin etkileri),
 --   Position: Vector3 (zemindeki merkez), Yaw: number (derece), Radius: number? (Stats.Radius),
 --   OwnerUserId: number, Model: Model (kalıcı; Working/Status attribute'ları buna yazılır),
+--   Connected: boolean (G20: vahaya boruyla bağlı mı; PipeService yazar, Model'de "Connected" attribute'u),
 --   State: { [any]: any }
 
 local HttpService = game:GetService("HttpService")
@@ -39,6 +41,7 @@ local ACTION_COOLDOWN = 0.5 -- sn; oyuncu başına istek aralığı (ShopService
 local MAX_ID_LENGTH = 16
 local HANDLER_WARN_INTERVAL = 30 -- sn; aynı türün işleyici hatası en fazla bu aralıkla yazılır
 local STATUS_NO_HANDLER = "Coming soon" -- davranışı henüz olmayan türler (kanal, G21)
+local STATUS_NOT_CONNECTED = "Not connected" -- G20: boruyla vahaya bağlı değil
 
 local StructureService = {}
 StructureService.StructureChanged = Signal.new() -- (structure) konunca / yükseltilince / yüklenince
@@ -54,11 +57,13 @@ export type Structure = {
 	Radius: number?,
 	OwnerUserId: number,
 	Model: Model,
+	Connected: boolean,
 	State: { [any]: any },
 }
 
 local DataService
 local ZoneService
+local PipeService
 
 local structures: { [string]: Structure } = {}
 local handlers: { [string]: any } = {}
@@ -127,6 +132,7 @@ local function newStructureModel(id: string, kind: string, x: number, z: number,
 	model:SetAttribute("Kind", kind)
 	model:SetAttribute("Yaw", yaw)
 	model:SetAttribute("OwnerUserId", owner)
+	model:SetAttribute("Connected", false) -- G20: yeni yapı bağlantısız başlar, PipeService hesaplar
 	return model
 end
 
@@ -141,7 +147,7 @@ local function notifyHandler(structure: Structure)
 		end
 	elseif not handler then
 		structure.Model:SetAttribute("Working", false)
-		structure.Model:SetAttribute("Status", STATUS_NO_HANDLER)
+		structure.Model:SetAttribute("Status", if structure.Connected then STATUS_NO_HANDLER else STATUS_NOT_CONNECTED)
 	end
 	StructureService.StructureChanged:Fire(structure)
 end
@@ -159,6 +165,7 @@ local function createStructure(id: string, kind: string, level: number, x: numbe
 		Radius = nil,
 		OwnerUserId = owner,
 		Model = model,
+		Connected = false,
 		State = {},
 	}
 	structures[id] = structure
@@ -208,7 +215,8 @@ local function newId(): string
 		local guid = string.gsub(HttpService:GenerateGUID(false), "-", "")
 		local id = string.lower(string.sub(guid, 1, 8))
 		local desertData = DataService:GetDesert()
-		if not structures[id] and not (desertData and desertData.Structures[id]) then
+		local taken = structures[id] or (desertData and (desertData.Structures[id] or (type(desertData.Pipes) == "table" and desertData.Pipes[id])))
+		if not taken and not (PipeService and PipeService:HasId(id)) then
 			return id
 		end
 	end
@@ -384,7 +392,17 @@ local function doRemove(player: Player, request: any, root: BasePart)
 	return { Ok = true, Id = id, Refund = refund }
 end
 
-local ACTIONS = { Place = doPlace, Upgrade = doUpgrade, Remove = doRemove }
+-- G20: boru istekleri PipeService'te (aynı kilit ve bekleme kuralı).
+local function doPlacePipe(player: Player, request: any, root: BasePart)
+	return PipeService:PlacePipe(player, request, root)
+end
+
+local function doRemovePipe(player: Player, request: any, root: BasePart)
+	return PipeService:RemovePipe(player, request, root)
+end
+
+local ACTIONS = { Place = doPlace, Upgrade = doUpgrade, Remove = doRemove, PlacePipe = doPlacePipe, RemovePipe = doRemovePipe }
+local NO_ID_ACTIONS = { Place = true, PlacePipe = true } -- Id istemeyen istekler
 
 local function tryAction(player: Player, request: any)
 	-- 1. Veri ve çöl yüklü, çöl yazılabilir
@@ -406,7 +424,7 @@ local function tryAction(player: Player, request: any)
 		return fail("Invalid")
 	end
 	local id = request.Id
-	if request.Action ~= "Place" and (type(id) ~= "string" or #id > MAX_ID_LENGTH) then
+	if not NO_ID_ACTIONS[request.Action] and (type(id) ~= "string" or #id > MAX_ID_LENGTH) then
 		return fail("Invalid")
 	end
 	-- 3. Karakter (sunucudaki konum)
@@ -425,7 +443,7 @@ local function tryAction(player: Player, request: any)
 	end
 	busy[player] = true
 	lastAction[player] = now
-	local lockedId = if type(id) == "string" then id else nil
+	local lockedId = if type(id) == "string" and not NO_ID_ACTIONS[request.Action] then id else nil
 	if lockedId then
 		idBusy[lockedId] = true
 	end
@@ -532,6 +550,25 @@ function StructureService:AwardAll(amount: number): { [Player]: number }
 	return given
 end
 
+-- G20: PipeService her ağ hesabında çağırır. Bağlantı değişince işleyici bir sonraki Tick'te tepki verir,
+-- işleyicisi olmayan türün (kanal) durumu hemen güncellenir.
+function StructureService:SetConnected(structure: Structure, connected: boolean): boolean
+	if structure.Connected == connected then
+		return false
+	end
+	structure.Connected = connected
+	structure.Model:SetAttribute("Connected", connected)
+	if not handlers[structure.Kind] then
+		structure.Model:SetAttribute("Status", if connected then STATUS_NO_HANDLER else STATUS_NOT_CONNECTED)
+	end
+	return true
+end
+
+-- G20: yapı ve boru kimlikleri aynı ad alanındadır (kilit tablosu ortak).
+function StructureService:NewId(): string
+	return newId()
+end
+
 -- Test ve yeniden yükleme için.
 StructureService.TryAction = tryAction
 StructureService.LoadFromDesert = function(_, desertData)
@@ -541,6 +578,7 @@ end
 function StructureService:Init()
 	DataService = require(script.Parent:WaitForChild("DataService"))
 	ZoneService = require(script.Parent:WaitForChild("ZoneService"))
+	PipeService = require(script.Parent:WaitForChild("PipeService"))
 end
 
 local function registerFolderHandlers()

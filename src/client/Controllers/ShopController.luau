@@ -41,6 +41,8 @@ local template: Frame
 local upgradeTemplate: Frame
 local structureTemplate: Frame
 local structuresFolder: Instance
+local pipesFolder: Instance
+local pipeCard: Frame? = nil -- G20
 local tabButtons: { [string]: TextButton } = {}
 local closeButton: TextButton
 local popScale: UIScale
@@ -218,8 +220,37 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 	card:SetAttribute("State", if full then "Full" else "Buy")
 end
 
+-- G20: boru kartı. Sayılar ayrı etiketlerde: metre başı fiyat, en uzun parça, döşenen / MaxPipes.
+local function refreshPipeCard(card: Frame, leaves: number)
+	local P = StructuresConfig.Pipe
+	local count = PlacementController:CountPlaced("Pipe")
+	local full = count >= P.MaxPipes
+	local minCost = StructuresConfig.PipeCost(P.MinSegmentLength)
+	local canAfford = leaves >= minCost
+	local buy = card.BuyButton :: TextButton
+	(card:FindFirstChild("Name") :: TextLabel).Text = P.DisplayName
+	card.PriceValue.Text = Format.Number(P.PricePerStud)
+	card.RadiusLabel.Text = "Per stud"
+	card.RadiusValue.Text = ""
+	card.SpeedLabel.Text = "Max"
+	card.SpeedValue.Text = Format.Number(P.MaxSegmentLength)
+	card.CountValue.Text = tostring(count) .. " / " .. tostring(P.MaxPipes)
+	buy.Visible = true
+	buy.Active = true
+	buy.Selectable = true
+	setBuyTags(buy, if canAfford and not full then "Green" else "Gray")
+	card.NeedText.Visible = not canAfford and not full
+	card.NeedValue.Visible = not canAfford and not full
+	card.NeedValue.Text = Format.Number(math.max(minCost - leaves, 0))
+	card:SetAttribute("State", if full then "Full" else "Buy")
+end
+
 local function render()
 	local leaves0 = player:GetAttribute("Leaves") or 0
+	if pipeCard then
+		refreshPipeCard(pipeCard, leaves0)
+		pipeCard.Visible = currentTab == "Structures"
+	end
 	for _, def in StructuresConfig.List do
 		local card = structureCards[def.Id]
 		if card then
@@ -367,6 +398,24 @@ local function onBuyUpgrade(def: UpgradesConfig.Upgrade)
 	end
 end
 
+-- G20: boru kartının "Place"ı boru moduna girer (her parçanın ücreti onayda, sunucuda).
+local function onPlacePipe()
+	if pending then
+		return
+	end
+	local P = StructuresConfig.Pipe
+	if PlacementController:CountPlaced("Pipe") >= P.MaxPipes then
+		HUDController:Toast("Limit")
+		return
+	end
+	if (player:GetAttribute("Leaves") or 0) < StructuresConfig.PipeCost(P.MinSegmentLength) then
+		HUDController:Toast("NotEnough")
+		return
+	end
+	ShopController:Close()
+	PlacementController:BeginPipe()
+end
+
 -- "Place": mağazayı kapatır ve yerleştirme moduna girer (ücret onayda, sunucuda).
 local function onPlace(def: StructuresConfig.Kind)
 	if pending then
@@ -419,6 +468,14 @@ local function buildCards()
 			onPlace(def)
 		end)
 	end
+	-- G20: boru kartı yapıların başında
+	local card = structureTemplate:Clone()
+	card.Name = "Structure_Pipe"
+	card.LayoutOrder = 200
+	card.Visible = false
+	card.Parent = list
+	pipeCard = card
+	;(card.BuyButton :: TextButton).Activated:Connect(onPlacePipe)
 end
 
 local function setTab(name: string)
@@ -505,6 +562,7 @@ function ShopController:Init()
 	upgradeTemplate = gui:WaitForChild("UpgradeTemplate") :: Frame
 	structureTemplate = gui:WaitForChild("StructureTemplate") :: Frame
 	structuresFolder = workspace:WaitForChild("Map"):WaitForChild("Structures")
+	pipesFolder = workspace:WaitForChild("Map"):WaitForChild("Pipes")
 	local tabsFrame = root:WaitForChild("Tabs")
 	for _, name in TABS do
 		tabButtons[name] = tabsFrame:WaitForChild("Tab_" .. name) :: TextButton
@@ -539,6 +597,8 @@ function ShopController:Start()
 	end
 	structuresFolder.ChildAdded:Connect(onStructuresChanged)
 	structuresFolder.ChildRemoved:Connect(onStructuresChanged)
+	pipesFolder.ChildAdded:Connect(onStructuresChanged)
+	pipesFolder.ChildRemoved:Connect(onStructuresChanged)
 	closeButton.Activated:Connect(function()
 		ShopController:Close()
 	end)

@@ -47,6 +47,12 @@ local TOAST_TEXT = {
 	Limit = "Limit reached",
 	NotOwner = "Only the builder can remove it",
 	Busy = "Please wait",
+	-- G20: boru
+	NoStart = "Start at the oasis or a pipe end",
+	TooShort = "Too short",
+	TooLong = "Too long",
+	Water = "Can't go through the water",
+	Connected = "Connected!",
 }
 
 local HUDController = {}

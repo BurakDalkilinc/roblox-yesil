@@ -5,7 +5,7 @@
 -- Daire dolunca (veya daire içindeki bölgeler tamamlanınca) durur: "Area complete".
 -- Fıskiye aynı işleyiciyi kullanır (Sprinkler.luau bunu döndürür); fark sadece Config'teki sayılardır.
 -- Model'e Working (bool) ve Status (kısa İngilizce metin) yazılır, istemci dinler.
--- G20: boru bağlantısı gelince bağlı olmayan yapı "Not connected" yazıp durur (STATUS.NotConnected hazır).
+-- G20: vahaya boruyla bağlı olmayan yapı (structure.Connected = false) su dökmez: "Not connected".
 
 local StructureService
 local ZoneService
@@ -16,7 +16,7 @@ local ACC_CAP_SECONDS = 3
 local STATUS = {
 	Working = "Working",
 	AreaFull = "Area complete",
-	NotConnected = "Not connected", -- G20 (şimdilik kullanılmaz)
+	NotConnected = "Not connected", -- G20: boruyla vahaya bağlı değil
 	Starting = "Starting",
 }
 
@@ -40,11 +40,16 @@ end
 function Pump.OnChanged(structure)
 	structure.State.Acc = structure.State.Acc or 0
 	-- Yükseltmede daire büyür: Tick 1 sn içinde yeniden dener
-	setStatus(structure, false, STATUS.Starting)
+	setStatus(structure, false, if structure.Connected then STATUS.Starting else STATUS.NotConnected)
 end
 
 function Pump.Tick(structure, dt: number)
 	local state = structure.State
+	if not structure.Connected then
+		state.Acc = 0
+		setStatus(structure, false, STATUS.NotConnected)
+		return
+	end
 	local rate = structure.Stats.WaterPerSecond
 	local radius = structure.Radius
 	if type(rate) ~= "number" or type(radius) ~= "number" then

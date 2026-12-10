@@ -5,6 +5,7 @@
 -- Kaldırma onay ister: ilk basışta düğme "Confirm" olur, CONFIRM_TIME içinde ikinci basış gönderir.
 -- Panel açıkken pompa/fıskiyenin sulama dairesi zeminde gösterilir (ayrı parça, zemin mesh'ine yazmaz).
 -- Tuş F (E ve tık dökme tuşudur), gamepad Y.
+-- G20: bağlı olmayan yapının panelinde boru ipucu görünür. Yakındaki bir yapı bağlanınca "Connected!" toast'u.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -26,6 +27,8 @@ local CLOSE_SLACK = 6 -- stud; yapıdan PromptDistance + bu kadar uzaklaşınca 
 local OPEN_TIME = 0.18
 local CLOSE_TIME = 0.12
 local CONFIRM_TIME = 3 -- sn; kaldırma onayı bu süre içinde verilmeli
+local CONNECTED_TOAST_DISTANCE = 120 -- stud; bu kadar yakındaki yapı bağlanınca toast
+local NOT_CONNECTED_HINT = "Connect a pipe from the oasis"
 local AREA_LIFT = GameConfig.ZoneGround.BaseHeight + GameConfig.ZoneGround.HeightJitter + 0.06
 
 local ERROR_TOAST = {
@@ -171,6 +174,9 @@ local function render()
 	-- Çalışma durumu (işleyici yazar; kanal: "Coming soon")
 	local status = model:GetAttribute("Status")
 	local statusText = if type(status) == "string" then status else ""
+	if model:GetAttribute("Connected") == false then
+		statusText = NOT_CONNECTED_HINT
+	end
 	statusLabel.Text = statusText
 	statusLabel.Visible = statusText ~= ""
 
@@ -239,7 +245,7 @@ function StructureController:Open(model: Model)
 	disconnectCurrent()
 	current = model
 	confirmUntil = 0
-	for _, attr in { "Status", "Level", "Radius", "OwnerUserId" } do
+	for _, attr in { "Status", "Level", "Radius", "OwnerUserId", "Connected" } do
 		table.insert(currentConns, model:GetAttributeChangedSignal(attr):Connect(render))
 	end
 	render()
@@ -359,6 +365,15 @@ local function setupStructure(model: Instance)
 	end)
 	model:GetAttributeChangedSignal("Level"):Connect(function()
 		prompt.ActionText = promptText(def, modelLevel(model))
+	end)
+	model:GetAttributeChangedSignal("Connected"):Connect(function()
+		if model:GetAttribute("Connected") ~= true then
+			return
+		end
+		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hrp and (hrp.Position - anchor.Position).Magnitude <= CONNECTED_TOAST_DISTANCE then
+			HUDController:Toast("Connected")
+		end
 	end)
 end
 
