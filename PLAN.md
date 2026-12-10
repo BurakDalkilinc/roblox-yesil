@@ -145,7 +145,7 @@ Workspace
     Ground (Folder)  600x600 kum zemini, tepeler, kayalar
     Oasis (Model)    içinde "WaterArea" (silindir, dolum bölgesi, CanCollide=false, saydam)
     Zones (Folder)
-      Zone_1 (Model)  Tiles (Folder, 20x20 = 400 karo, 4 stud, Attribute Index satır-sütun 1..400)
+      Zone_1 (Model)  (G15'ten beri karo parçası yok; karo merkezi ZonesConfig.GetTileCenter ile hesaplanır)
                       Bounds (Part, görünmez bölge kutusu, 80x12x80)
                       Edges (Folder, 4 ince çarpışmasız sınır şeridi)
                       BillboardGui (Adornee = Bounds) > Panel > Title, Status, ProgressText, ProgressBar
@@ -153,6 +153,8 @@ Workspace
                                   Tiles1..Tiles16 (karo durumu, G10), PourPoint (son döküm noktası, G10),
                                   PourAmount, PourSeq (son dökümün miktarı ve sayacı, G12)
       Zone_2 ... Zone_12
+      (istemcide) Zone_X/Tufts, Zone_X/Plants, yedekte Zone_X/GroundFallback
+    ZoneGround (Folder, sadece istemcide, G15) > Ground1 (MeshPart, ortak EditableMesh)
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
     SpawnLocation
 ```
@@ -279,10 +281,21 @@ Workspace
 - **Denge:** model, oyuncunun cepheye en fazla `PourRadius` uzakta durmasını varsayar (duruş = max(kenar, cephe − K×16), temel K = 0.5). Sonuç: toplam 94.4 dk (K 0–1 için 90–99), halka 1 ~32 dk, en uzun bölge 11.9 dk (Zone 5). Tek Config değişikliği: Zone 5 `Required` 6.400 → 6.000.
 - Açık: %90'a yakın dağınık kuru karoları oyuncunun bulabilmesi gerçek oyunda gözle kontrol edilmeli (testte sunucu tarafında simüle edildi). Gerekirse sonra kuru bölgeleri gösteren ipucu.
 
+### 5.5.11 Low-poly zemin (G15'te kuruldu)
+- Karo parçaları (4.800) haritadan kalktı. Karo merkezi `ZonesConfig.GetTileCenter(def, index)` ile hesaplanır, sunucu ve istemci aynısını kullanır. Eski parça merkezleriyle birebir aynı. Oyuncu `Ground/Sand` üstünde yürür.
+- İstemci tüm bölgeleri **tek bir ortak EditableMesh**'te çizer (`workspace/ZoneGround/Ground1`, çarpışmasız). Bölge başına mesh denenmedi, çünkü istemcinin editable bütçesi mesh **sayısına** göre doluyor (~8 mesh). Mesh başına üçgen sınırı 20.000: 24 bölge = 19.200 üçgen, sığıyor. 25. bölgede kod otomatik ikinci mesh açar.
+- Karo başına 2 üçgen, düz (faceted) gölgeleme, köşe yüksekliği 0.12–0.34, köşeler yatayda ±0.9 kaydırılmış. Tohum köşenin dünya koordinatıdır, bu yüzden bölgeler arasında çatlak olmaz.
+- Renk: karo başına bir renk ID'si, sadece değişen karolar yazılır. Pop animasyonu sadece renktir (kısa parlama, `PopFlash`). Bitkiler sabit `ZoneGround.BaseHeight` yüksekliğine dikilir.
+- `GameConfig.ZoneGround` (`MeshEnabled`, `BaseHeight`, `HeightJitter`, `CornerJitter`, `Seed`, `PopFlash`, `FallbackThickness`). `TilePopHeight` silindi.
+- **Yedek yol:** mesh kurulamazsa (bütçe, hata, `MeshEnabled = false`) bölge düz renkli `GroundFallback` parçası alır, rengi ilerlemeyle kumdan çimene kayar. Oyun bozulmaz.
+- Performans (Studio, 12 bölge tamam): istemci parçası 7.518 → 2.719. EditableMesh ~4–5 MB. Zemin kurulumu bir kez 77–97 ms, döküm başına güncelleme < 0.2 ms. 24 bölge tahmini: ~4.600 parça, ~8–10 MB.
+- Açık (kullanıcı): telefonda mesh geliyor mu (`ground mesh failed` uyarısı), FPS ve leke kenarının görünüşü. Yayında **Enable Mesh / Image APIs** açılmalı (5.6).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri ve `LeafFraction` oyundan çıkıp girince geri geliyor mu (G02 test 5, G11)
 - [ ] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl
+- [ ] **Enable Mesh / Image APIs** açık (Creator Dashboard > Configure > Settings veya Studio > Experience Settings > Security). Kapalıysa herkes düz yedek zemini görür (G15).
 - [ ] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `player_{UserId}`, `desert_{UserId}`
 
 ## 6. Kilometre taşları
@@ -314,8 +327,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | ✅ bitti |
 | G14 | Döküm yarıçapı: su sadece döküm noktası çevresine gider | Sonnet 5.5 | ✅ bitti |
 | **M3** | | | |
-| G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), sunucu karo parçalarından bağımsız | Opus 5.5 | ⏳ sırada |
-| G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | bekliyor |
+| G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), sunucu karo parçalarından bağımsız | Opus 5.5 | ✅ bitti |
+| G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | ⏳ sırada |
 | G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | bekliyor |
 | G18 | Pompa ve fıskiye | Sonnet 5.5 | bekliyor |
 | G19 | Deve taşıyıcı (NPC) | Sonnet 5.5 | bekliyor |
@@ -326,7 +339,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
 **M1 durumu: ✅ tamamlandı** (2026-12-10). Kullanıcının yapacağı açık işler:
-- [ ] Yayınlama ve 5.6'daki yayın testleri
+- [ ] Yayınlama ve 5.6'daki yayın testleri (Enable Mesh / Image APIs dahil)
 - [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
 - [ ] (G13) Efektlere gözle bak: sıçrama, ıslak disk, çimen öbekleri, tamamlanma kutlaması (MCP ekran görüntüsünde 3D sahne siyah çıktı)
 - [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza (G11'den Upgrades sekmesi, `"10 / 10"` gibi küçük etiketler) ve (G09'dan) 4.800 karolu haritada FPS
