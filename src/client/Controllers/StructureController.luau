@@ -1,8 +1,10 @@
--- StructureController (G17): yapı yuvalarındaki ProximityPrompt'lar ve kurma / yükseltme paneli.
--- Sadece gösterir: fiyat, seviye ve kurallar sunucudadır (StructureService). Yuvanın Level attribute'u,
--- Leaves ve bölgenin Completed attribute'u değişince panel yenilenir.
--- Prompt'lar istemcide oluşturulur: yuvalar haritadadır, metin (Build / Upgrade) yuvanın Level'ından gelir,
--- streaming ile gelen / giden yuvalar ChildAdded ile yakalanır. Tuş F (E ve tık dökme tuşudur).
+-- StructureController (G17, G19): yerleştirilmiş yapıların ProximityPrompt'ları ve yapı paneli.
+-- Sadece gösterir: fiyat, seviye ve kurallar sunucudadır (StructureService).
+-- G19: yapılar Workspace/Map/Structures/<Id> modelleridir (Persistent). Prompt modelin "Anchor" parçasına
+-- istemcide konur. Panel: seviye, yarıçap, hız, durum, "Upgrade" ve (sadece kurana) "Remove".
+-- Kaldırma onay ister: ilk basışta düğme "Confirm" olur, CONFIRM_TIME içinde ikinci basış gönderir.
+-- Panel açıkken pompa/fıskiyenin sulama dairesi zeminde gösterilir (ayrı parça, zemin mesh'ine yazmaz).
+-- Tuş F (E ve tık dökme tuşudur), gamepad Y.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -13,22 +15,27 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("StructureModels"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
 
 -- UI sabitleri (denge sayısı değildir)
-local CLOSE_SLACK = 6 -- stud; yuvadan PromptDistance + bu kadar uzaklaşınca panel kapanır
+local CLOSE_SLACK = 6 -- stud; yapıdan PromptDistance + bu kadar uzaklaşınca panel kapanır
 local OPEN_TIME = 0.18
 local CLOSE_TIME = 0.12
+local CONFIRM_TIME = 3 -- sn; kaldırma onayı bu süre içinde verilmeli
+local AREA_LIFT = GameConfig.ZoneGround.BaseHeight + GameConfig.ZoneGround.HeightJitter + 0.06
 
 local ERROR_TOAST = {
 	NotEnough = "NotEnough",
 	TooFar = "TooFar",
 	ReadOnly = "ReadOnly",
 	MaxLevel = "MaxLevel",
-	ZoneNotComplete = "ZoneNotComplete",
 	Changed = "Changed",
+	NotOwner = "NotOwner",
+	Busy = "Busy",
 }
 
 local StructureController = {}
@@ -37,11 +44,11 @@ local player = Players.LocalPlayer
 local root: Frame
 local popScale: UIScale
 local title: TextLabel
-local card: Frame
 local levelValue: TextLabel
 local statsFrame: Frame
 local statTemplate: Frame
 local actionButton: TextButton
+local removeButton: TextButton
 local priceIcon: TextLabel
 local priceValue: TextLabel
 local message: TextLabel
@@ -49,15 +56,16 @@ local statusLabel: TextLabel
 local closeButton: TextButton
 local menuContext: InputContext
 local closeAction: InputAction
-local slotsFolder: Instance
+local structuresFolder: Instance
 
-local prompts: { [BasePart]: ProximityPrompt } = {}
-local currentSlot: BasePart? = nil
-local zoneConn: RBXScriptConnection? = nil
-local slotConns: { RBXScriptConnection } = {}
+local prompts: { [Model]: ProximityPrompt } = {}
+local current: Model? = nil
+local currentConns: { RBXScriptConnection } = {}
+local areaDisk: BasePart? = nil
 local isOpen = false
 local pending = false
 local openToken = 0
+local confirmUntil = 0
 
 local function setButtonTags(button: Instance, state: string?)
 	for _, t in { "Green", "Gray", "Round", "Text" } do
@@ -70,33 +78,13 @@ local function setButtonTags(button: Instance, state: string?)
 	CollectionService:AddTag(button, "Text")
 end
 
-local function slotLevel(slot: BasePart): number
-	return StructuresConfig.ClampLevel(slot:GetAttribute("Kind") :: string, slot:GetAttribute("Level"))
+local function modelLevel(model: Model): number
+	return StructuresConfig.ClampLevel(model:GetAttribute("Kind") :: string, model:GetAttribute("Level"))
 end
 
-local function findZone(slot: BasePart): Model?
-	local zoneId = slot:GetAttribute("ZoneId")
-	if type(zoneId) ~= "number" then
-		return nil
-	end
-	local zones = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Zones")
-	if not zones then
-		return nil
-	end
-	for _, zone in zones:GetChildren() do
-		if zone:GetAttribute("ZoneId") == zoneId then
-			return zone :: Model
-		end
-	end
-	return nil
-end
-
-local function zoneReady(slot: BasePart, def: StructuresConfig.Kind): boolean
-	if not def.RequiresCompleted then
-		return true
-	end
-	local zone = findZone(slot)
-	return zone ~= nil and zone:GetAttribute("Completed") == true
+local function anchorOf(model: Model): BasePart?
+	local anchor = model:FindFirstChild("Anchor")
+	return if anchor and anchor:IsA("BasePart") then anchor else nil
 end
 
 local function statText(spec: StructuresConfig.StatSpec, value: number?): string
@@ -110,26 +98,41 @@ local function statText(spec: StructuresConfig.StatSpec, value: number?): string
 end
 
 local function promptText(def: StructuresConfig.Kind, level: number): string
-	if level <= 0 then
-		return "Build"
-	elseif level >= def.MaxLevel then
-		return "Max level"
+	return if level >= def.MaxLevel then "Max level" else "Upgrade"
+end
+
+local function hideArea()
+	if areaDisk then
+		areaDisk:Destroy()
+		areaDisk = nil
 	end
-	return "Upgrade"
+end
+
+local function showArea(model: Model)
+	local radius = model:GetAttribute("Radius")
+	local anchor = anchorOf(model)
+	if type(radius) ~= "number" or not anchor then
+		hideArea()
+		return
+	end
+	if not areaDisk then
+		areaDisk = StructureModels.NewAreaDisk(workspace, radius)
+	end
+	StructureModels.PlaceAreaDisk(areaDisk :: BasePart, anchor.Position.X, anchor.Position.Z, radius, AREA_LIFT)
 end
 
 -- Panel -----------------------------------------------------------------------
 
 local function render()
-	local slot = currentSlot
-	if not slot then
+	local model = current
+	if not model then
 		return
 	end
-	local def = StructuresConfig.ById[slot:GetAttribute("Kind") :: string]
+	local def = StructuresConfig.ById[model:GetAttribute("Kind") :: string]
 	if not def then
 		return
 	end
-	local level = slotLevel(slot)
+	local level = modelLevel(model)
 	local isMax = level >= def.MaxLevel
 	local nextLevel = math.min(level + 1, def.MaxLevel)
 	local now = StructuresConfig.Stats(def.Id, level)
@@ -159,40 +162,34 @@ local function render()
 	end
 
 	local cost = if isMax then nil else StructuresConfig.Cost(def.Id, level + 1)
-	local ready = zoneReady(slot, def)
 	priceIcon.Visible = cost ~= nil
 	priceValue.Visible = cost ~= nil
 	priceValue.Text = if cost then Format.Number(cost) else ""
+	message.Text = "Max level"
+	message.Visible = isMax
 
-	if isMax then
-		message.Text = "Max level"
-	elseif not ready then
-		message.Text = "Complete the zone first"
-	else
-		message.Text = ""
-	end
-	message.Visible = isMax or not ready
-
-	-- G18: çalışma durumu (Pump / Sprinkler yazar). Sayılar ayrı etiketlerde, burada kısa metin ve bölge adları.
-	local status = slot:GetAttribute("Status")
-	local statusText = ""
-	if level >= 1 and type(status) == "string" and status ~= "" then
-		statusText = status
-		local targets = slot:GetAttribute("Targets")
-		if type(targets) == "string" and targets ~= "" then
-			statusText ..= "\n" .. targets
-		end
-	end
+	-- Çalışma durumu (işleyici yazar; kanal: "Coming soon")
+	local status = model:GetAttribute("Status")
+	local statusText = if type(status) == "string" then status else ""
 	statusLabel.Text = statusText
 	statusLabel.Visible = statusText ~= ""
-	local showButton = not isMax and ready
-	actionButton.Visible = showButton
-	actionButton.Text = if level <= 0 then "Build" else "Upgrade"
-	-- Gri buton da tıklanabilir: tıklanınca "Not enough Leaves" (mağazayla aynı)
+
+	actionButton.Visible = not isMax
+	actionButton.Text = "Upgrade"
 	local canAfford = cost ~= nil and (player:GetAttribute("Leaves") or 0) >= cost
-	actionButton.Active = showButton and not pending
-	actionButton.Selectable = showButton
+	actionButton.Active = not isMax and not pending
+	actionButton.Selectable = not isMax
 	setButtonTags(actionButton, if canAfford and not pending then "Green" else "Gray")
+
+	local isOwner = model:GetAttribute("OwnerUserId") == player.UserId
+	local confirming = os.clock() < confirmUntil
+	removeButton.Visible = isOwner
+	removeButton.Active = isOwner and not pending
+	removeButton.Selectable = isOwner
+	removeButton.Text = if confirming then "Confirm" else "Remove"
+	setButtonTags(removeButton, if confirming then "Green" else "Gray")
+
+	showArea(model)
 end
 
 local function focusEntry()
@@ -207,6 +204,13 @@ local function focusEntry()
 	end)
 end
 
+local function disconnectCurrent()
+	for _, conn in currentConns do
+		conn:Disconnect()
+	end
+	table.clear(currentConns)
+end
+
 function StructureController:Close()
 	if not isOpen then
 		return
@@ -214,15 +218,10 @@ function StructureController:Close()
 	isOpen = false
 	openToken += 1
 	local token = openToken
-	currentSlot = nil
-	if zoneConn then
-		zoneConn:Disconnect()
-		zoneConn = nil
-	end
-	for _, conn in slotConns do
-		conn:Disconnect()
-	end
-	table.clear(slotConns)
+	current = nil
+	confirmUntil = 0
+	disconnectCurrent()
+	hideArea()
 	menuContext.Enabled = false
 	GuiService.SelectedObject = nil
 	if GuiService.ReducedMotionEnabled then
@@ -236,21 +235,12 @@ function StructureController:Close()
 	end)
 end
 
-function StructureController:Open(slot: BasePart)
-	if zoneConn then
-		zoneConn:Disconnect()
-		zoneConn = nil
-	end
-	currentSlot = slot
-	for _, conn in slotConns do
-		conn:Disconnect()
-	end
-	table.clear(slotConns)
-	table.insert(slotConns, slot:GetAttributeChangedSignal("Status"):Connect(render))
-	table.insert(slotConns, slot:GetAttributeChangedSignal("Targets"):Connect(render))
-	local zone = findZone(slot)
-	if zone then
-		zoneConn = zone:GetAttributeChangedSignal("Completed"):Connect(render)
+function StructureController:Open(model: Model)
+	disconnectCurrent()
+	current = model
+	confirmUntil = 0
+	for _, attr in { "Status", "Level", "Radius", "OwnerUserId" } do
+		table.insert(currentConns, model:GetAttributeChangedSignal(attr):Connect(render))
 	end
 	render()
 	if isOpen then
@@ -269,16 +259,23 @@ function StructureController:Open(slot: BasePart)
 	focusEntry()
 end
 
-local function onAction()
-	local slot = currentSlot
-	if pending or not slot then
+local function invoke(request: { [string]: any }): (boolean, any)
+	local remote = ReplicatedStorage.Remotes.StructureAction :: RemoteFunction
+	return pcall(function()
+		return remote:InvokeServer(request)
+	end)
+end
+
+local function onUpgrade()
+	local model = current
+	if pending or not model then
 		return
 	end
-	local def = StructuresConfig.ById[slot:GetAttribute("Kind") :: string]
+	local def = StructuresConfig.ById[model:GetAttribute("Kind") :: string]
 	if not def then
 		return
 	end
-	local level = slotLevel(slot)
+	local level = modelLevel(model)
 	local cost = StructuresConfig.Cost(def.Id, level + 1)
 	if cost and (player:GetAttribute("Leaves") or 0) < cost then
 		HUDController:Toast("NotEnough")
@@ -286,14 +283,11 @@ local function onAction()
 	end
 	pending = true
 	render()
-	local remote = ReplicatedStorage.Remotes.StructureAction :: RemoteFunction
-	local ok, result = pcall(function()
-		return remote:InvokeServer({ SlotId = slot:GetAttribute("SlotId"), Level = level })
-	end)
+	local ok, result = invoke({ Action = "Upgrade", Id = model:GetAttribute("Id"), Level = level })
 	pending = false
 	if ok and type(result) == "table" and result.Ok == true then
-		HUDController:Toast(if result.Level == 1 then "Built" else "Upgraded")
-		if currentSlot == slot then
+		HUDController:Toast("Upgraded")
+		if current == model then
 			render()
 			local scale = levelValue:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")
 			scale.Parent = levelValue
@@ -306,45 +300,73 @@ local function onAction()
 	end
 end
 
--- Prompt'lar ----------------------------------------------------------------------
-
-local function setupSlot(slot: Instance)
-	if not slot:IsA("BasePart") or prompts[slot] then
+local function onRemove()
+	local model = current
+	if pending or not model then
 		return
 	end
-	local def = StructuresConfig.ById[slot:GetAttribute("Kind") :: string]
-	if not def or type(slot:GetAttribute("SlotId")) ~= "string" then
+	if os.clock() >= confirmUntil then
+		-- İlk basış: onay iste
+		confirmUntil = os.clock() + CONFIRM_TIME
+		render()
+		task.delay(CONFIRM_TIME, function()
+			if current == model then
+				render()
+			end
+		end)
+		return
+	end
+	confirmUntil = 0
+	pending = true
+	render()
+	local ok, result = invoke({ Action = "Remove", Id = model:GetAttribute("Id") })
+	pending = false
+	if ok and type(result) == "table" and result.Ok == true then
+		HUDController:Toast("Removed")
+		StructureController:Close()
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
+-- Prompt'lar ----------------------------------------------------------------------
+
+local function setupStructure(model: Instance)
+	if not model:IsA("Model") or prompts[model] then
+		return
+	end
+	local def = StructuresConfig.ById[model:GetAttribute("Kind") :: string]
+	local anchor = model:WaitForChild("Anchor", 5)
+	if not def or not anchor or not anchor:IsA("BasePart") or not model.Parent then
 		return
 	end
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = "StructurePrompt"
 	prompt.ObjectText = def.DisplayName
-	prompt.ActionText = promptText(def, slotLevel(slot))
+	prompt.ActionText = promptText(def, modelLevel(model))
 	prompt.KeyboardKeyCode = Enum.KeyCode.F
 	prompt.GamepadKeyCode = Enum.KeyCode.ButtonY
 	prompt.HoldDuration = 0
 	prompt.MaxActivationDistance = StructuresConfig.PromptDistance
 	prompt.RequiresLineOfSight = false
 	prompt.UIOffset = Vector2.new(0, 24)
-	prompt.Parent = slot
-	prompts[slot] = prompt
+	prompt.Parent = anchor
+	prompts[model] = prompt
 	prompt.Triggered:Connect(function()
-		StructureController:Open(slot)
+		StructureController:Open(model)
 	end)
-	slot:GetAttributeChangedSignal("Level"):Connect(function()
-		prompt.ActionText = promptText(def, slotLevel(slot))
-		if currentSlot == slot then
-			render()
-		end
+	model:GetAttributeChangedSignal("Level"):Connect(function()
+		prompt.ActionText = promptText(def, modelLevel(model))
 	end)
-	slot.AncestryChanged:Connect(function()
-		if not slot:IsDescendantOf(workspace) then
-			prompts[slot] = nil
-			if currentSlot == slot then
-				StructureController:Close()
-			end
-		end
-	end)
+end
+
+local function onStructureRemoved(model: Instance)
+	prompts[model :: Model] = nil
+	if current == model then
+		StructureController:Close()
+	end
 end
 
 function StructureController:Init()
@@ -354,7 +376,8 @@ function StructureController:Init()
 	local header = root:WaitForChild("Header")
 	title = header:WaitForChild("Title") :: TextLabel
 	closeButton = header:WaitForChild("CloseButton") :: TextButton
-	card = root:WaitForChild("Card") :: Frame
+	removeButton = header:WaitForChild("RemoveButton") :: TextButton
+	local card = root:WaitForChild("Card") :: Frame
 	levelValue = card:WaitForChild("LevelValue") :: TextLabel
 	statsFrame = card:WaitForChild("Stats") :: Frame
 	statTemplate = statsFrame:WaitForChild("StatTemplate") :: Frame
@@ -366,17 +389,21 @@ function StructureController:Init()
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
 	closeAction = menuContext:WaitForChild("Close") :: InputAction
-	slotsFolder = workspace:WaitForChild("Map"):WaitForChild("StructureSlots")
+	structuresFolder = workspace:WaitForChild("Map"):WaitForChild("Structures")
 end
 
 function StructureController:Start()
 	root.Visible = false
-	for _, slot in slotsFolder:GetChildren() do
-		setupSlot(slot)
+	for _, model in structuresFolder:GetChildren() do
+		task.spawn(setupStructure, model)
 	end
-	slotsFolder.ChildAdded:Connect(setupSlot)
+	structuresFolder.ChildAdded:Connect(function(model)
+		task.spawn(setupStructure, model)
+	end)
+	structuresFolder.ChildRemoved:Connect(onStructureRemoved)
 
-	actionButton.Activated:Connect(onAction)
+	actionButton.Activated:Connect(onUpgrade)
+	removeButton.Activated:Connect(onRemove)
 	closeButton.Activated:Connect(function()
 		StructureController:Close()
 	end)
@@ -392,7 +419,7 @@ function StructureController:Start()
 		end
 	end)
 
-	-- Yuvadan uzaklaşınca kapat
+	-- Yapıdan uzaklaşınca kapat
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
 		if not isOpen then
@@ -404,8 +431,8 @@ function StructureController:Start()
 		end
 		acc = 0
 		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local slot = currentSlot
-		if not hrp or not slot or (hrp.Position - slot.Position).Magnitude > StructuresConfig.PromptDistance + CLOSE_SLACK then
+		local anchor = current and anchorOf(current)
+		if not hrp or not anchor or (hrp.Position - anchor.Position).Magnitude > StructuresConfig.PromptDistance + CLOSE_SLACK then
 			StructureController:Close()
 		end
 	end)

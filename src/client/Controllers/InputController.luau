@@ -18,6 +18,7 @@ local pourRequest: RemoteEvent
 local pourAction: InputAction
 local held = false
 local menuContext: InputContext?
+local placementContext: InputContext? -- G19: yerleştirme modu
 local loopRunning = false
 
 -- Fare bir arayüz düğmesinin üzerindeyse döküm tetiklenmez (mağaza vb.).
@@ -69,8 +70,9 @@ local function updatePourButton()
 	local playerGui = player:WaitForChild("PlayerGui")
 	local gui = playerGui:FindFirstChild("PourButton")
 	if gui and gui:IsA("ScreenGui") then
-		-- Menü açıkken (Menu InputContext etkin) dokunmatik Pour butonu gizlenir
-		gui.Enabled = UserInputService.PreferredInput == Enum.PreferredInput.Touch and not (menuContext and menuContext.Enabled)
+		-- Menü (Menu InputContext) veya yerleştirme modu (Placement) açıkken dokunmatik Pour butonu gizlenir
+		local blocked = (menuContext and menuContext.Enabled) or (placementContext and placementContext.Enabled)
+		gui.Enabled = UserInputService.PreferredInput == Enum.PreferredInput.Touch and not blocked
 	end
 end
 
@@ -80,6 +82,7 @@ function InputController:Init()
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
 	pourAction = contexts:WaitForChild("Gameplay"):WaitForChild("Pour")
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
+	placementContext = contexts:WaitForChild("Placement") :: InputContext
 end
 
 function InputController:Start()
@@ -90,13 +93,15 @@ function InputController:Start()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updatePourButton)
 
 	-- Menü açılınca basılı tutulan dökme bırakılır (Released sink'e takılabilir)
-	if menuContext then
-		menuContext:GetPropertyChangedSignal("Enabled"):Connect(function()
-			if menuContext.Enabled then
-				held = false
-			end
-			updatePourButton()
-		end)
+	for _, ctx in { menuContext, placementContext } do
+		if ctx then
+			ctx:GetPropertyChangedSignal("Enabled"):Connect(function()
+				if ctx.Enabled then
+					held = false
+				end
+				updatePourButton()
+			end)
+		end
 	end
 
 end

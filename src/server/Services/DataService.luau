@@ -17,7 +17,7 @@ local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 local PLAYER_STORE_NAME = "PlayerData_v1"
 local DESERT_STORE_NAME = "DesertData_v1"
 local PLAYER_DATA_VERSION = 1
-local DESERT_DATA_VERSION = 2 -- G10: bölge kaydına karo verisi (Tiles) eklendi
+local DESERT_DATA_VERSION = 3 -- G10: bölge kaydına karo verisi (Tiles); G19: yapılar serbest yerleşimli
 local LOCK_TIMEOUT = 300 -- sn; bu süreden eski kilit sahipsiz sayılır
 local LOCK_RETRY_DELAY = 5 -- sn
 local LOCK_RETRY_COUNT = 4 -- ilk denemeden sonra; toplam ~20 sn
@@ -113,6 +113,12 @@ local function migrateDesert(data)
 				zone.Tiles = ""
 			end
 		end
+	end
+	if version < 3 then
+		-- v2 -> v3 (G19): yapılar yuvaya bağlıydı ({ [SlotId] = { Kind, Level } }), artık serbest yerleşimli
+		-- ({ [Id] = { Kind, Level, X, Z, Yaw, OwnerUserId, Spent } }). Oyun yayınlanmadığı için eski yuva
+		-- kayıtları sessizce atılır (sadece test verisi). Bölgeler aynı kalır.
+		data.Structures = {}
 	end
 	data.Version = math.max(version, DESERT_DATA_VERSION)
 	return data

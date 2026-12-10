@@ -1,8 +1,8 @@
--- StructureFxController (G18): pompa ve fıskiyenin çalışma efektleri (istemci).
--- Sunucu yuva Part'ına Working (bool) yazar; model sunucuda kurulur (Workspace/Map/Structures/<SlotId>).
--- Modeldeki "FxSpout" (pompa) ve "Rotor/Nozzle*" (fıskiye) noktalarına parçacık yayıcıları BİR KEZ eklenir,
--- Working ve kameraya uzaklığa göre açılıp kapatılır. "Rotor" modelleri (pompa çarkı, fıskiye başı) çalışırken
--- SpinSpeed derece/sn döner. Sunucuda efekt nesnesi yoktur; her tick yeni nesne oluşturulmaz.
+-- StructureFxController (G18, G19): pompa ve fıskiyenin çalışma efektleri (istemci).
+-- G19: yapı Workspace/Map/Structures/<Id> modelidir; Working attribute'u bu modeldedir, görünüm alt modeli
+-- "Visual" yükseltmede yeniden kurulur. Visual'daki "FxSpout" (pompa) ve "Rotor/Nozzle*" (fıskiye) noktalarına
+-- parçacık yayıcıları BİR KEZ eklenir, Working ve kameraya uzaklığa göre açılıp kapatılır. "Rotor" modelleri
+-- (pompa çarkı, fıskiye başı) çalışırken SpinSpeed derece/sn döner. Sunucuda efekt nesnesi yoktur.
 
 local RunService = game:GetService("RunService")
 
@@ -12,8 +12,8 @@ local NEAR_INTERVAL = 0.25 -- sn; uzaklık kontrol aralığı
 local WATER_COLOR = ColorSequence.new(Color3.fromRGB(150, 225, 255), Color3.fromRGB(70, 180, 230))
 
 type Entry = {
-	Slot: BasePart,
-	Model: Model,
+	Structure: Model,
+	Visual: Model,
 	Emitters: { ParticleEmitter },
 	Rotor: Model?,
 	RotorPivot: CFrame?,
@@ -21,14 +21,13 @@ type Entry = {
 	Near: boolean,
 }
 
-local entries: { [Model]: Entry } = {}
-local slotsFolder: Instance
+local entries: { [Model]: Entry } = {} -- anahtar: Visual modeli
 local structuresFolder: Instance
 
 local function newEmitter(parent: Instance, props: { [string]: any }): ParticleEmitter
 	local e = Instance.new("ParticleEmitter")
 	e.Color = WATER_COLOR
-	e.Texture = "rbxasset://textures/particles/smoke_main.dds" -- yumuşak damla/sis (varsayılan kar tanesi gibi görünüyordu)
+	e.Texture = "rbxasset://textures/particles/smoke_main.dds" -- yumuşak damla/sis
 	e.LightEmission = 0.15
 	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
 	e.Enabled = false
@@ -40,26 +39,14 @@ local function newEmitter(parent: Instance, props: { [string]: any }): ParticleE
 	return e
 end
 
-local function attach(model: Model)
-	if entries[model] then
+local function attach(structure: Model, visual: Instance)
+	if not visual:IsA("Model") or visual.Name ~= "Visual" or entries[visual] then
 		return
 	end
-	local slotId = model:GetAttribute("SlotId")
-	-- Yuvayı SlotId'ye göre bul (model başına bir kez)
-	local slot: Instance? = nil
-	for _, candidate in slotsFolder:GetChildren() do
-		if candidate:GetAttribute("SlotId") == slotId then
-			slot = candidate
-			break
-		end
-	end
-	if not slot or not slot:IsA("BasePart") then
-		return
-	end
-	local kind = model:GetAttribute("Kind")
+	local kind = structure:GetAttribute("Kind")
 	local emitters = {}
 	if kind == "Pump" then
-		local spout = model:FindFirstChild("FxSpout")
+		local spout = visual:FindFirstChild("FxSpout")
 		if spout then
 			table.insert(
 				emitters,
@@ -75,7 +62,7 @@ local function attach(model: Model)
 			)
 		end
 	elseif kind == "Sprinkler" then
-		local rotor = model:FindFirstChild("Rotor")
+		local rotor = visual:FindFirstChild("Rotor")
 		if rotor then
 			for _, part in rotor:GetChildren() do
 				if part:IsA("BasePart") and string.sub(part.Name, 1, 6) == "Nozzle" then
@@ -97,10 +84,10 @@ local function attach(model: Model)
 	else
 		return
 	end
-	local rotor = model:FindFirstChild("Rotor")
-	entries[model] = {
-		Slot = slot,
-		Model = model,
+	local rotor = visual:FindFirstChild("Rotor")
+	entries[visual] = {
+		Structure = structure,
+		Visual = visual,
 		Emitters = emitters,
 		Rotor = if rotor and rotor:IsA("Model") then rotor else nil,
 		RotorPivot = if rotor and rotor:IsA("Model") then rotor:GetPivot() else nil,
@@ -109,30 +96,33 @@ local function attach(model: Model)
 	}
 end
 
-local function detach(model: Instance)
-	entries[model :: Model] = nil
+local function watchStructure(structure: Instance)
+	if not structure:IsA("Model") then
+		return
+	end
+	local visual = structure:FindFirstChild("Visual")
+	if visual then
+		attach(structure, visual)
+	end
+	structure.ChildAdded:Connect(function(child)
+		attach(structure, child)
+	end)
+	structure.ChildRemoved:Connect(function(child)
+		entries[child :: Model] = nil
+	end)
 end
 
 local StructureFxController = {}
 
 function StructureFxController:Init()
-	local map = workspace:WaitForChild("Map")
-	slotsFolder = map:WaitForChild("StructureSlots")
-	structuresFolder = map:WaitForChild("Structures")
+	structuresFolder = workspace:WaitForChild("Map"):WaitForChild("Structures")
 end
 
 function StructureFxController:Start()
-	for _, model in structuresFolder:GetChildren() do
-		if model:IsA("Model") then
-			attach(model)
-		end
+	for _, structure in structuresFolder:GetChildren() do
+		watchStructure(structure)
 	end
-	structuresFolder.ChildAdded:Connect(function(model)
-		if model:IsA("Model") then
-			attach(model)
-		end
-	end)
-	structuresFolder.ChildRemoved:Connect(detach)
+	structuresFolder.ChildAdded:Connect(watchStructure)
 
 	local sinceNear = NEAR_INTERVAL
 	RunService.Heartbeat:Connect(function(dt)
@@ -142,15 +132,16 @@ function StructureFxController:Start()
 		if checkNear then
 			sinceNear = 0
 		end
-		for model, entry in entries do
-			if not model.Parent then
-				entries[model] = nil
+		for visual, entry in entries do
+			if not visual.Parent or not entry.Structure.Parent then
+				entries[visual] = nil
 				continue
 			end
 			if checkNear and camera then
-				entry.Near = (entry.Slot.Position - camera.CFrame.Position).Magnitude <= NEAR_DISTANCE
+				local anchor = entry.Structure.PrimaryPart
+				entry.Near = anchor ~= nil and (anchor.Position - camera.CFrame.Position).Magnitude <= NEAR_DISTANCE
 			end
-			local active = entry.Near and entry.Slot:GetAttribute("Working") == true
+			local active = entry.Near and entry.Structure:GetAttribute("Working") == true
 			for _, emitter in entry.Emitters do
 				if emitter.Enabled ~= active then
 					emitter.Enabled = active

@@ -98,6 +98,7 @@ local function buildTree(parent: Instance, rng: Random, pos: Vector3, s: number,
 		newPart(model, "CanopyHigh", Enum.PartType.Block, Vector3.new(d * 0.6, d * 0.6, d * 0.6), CFrame.new(pos + Vector3.new(0, h + d * 0.7, 0)) * yaw, leaf)
 	end
 	model.Parent = parent
+	return model
 end
 
 -- Palmiye: uzun gövde + tepeden sarkan yassı yapraklar (low-poly).
@@ -118,6 +119,7 @@ local function buildPalm(parent: Instance, rng: Random, pos: Vector3, s: number)
 		newPart(model, "Frond" .. k, Enum.PartType.Block, Vector3.new(len, 0.25 * s, 1.3 * s), cf, leaf)
 	end
 	model.Parent = parent
+	return model
 end
 
 local function buildBush(parent: Instance, rng: Random, pos: Vector3, s: number)
@@ -126,6 +128,7 @@ local function buildBush(parent: Instance, rng: Random, pos: Vector3, s: number)
 	local d = rng:NextNumber(2.4, 3.4) * s
 	newPart(model, "Body", Enum.PartType.Ball, Vector3.new(d, d * 0.7, d), CFrame.new(pos + Vector3.new(0, d * 0.3, 0)), pick(rng, GameConfig.LeafColors))
 	model.Parent = parent
+	return model
 end
 
 local function buildFlower(parent: Instance, rng: Random, pos: Vector3, s: number)
@@ -137,11 +140,12 @@ local function buildFlower(parent: Instance, rng: Random, pos: Vector3, s: numbe
 	newPart(model, "Stem", Enum.PartType.Cylinder, Vector3.new(h, w, w), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.LeafColors[2])
 	newPart(model, "Bloom", Enum.PartType.Ball, Vector3.new(d, d, d), CFrame.new(pos + Vector3.new(0, h + d * 0.3, 0)), pick(rng, GameConfig.FlowerColors))
 	model.Parent = parent
+	return model
 end
 
 local builders = {
-	Tree = function(parent, rng, pos, s) buildTree(parent, rng, pos, s, false) end,
-	FruitTree = function(parent, rng, pos, s) buildTree(parent, rng, pos, s, true) end,
+	Tree = function(parent, rng, pos, s) return buildTree(parent, rng, pos, s, false) end,
+	FruitTree = function(parent, rng, pos, s) return buildTree(parent, rng, pos, s, true) end,
 	Palm = buildPalm,
 	Bush = buildBush,
 	Flower = buildFlower,
@@ -164,6 +168,22 @@ local function pickKind(rng: Random, weights: { [string]: number }): string
 		end
 	end
 	return names[#names]
+end
+
+-- (x, z) merkezli r yarıçapındaki bitkileri siler (PlantPos attribute'una göre). Dönüş: silinen sayı.
+local function removePlantsIn(folder: Instance, x: number, z: number, r: number): number
+	local removed = 0
+	for _, plant in folder:GetChildren() do
+		local pos = plant:GetAttribute("PlantPos")
+		if typeof(pos) == "Vector3" then
+			local dx, dz = pos.X - x, pos.Z - z
+			if dx * dx + dz * dz < r * r then
+				plant:Destroy()
+				removed += 1
+			end
+		end
+	end
+	return removed
 end
 
 -- Aynı bölge her yüklemede aynı bitkileri aynı yerde alır (tohum = ZoneId).
@@ -192,17 +212,6 @@ local function buildPlants(zone: Model)
 	local halfX = bounds.Size.X / 2 - GameConfig.PlantMargin
 	local halfZ = bounds.Size.Z / 2 - GameConfig.PlantMargin
 	local spacing2 = GameConfig.PlantMinSpacing ^ 2
-	-- G17: bitkiler bu bölgedeki yapı yuvalarına yaklaşmaz (yapının üstünde ağaç çıkmasın).
-	local slotsXZ: { Vector3 } = {}
-	local slotFolder = zone.Parent and zone.Parent.Parent and zone.Parent.Parent:FindFirstChild("StructureSlots")
-	if slotFolder then
-		for _, slot in slotFolder:GetChildren() do
-			if slot:IsA("BasePart") and slot:GetAttribute("ZoneId") == id then
-				table.insert(slotsXZ, slot.Position)
-			end
-		end
-	end
-	local clear2 = StructuresConfig.PlantClearance ^ 2
 	-- G15: zemin istemcide çizilen bir yüzeydir, sunucuda parça yok. Bitkiler yüzeyin en alçak
 	-- köşesine dikilir, böylece hiçbir yerde havada kalmaz.
 	local groundY = GameConfig.ZoneGround.BaseHeight
@@ -214,13 +223,6 @@ local function buildPlants(zone: Model)
 		local local3 = Vector3.new(rng:NextNumber(-halfX, halfX), 0, rng:NextNumber(-halfZ, halfZ))
 		local world = bounds.CFrame:PointToWorldSpace(local3)
 		local ok = true
-		for _, slotPos in slotsXZ do
-			local dx, dz = slotPos.X - world.X, slotPos.Z - world.Z
-			if dx * dx + dz * dz < clear2 then
-				ok = false
-				break
-			end
-		end
 		for _, other in placed do
 			local dx, dz = other.X - world.X, other.Z - world.Z
 			if dx * dx + dz * dz < spacing2 then
@@ -235,7 +237,20 @@ local function buildPlants(zone: Model)
 
 	for _, pos in placed do
 		local build = builders[pickKind(rng, set.Weights)]
-		build(folder, rng, pos, set.SizeScale)
+		local model = build(folder, rng, pos, set.SizeScale)
+		model:SetAttribute("PlantPos", pos)
+	end
+	-- G19: yerleştirilmiş yapıların ayak izine (+ PlantClearance) düşen bitkiler kurulmaz. Dizilim yapılardan
+	-- bağımsız hesaplanır (aynı tohum), sonra çakışanlar atılır: canlı yerleştirmedeki ClearPlantsAround ile
+	-- yeniden yüklemenin sonucu aynıdır ve diğer bitkiler yerinden oynamaz.
+	local desertData = DataService and DataService:GetDesert()
+	if desertData and type(desertData.Structures) == "table" then
+		for _, record in desertData.Structures do
+			local def = type(record) == "table" and StructuresConfig.ById[record.Kind]
+			if def and StructuresConfig.IsFinite(record.X) and StructuresConfig.IsFinite(record.Z) then
+				removePlantsIn(folder, record.X, record.Z, def.Footprint + StructuresConfig.PlantClearance)
+			end
+		end
 	end
 	folder.Parent = zone
 end
@@ -785,6 +800,155 @@ function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, 
 	end
 	applyWater(zone, state, q, point, accepted, radius, false)
 	return accepted
+end
+
+-- G19: (x, z) merkezli radius dairesine düşen tamamlanmış bölge bitkilerini siler (yapı konunca).
+-- Kayıttan yüklemede buildPlants aynı bitkileri atar. Dönüş: silinen bitki sayısı.
+function ZoneService:ClearPlantsAround(x: number, z: number, radius: number): number
+	local folder = getZonesFolder()
+	if not folder then
+		return 0
+	end
+	local half = GameConfig.ZoneCellSize / 2 + radius
+	local removed = 0
+	for _, zone in folder:GetChildren() do
+		local bounds = zone:FindFirstChild("Bounds")
+		local plants = zone:FindFirstChild("Plants")
+		if plants and bounds and bounds:IsA("BasePart") then
+			if math.abs(bounds.Position.X - x) <= half and math.abs(bounds.Position.Z - z) <= half then
+				removed += removePlantsIn(plants, x, z, radius)
+			end
+		end
+	end
+	return removed
+end
+
+-- G19: daire sulama (pompa, fıskiye). Merkezi daire içinde olan, dairenin değdiği BÜTÜN bölgelerin dolmamış
+-- karolarına, merkeze en yakından başlayarak su dağıtır. Su dairenin dışına taşmaz.
+-- Bölge başına hedef (%90) ve tamamlanma AddAutoWater ile aynıdır; tamamlanmış bölgeye su gitmez.
+-- Yayın G18b'deki gibi seyrek (applyWater, splash = false). Leaves VERMEZ: çağıran AwardAll ile verir.
+-- Dönüş: kabul edilen toplam su (tam sayı) ve 0 kabulde neden: "AreaFull" (dairede boş yer yok) veya "Invalid".
+function ZoneService:AddAreaWater(center: Vector3, radius: number, amount: number): (number, string?)
+	if
+		typeof(center) ~= "Vector3"
+		or type(radius) ~= "number"
+		or radius ~= radius
+		or radius <= 0
+		or radius == math.huge
+		or type(amount) ~= "number"
+		or amount ~= amount
+		or amount < 1
+		or amount == math.huge
+	then
+		return 0, "Invalid"
+	end
+	local budget = math.floor(amount)
+	local cx, cz = center.X, center.Z
+	local r2 = radius * radius
+	local half = GameConfig.ZoneCellSize / 2
+
+	-- 1. Dairenin değdiği tamamlanmamış bölgeler ve dairedeki dolmamış karolar
+	type Entry = { Zone: Model, State: ZoneState, Q: number, Cap: number, Alloc: number, Id: number, Int: number }
+	local entries: { Entry } = {}
+	local cand = {}
+	for _, def in ZonesConfig.List do
+		local zc = ZonesConfig.GetCenter(def)
+		local ox = math.max(math.abs(cx - zc.X) - half, 0)
+		local oz = math.max(math.abs(cz - zc.Z) - half, 0)
+		if ox * ox + oz * oz <= r2 then
+			local zone = self:GetZoneById(def.Id)
+			local state = zone and zone:GetAttribute("Completed") ~= true and getState(zone)
+			if zone and state then
+				local left = targetOf(zone) - (zone:GetAttribute("Progress") :: number)
+				if left > 0 then
+					local q = tileNeed(zone, state)
+					local free = freeInRadius(state, q, cx, cz, radius)
+					local cap = math.min(left, math.floor(free + 1e-6))
+					if cap > 0 then
+						local entry: Entry = { Zone = zone, State = state, Q = q, Cap = cap, Alloc = 0, Id = def.Id, Int = 0 }
+						table.insert(entries, entry)
+						local fill, xs, zs = state.Fill, state.X, state.Z
+						for i = 1, state.Count do
+							if fill[i] < 1 then
+								local dx, dz = xs[i] - cx, zs[i] - cz
+								local d2 = dx * dx + dz * dz
+								if d2 <= r2 then
+									table.insert(cand, { D = d2, E = entry, I = i, Need = (1 - fill[i]) * q })
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	if #entries == 0 then
+		return 0, "AreaFull"
+	end
+
+	-- 2. Merkeze en yakın karodan başlayarak bölgelere pay (bölge sınırı: hedef ve dairedeki boş yer)
+	table.sort(cand, function(a, b)
+		if a.D ~= b.D then
+			return a.D < b.D
+		end
+		if a.E.Id ~= b.E.Id then
+			return a.E.Id < b.E.Id
+		end
+		return a.I < b.I
+	end)
+	local remaining = budget
+	for _, c in cand do
+		if remaining <= WATER_EPS then
+			break
+		end
+		local e = c.E
+		local take = math.min(c.Need, remaining, e.Cap - e.Alloc)
+		if take > 0 then
+			e.Alloc += take
+			remaining -= take
+		end
+	end
+
+	-- 3. Tam sayıya çevir (Progress tam sayıdır): taban + kalan birimler en büyük kesirli bölgeye
+	local total = 0
+	local sum = 0
+	for _, e in entries do
+		e.Int = math.min(math.floor(e.Alloc + 1e-6), e.Cap)
+		total += e.Int
+		sum += e.Alloc
+	end
+	local want = math.min(budget, math.floor(sum + 1e-6))
+	if total < want then
+		local order = table.clone(entries)
+		table.sort(order, function(a, b)
+			local fa, fb = a.Alloc - a.Int, b.Alloc - b.Int
+			if fa ~= fb then
+				return fa > fb
+			end
+			return a.Id < b.Id
+		end)
+		for _, e in order do
+			if total >= want then
+				break
+			end
+			if e.Int < e.Cap then
+				e.Int += 1
+				total += 1
+			end
+		end
+	end
+	if total <= 0 then
+		return 0, "AreaFull"
+	end
+
+	-- 4. Uygula: her bölgede aynı merkez ve yarıçapla (distribute en yakın karolardan doldurur)
+	local point = Vector3.new(cx, 0, cz)
+	for _, e in entries do
+		if e.Int > 0 then
+			applyWater(e.Zone, e.State, e.Q, point, e.Int, radius, false)
+		end
+	end
+	return total
 end
 
 function ZoneService:Init()

@@ -35,10 +35,18 @@ local TOAST_TEXT = {
 	-- G17: yapılar
 	TooFar = "Move closer",
 	ReadOnly = "Only in your own desert",
-	ZoneNotComplete = "Complete the zone first",
 	Built = "Built!",
 	Upgraded = "Upgraded!",
 	Changed = "Already upgraded",
+	-- G19: serbest yerleştirme
+	Placed = "Placed!",
+	Removed = "Removed",
+	Outside = "Place it on a zone",
+	TooFarPlace = "Too far away",
+	Overlap = "Too close to another structure",
+	Limit = "Limit reached",
+	NotOwner = "Only the builder can remove it",
+	Busy = "Please wait",
 }
 
 local HUDController = {}

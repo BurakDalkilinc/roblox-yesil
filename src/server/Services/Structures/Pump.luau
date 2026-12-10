@@ -1,9 +1,11 @@
--- Pompa işleyicisi (G18): kurulduğu bölgeyi kendi sular, yarıçapsız (su yapıdan dışa doğru yayılır).
--- Her Tick: WaterPerSecond * dt suyu State.Acc'de biriktirir, tam kısmını ZoneService:AddAutoWater ile döker,
--- kabul edileni StructureService:AwardAll ile herkese Leaves olarak verir (TotalPoured'a sayılmaz).
--- Bölge tamamlanınca durur. Yuva Part'ına Working (bool) ve Status (kısa İngilizce metin) yazılır, istemci dinler.
-
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
+-- Pompa işleyicisi (G18, G19): konduğu yerin çevresindeki Radius dairesini sular (ZoneService:AddAreaWater).
+-- Daire birden çok bölgeye değiyorsa sadece dairenin içindeki karolar sulanır, su daireden taşmaz.
+-- Her Tick: WaterPerSecond * dt suyu State.Acc'de biriktirir, tam kısmını döker, kabul edileni
+-- StructureService:AwardAll ile herkese Leaves olarak verir (TotalPoured'a sayılmaz).
+-- Daire dolunca (veya daire içindeki bölgeler tamamlanınca) durur: "Area complete".
+-- Fıskiye aynı işleyiciyi kullanır (Sprinkler.luau bunu döndürür); fark sadece Config'teki sayılardır.
+-- Model'e Working (bool) ve Status (kısa İngilizce metin) yazılır, istemci dinler.
+-- G20: boru bağlantısı gelince bağlı olmayan yapı "Not connected" yazıp durur (STATUS.NotConnected hazır).
 
 local StructureService
 local ZoneService
@@ -11,15 +13,22 @@ local ZoneService
 -- Teknik: birikim üst sınırı (saniye cinsinden hız çarpanı). Tick gecikmesinde su kaybolmasın ama birikim büyümesin.
 local ACC_CAP_SECONDS = 3
 
+local STATUS = {
+	Working = "Working",
+	AreaFull = "Area complete",
+	NotConnected = "Not connected", -- G20 (şimdilik kullanılmaz)
+	Starting = "Starting",
+}
+
 local Pump = {}
 
 local function setStatus(structure, working: boolean, status: string)
-	local slot = structure.Slot
-	if slot:GetAttribute("Working") ~= working then
-		slot:SetAttribute("Working", working)
+	local model = structure.Model
+	if model:GetAttribute("Working") ~= working then
+		model:SetAttribute("Working", working)
 	end
-	if slot:GetAttribute("Status") ~= status then
-		slot:SetAttribute("Status", status)
+	if model:GetAttribute("Status") ~= status then
+		model:SetAttribute("Status", status)
 	end
 end
 
@@ -30,53 +39,31 @@ end
 
 function Pump.OnChanged(structure)
 	structure.State.Acc = structure.State.Acc or 0
-	-- Bölge durumuna göre ilk durum; Tick 1 sn içinde düzeltir
-	local zone = structure.Zone
-	if zone and zone:GetAttribute("Completed") == true then
-		setStatus(structure, false, "Zone complete")
-	else
-		setStatus(structure, false, "Starting")
-	end
+	-- Yükseltmede daire büyür: Tick 1 sn içinde yeniden dener
+	setStatus(structure, false, STATUS.Starting)
 end
 
 function Pump.Tick(structure, dt: number)
 	local state = structure.State
-	local zone = structure.Zone
-	if not zone or not zone.Parent then
-		state.Acc = 0
-		setStatus(structure, false, "No zone")
-		return
-	end
-	if zone:GetAttribute("Completed") == true then
-		state.Acc = 0 -- bitmiş bölgede biriktirme
-		setStatus(structure, false, "Zone complete")
-		return
-	end
-
 	local rate = structure.Stats.WaterPerSecond
+	local radius = structure.Radius
+	if type(rate) ~= "number" or type(radius) ~= "number" then
+		return
+	end
 	state.Acc = math.min((state.Acc or 0) + rate * dt, rate * ACC_CAP_SECONDS)
 	local whole = math.floor(state.Acc)
 	if whole < 1 then
-		setStatus(structure, true, "Working")
 		return
 	end
-	local accepted, reason = ZoneService:AddAutoWater(zone, whole, structure.Position, false)
+	local accepted = ZoneService:AddAreaWater(structure.Position, radius, whole)
 	if accepted > 0 then
 		state.Acc -= accepted
 		StructureService:AwardAll(accepted)
-		if zone:GetAttribute("Completed") == true then
-			state.Acc = 0
-			setStatus(structure, false, "Zone complete")
-		else
-			setStatus(structure, true, "Working")
-		end
-	elseif reason == "ZoneComplete" then
-		state.Acc = 0
-		setStatus(structure, false, "Zone complete")
+		setStatus(structure, true, STATUS.Working)
 	else
-		-- Beklenmedik ret: biriktirmeyi sıfırla (sınırsız büyümesin), döngüyü bozma
+		-- Dairede boş yer yok: biriktirme (su israf edilmez, sadece üretilmez)
 		state.Acc = 0
-		setStatus(structure, false, "Waiting")
+		setStatus(structure, false, STATUS.AreaFull)
 	end
 end
 

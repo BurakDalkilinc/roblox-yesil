@@ -1,6 +1,8 @@
--- ShopController (G06, G11): kap ve geliştirme mağazası arayüzü.
--- Sadece gösterir: fiyat/sıra kararları sunucudadır (ShopService). Kartlar Leaves, OwnedContainers,
--- Container ve Upgrade* attribute'ları değişince güncellenir. İki sekme: Containers, Upgrades.
+-- ShopController (G06, G11, G19): kap, geliştirme ve yapı mağazası arayüzü.
+-- Sadece gösterir: fiyat/sıra kararları sunucudadır (ShopService, StructureService). Kartlar Leaves,
+-- OwnedContainers, Container ve Upgrade* attribute'ları değişince güncellenir.
+-- Üç sekme: Containers, Upgrades, Structures. Structures kartındaki "Place" mağazayı kapatır ve
+-- yerleştirme moduna girer (PlacementController); para yerleştirme onaylanınca düşer.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
@@ -12,9 +14,11 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
+local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
+local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
 
 -- UI sabitleri (denge sayısı değildir)
 local CLOSE_DISTANCE = 20 -- stud; tezgâhtan bu kadar uzaklaşınca kapanır
@@ -25,7 +29,7 @@ local BURST_COUNT = 8
 local BURST_TIME = 0.7
 
 local ERROR_TOAST = { NotEnough = "NotEnough", Max = "MaxLevel" }
-local TABS = { "Containers", "Upgrades" }
+local TABS = { "Containers", "Upgrades", "Structures" }
 
 local ShopController = {}
 
@@ -35,6 +39,8 @@ local root: Frame
 local list: ScrollingFrame
 local template: Frame
 local upgradeTemplate: Frame
+local structureTemplate: Frame
+local structuresFolder: Instance
 local tabButtons: { [string]: TextButton } = {}
 local closeButton: TextButton
 local popScale: UIScale
@@ -45,6 +51,7 @@ local counter: BasePart
 
 local cards: { [string]: Frame } = {}
 local upgradeCards: { [string]: Frame } = {}
+local structureCards: { [string]: Frame } = {}
 local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
 local pending = false
@@ -186,8 +193,40 @@ local function refreshUpgradeCard(card: Frame, def: UpgradesConfig.Upgrade, leav
 	card:SetAttribute("State", if isMax then "Max" else "Buy")
 end
 
+-- G19: yapı kartı. Sayılar ayrı etiketlerde: 1. seviye fiyatı, yarıçap, hız, çöldeki sayı / MaxCount.
+local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, leaves: number)
+	local stats = StructuresConfig.Stats(def.Id, 1) or {}
+	local price = StructuresConfig.Cost(def.Id, 1) or 0
+	local count = PlacementController:CountPlaced(def.Id)
+	local full = count >= def.MaxCount
+	local canAfford = leaves >= price
+	local buy = card.BuyButton :: TextButton
+
+	(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName
+	card.PriceValue.Text = Format.Number(price)
+	card.RadiusValue.Text = if stats.Radius then Format.Number(stats.Radius) else "-"
+	card.SpeedValue.Text = if stats.WaterPerSecond then Format.Number(stats.WaterPerSecond) else "-"
+	card.CountValue.Text = tostring(count) .. " / " .. tostring(def.MaxCount)
+
+	buy.Visible = true
+	buy.Active = true
+	buy.Selectable = true
+	setBuyTags(buy, if canAfford and not full then "Green" else "Gray")
+	card.NeedText.Visible = not canAfford and not full
+	card.NeedValue.Visible = not canAfford and not full
+	card.NeedValue.Text = Format.Number(math.max(price - leaves, 0))
+	card:SetAttribute("State", if full then "Full" else "Buy")
+end
+
 local function render()
 	local leaves0 = player:GetAttribute("Leaves") or 0
+	for _, def in StructuresConfig.List do
+		local card = structureCards[def.Id]
+		if card then
+			refreshStructureCard(card, def, leaves0)
+			card.Visible = currentTab == "Structures"
+		end
+	end
 	for _, def in UpgradesConfig.List do
 		local card = upgradeCards[def.Id]
 		if card then
@@ -328,6 +367,24 @@ local function onBuyUpgrade(def: UpgradesConfig.Upgrade)
 	end
 end
 
+-- "Place": mağazayı kapatır ve yerleştirme moduna girer (ücret onayda, sunucuda).
+local function onPlace(def: StructuresConfig.Kind)
+	if pending then
+		return
+	end
+	if PlacementController:CountPlaced(def.Id) >= def.MaxCount then
+		HUDController:Toast("Limit")
+		return
+	end
+	local price = StructuresConfig.Cost(def.Id, 1) or 0
+	if (player:GetAttribute("Leaves") or 0) < price then
+		HUDController:Toast("NotEnough")
+		return
+	end
+	ShopController:Close()
+	PlacementController:Begin(def.Id)
+end
+
 local function buildCards()
 	for _, def in ContainersConfig.List do
 		local card = template:Clone()
@@ -349,6 +406,17 @@ local function buildCards()
 		upgradeCards[def.Id] = card
 		;(card.BuyButton :: TextButton).Activated:Connect(function()
 			onBuyUpgrade(def)
+		end)
+	end
+	for _, def in StructuresConfig.List do
+		local card = structureTemplate:Clone()
+		card.Name = "Structure_" .. def.Id
+		card.LayoutOrder = 200 + def.Order
+		card.Visible = false
+		card.Parent = list
+		structureCards[def.Id] = card
+		;(card.BuyButton :: TextButton).Activated:Connect(function()
+			onPlace(def)
 		end)
 	end
 end
@@ -376,8 +444,8 @@ local function focusEntry()
 			return
 		end
 		local target: GuiObject = tabButtons[currentTab] or closeButton
-		local group = if currentTab == "Upgrades" then upgradeCards else cards
-		local order = if currentTab == "Upgrades" then UpgradesConfig.List else ContainersConfig.List
+		local group: { [string]: Frame } = if currentTab == "Upgrades" then upgradeCards elseif currentTab == "Structures" then structureCards else cards
+		local order: { { Id: string } } = if currentTab == "Upgrades" then UpgradesConfig.List elseif currentTab == "Structures" then StructuresConfig.List else ContainersConfig.List
 		for _, def in order do
 			local card = group[def.Id]
 			if card and card:GetAttribute("State") == "Buy" and (card.BuyButton :: TextButton).Selectable then
@@ -435,6 +503,8 @@ function ShopController:Init()
 	list = root:WaitForChild("List") :: ScrollingFrame
 	template = gui:WaitForChild("CardTemplate") :: Frame
 	upgradeTemplate = gui:WaitForChild("UpgradeTemplate") :: Frame
+	structureTemplate = gui:WaitForChild("StructureTemplate") :: Frame
+	structuresFolder = workspace:WaitForChild("Map"):WaitForChild("Structures")
 	local tabsFrame = root:WaitForChild("Tabs")
 	for _, name in TABS do
 		tabButtons[name] = tabsFrame:WaitForChild("Tab_" .. name) :: TextButton
@@ -461,6 +531,14 @@ function ShopController:Start()
 	prompt.Triggered:Connect(function()
 		ShopController:Open()
 	end)
+	-- Yapı sayısı değişince (yerleştirme / kaldırma) Structures kartları güncellensin
+	local function onStructuresChanged()
+		if isOpen then
+			render()
+		end
+	end
+	structuresFolder.ChildAdded:Connect(onStructuresChanged)
+	structuresFolder.ChildRemoved:Connect(onStructuresChanged)
 	closeButton.Activated:Connect(function()
 		ShopController:Close()
 	end)
