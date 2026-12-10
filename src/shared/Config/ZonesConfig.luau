@@ -55,6 +55,22 @@ function ZonesConfig.GetCenter(def: Zone): Vector3
 	return Vector3.new(def.Cell.X * GameConfig.ZoneCellSize, 0, def.Cell.Y * GameConfig.ZoneCellSize)
 end
 
+-- Kenar paylaşan komşu bölgeler: hücre farkı (±1, 0) veya (0, ±1). Vaha hücresi (0,0) bölge değildir, listede olmaz.
+-- Sıra Id'ye göredir (belirli). G18 (fıskiye), G21 ve ileride kullanılabilir.
+function ZonesConfig.GetNeighbors(def: Zone): { Zone }
+	local list = {}
+	for _, other in ZonesConfig.List do
+		if other.Id ~= def.Id then
+			local dx = math.abs(other.Cell.X - def.Cell.X)
+			local dy = math.abs(other.Cell.Y - def.Cell.Y)
+			if dx + dy == 1 then
+				table.insert(list, other)
+			end
+		end
+	end
+	return list
+end
+
 -- Bölgenin tamamlanması için gereken su: ceil(Required * CompletionThreshold).
 -- Küçük pay, kayan nokta hatasının (150 * 0.9 = 135.00000000000003) bir fazla yuvarlamasını önler.
 function ZonesConfig.GetTarget(required: number): number

@@ -45,6 +45,7 @@ local actionButton: TextButton
 local priceIcon: TextLabel
 local priceValue: TextLabel
 local message: TextLabel
+local statusLabel: TextLabel
 local closeButton: TextButton
 local menuContext: InputContext
 local closeAction: InputAction
@@ -53,6 +54,7 @@ local slotsFolder: Instance
 local prompts: { [BasePart]: ProximityPrompt } = {}
 local currentSlot: BasePart? = nil
 local zoneConn: RBXScriptConnection? = nil
+local slotConns: { RBXScriptConnection } = {}
 local isOpen = false
 local pending = false
 local openToken = 0
@@ -170,6 +172,19 @@ local function render()
 		message.Text = ""
 	end
 	message.Visible = isMax or not ready
+
+	-- G18: çalışma durumu (Pump / Sprinkler yazar). Sayılar ayrı etiketlerde, burada kısa metin ve bölge adları.
+	local status = slot:GetAttribute("Status")
+	local statusText = ""
+	if level >= 1 and type(status) == "string" and status ~= "" then
+		statusText = status
+		local targets = slot:GetAttribute("Targets")
+		if type(targets) == "string" and targets ~= "" then
+			statusText ..= "\n" .. targets
+		end
+	end
+	statusLabel.Text = statusText
+	statusLabel.Visible = statusText ~= ""
 	local showButton = not isMax and ready
 	actionButton.Visible = showButton
 	actionButton.Text = if level <= 0 then "Build" else "Upgrade"
@@ -204,6 +219,10 @@ function StructureController:Close()
 		zoneConn:Disconnect()
 		zoneConn = nil
 	end
+	for _, conn in slotConns do
+		conn:Disconnect()
+	end
+	table.clear(slotConns)
 	menuContext.Enabled = false
 	GuiService.SelectedObject = nil
 	if GuiService.ReducedMotionEnabled then
@@ -223,6 +242,12 @@ function StructureController:Open(slot: BasePart)
 		zoneConn = nil
 	end
 	currentSlot = slot
+	for _, conn in slotConns do
+		conn:Disconnect()
+	end
+	table.clear(slotConns)
+	table.insert(slotConns, slot:GetAttributeChangedSignal("Status"):Connect(render))
+	table.insert(slotConns, slot:GetAttributeChangedSignal("Targets"):Connect(render))
 	local zone = findZone(slot)
 	if zone then
 		zoneConn = zone:GetAttributeChangedSignal("Completed"):Connect(render)
@@ -337,6 +362,7 @@ function StructureController:Init()
 	priceIcon = card:WaitForChild("PriceIcon") :: TextLabel
 	priceValue = card:WaitForChild("PriceValue") :: TextLabel
 	message = card:WaitForChild("Message") :: TextLabel
+	statusLabel = card:WaitForChild("StatusLabel") :: TextLabel
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
 	closeAction = menuContext:WaitForChild("Close") :: InputAction

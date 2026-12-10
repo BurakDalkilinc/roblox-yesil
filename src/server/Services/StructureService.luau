@@ -89,6 +89,27 @@ local function newPart(parent: Instance, name: string, shape: Enum.PartType, siz
 	return p
 end
 
+-- Görünmez efekt noktası: istemci buraya parçacık ekler (sunucu efekt nesnesi oluşturmaz).
+local function newFxPoint(parent: Instance, name: string, cf: CFrame): Part
+	local p = newPart(parent, name, Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), cf, Color3.new(1, 1, 1))
+	p.Transparency = 1
+	p.CastShadow = false
+	return p
+end
+
+-- Dönen grup: Hub'ın yerel Y ekseni etrafında (istemci, Working iken) SpinSpeed derece/sn döner.
+local function newRotor(parent: Instance, name: string, hubCF: CFrame, spinSpeed: number): Model
+	local rotor = Instance.new("Model")
+	rotor.Name = name
+	local hub = newPart(rotor, "Hub", Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), hubCF, Color3.new(1, 1, 1))
+	hub.Transparency = 1
+	hub.CastShadow = false
+	rotor.PrimaryPart = hub
+	rotor:SetAttribute("SpinSpeed", spinSpeed)
+	rotor.Parent = parent
+	return rotor
+end
+
 local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- silindir eksenini dikey yapar
 local STONE = Color3.fromRGB(150, 140, 125)
 local WOOD = Color3.fromRGB(139, 94, 60)
@@ -99,21 +120,40 @@ local CAMEL = Color3.fromRGB(205, 160, 100)
 -- base: yuvanın üst yüzeyinin ortası, yüzünü vaha yönüne çevirmiş CFrame. s: boyut çarpanı. flag: seviye rengi.
 local builders = {
 	Pump = function(m: Model, base: CFrame, s: number, flag: Color3)
-		newPart(m, "Base", Enum.PartType.Block, Vector3.new(4, 0.6, 4) * s, base * CFrame.new(0, 0.3 * s, 0), STONE)
-		newPart(m, "Tank", Enum.PartType.Cylinder, Vector3.new(3.4, 2.4, 2.4) * s, base * CFrame.new(0.4 * s, 2.3 * s, 0) * UPRIGHT, METAL, Enum.Material.Metal)
-		newPart(m, "Pipe", Enum.PartType.Block, Vector3.new(0.5, 0.5, 2.6) * s, base * CFrame.new(0.4 * s, 1.2 * s, -1.6 * s), METAL, Enum.Material.Metal)
-		newPart(m, "Spout", Enum.PartType.Block, Vector3.new(0.9, 0.3, 0.9) * s, base * CFrame.new(0.4 * s, 0.75 * s, -2.8 * s), WATER, Enum.Material.Glass)
-		newPart(m, "Handle", Enum.PartType.Block, Vector3.new(0.3, 2.4, 0.3) * s, base * CFrame.new(-1.3 * s, 2.0 * s, 0) * CFrame.Angles(0, 0, math.rad(-25)), WOOD)
-		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(0.9, 0.9, 0.9) * s, base * CFrame.new(0.4 * s, 3.9 * s, 0), flag)
+		-- G18: taş kaide, ahşap su deposu, yandan su çarkı (çalışırken döner), -Z'ye uzanan borunun ucunda su akar.
+		newPart(m, "Base", Enum.PartType.Block, Vector3.new(4.6, 0.6, 4.6) * s, base * CFrame.new(0, 0.3 * s, 0), STONE)
+		newPart(m, "Tank", Enum.PartType.Cylinder, Vector3.new(2.6, 3.2, 3.2) * s, base * CFrame.new(-0.4 * s, 2.2 * s, 0.4 * s) * UPRIGHT, WOOD)
+		newPart(m, "TankBand", Enum.PartType.Cylinder, Vector3.new(0.4, 3.4, 3.4) * s, base * CFrame.new(-0.4 * s, 2.7 * s, 0.4 * s) * UPRIGHT, METAL, Enum.Material.Metal)
+		newPart(m, "TankCap", Enum.PartType.Cylinder, Vector3.new(0.3, 2.6, 2.6) * s, base * CFrame.new(-0.4 * s, 3.9 * s, 0.4 * s) * UPRIGHT, WATER, Enum.Material.Glass)
+		newPart(m, "Pipe", Enum.PartType.Block, Vector3.new(0.6, 0.6, 2.6) * s, base * CFrame.new(-0.4 * s, 1.1 * s, -1.6 * s), METAL, Enum.Material.Metal)
+		newPart(m, "Spout", Enum.PartType.Block, Vector3.new(0.9, 0.3, 0.9) * s, base * CFrame.new(-0.4 * s, 0.9 * s, -3 * s), METAL, Enum.Material.Metal)
+		newPart(m, "Puddle", Enum.PartType.Cylinder, Vector3.new(0.12, 2.2, 2.2) * s, base * CFrame.new(-0.4 * s, 0.66 * s, -3 * s) * UPRIGHT, WATER, Enum.Material.Glass).Transparency = 0.25
+		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.3, 4.6, 0.3) * s, base * CFrame.new(1.7 * s, 2.9 * s, 1.7 * s), WOOD)
+		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(1.1, 0.7, 0.1) * s, base * CFrame.new(2.25 * s, 4.9 * s, 1.7 * s), flag)
+		-- Çark: hub'ın yerel Y ekseni dünya X'ine bakar (OnClient: PivotTo ile döner)
+		local rotor = newRotor(m, "Rotor", base * CFrame.new(2.2 * s, 2.2 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), 70)
+		newPart(rotor, "Wheel", Enum.PartType.Cylinder, Vector3.new(0.3, 3.4, 3.4) * s, base * CFrame.new(2.2 * s, 2.2 * s, 0), WOOD)
+		newPart(rotor, "Axle", Enum.PartType.Cylinder, Vector3.new(0.9, 0.6, 0.6) * s, base * CFrame.new(2.2 * s, 2.2 * s, 0), METAL, Enum.Material.Metal)
+		for k = 0, 5 do
+			local a = CFrame.Angles(math.rad(60 * k), 0, 0)
+			newPart(rotor, "Paddle" .. k, Enum.PartType.Block, Vector3.new(0.35, 1, 1.1) * s, base * CFrame.new(2.2 * s, 2.2 * s, 0) * a * CFrame.new(0, 1.75 * s, 0), WATER, Enum.Material.Glass)
+		end
+		-- Su akışı noktası (istemci akış parçacığını buraya ekler)
+		newFxPoint(m, "FxSpout", base * CFrame.new(-0.4 * s, 0.85 * s, -3 * s))
 	end,
 	Sprinkler = function(m: Model, base: CFrame, s: number, flag: Color3)
-		newPart(m, "Base", Enum.PartType.Cylinder, Vector3.new(0.5, 3, 3) * s, base * CFrame.new(0, 0.25 * s, 0) * UPRIGHT, STONE)
-		newPart(m, "Pole", Enum.PartType.Cylinder, Vector3.new(4, 0.45, 0.45) * s, base * CFrame.new(0, 2.2 * s, 0) * UPRIGHT, METAL, Enum.Material.Metal)
-		newPart(m, "Head", Enum.PartType.Cylinder, Vector3.new(0.5, 1.8, 1.8) * s, base * CFrame.new(0, 4.3 * s, 0) * UPRIGHT, flag)
+		-- G18: geniş taş kaide, ince direk, dönen dört kollu baş. Namlular dışa ve yukarı bakar (istemci su püskürtür).
+		newPart(m, "Base", Enum.PartType.Cylinder, Vector3.new(0.6, 3.6, 3.6) * s, base * CFrame.new(0, 0.3 * s, 0) * UPRIGHT, STONE)
+		newPart(m, "BaseTop", Enum.PartType.Cylinder, Vector3.new(0.4, 2.4, 2.4) * s, base * CFrame.new(0, 0.8 * s, 0) * UPRIGHT, WATER, Enum.Material.Glass)
+		newPart(m, "Pole", Enum.PartType.Cylinder, Vector3.new(3.4, 0.5, 0.5) * s, base * CFrame.new(0, 2.5 * s, 0) * UPRIGHT, METAL, Enum.Material.Metal)
+		newPart(m, "Collar", Enum.PartType.Cylinder, Vector3.new(0.5, 1.2, 1.2) * s, base * CFrame.new(0, 1.2 * s, 0) * UPRIGHT, flag)
+		local top = base * CFrame.new(0, 4.5 * s, 0)
+		local rotor = newRotor(m, "Rotor", top, 90)
+		newPart(rotor, "Head", Enum.PartType.Cylinder, Vector3.new(0.7, 1.6, 1.6) * s, top * UPRIGHT, flag)
 		for k = 1, 4 do
-			local yaw = CFrame.Angles(0, math.rad(90 * k + 45), 0)
-			newPart(m, "Arm" .. k, Enum.PartType.Block, Vector3.new(0.25, 0.25, 1.8) * s, base * CFrame.new(0, 4.3 * s, 0) * yaw * CFrame.new(0, 0, -1.2 * s), METAL, Enum.Material.Metal)
-			newPart(m, "Nozzle" .. k, Enum.PartType.Ball, Vector3.new(0.5, 0.5, 0.5) * s, base * CFrame.new(0, 4.3 * s, 0) * yaw * CFrame.new(0, 0, -2.1 * s), WATER, Enum.Material.Glass)
+			local yaw = top * CFrame.Angles(0, math.rad(90 * k), 0)
+			newPart(rotor, "Arm" .. k, Enum.PartType.Block, Vector3.new(0.3, 0.3, 2) * s, yaw * CFrame.new(0, 0, -1.3 * s), METAL, Enum.Material.Metal)
+			newPart(rotor, "Nozzle" .. k, Enum.PartType.Ball, Vector3.new(0.6, 0.6, 0.6) * s, yaw * CFrame.new(0, 0, -2.4 * s) * CFrame.Angles(math.rad(35), 0, 0), WATER, Enum.Material.Glass)
 		end
 	end,
 	Camel = function(m: Model, base: CFrame, s: number, flag: Color3)
