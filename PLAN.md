@@ -109,6 +109,7 @@ ReplicatedStorage
   Remotes (Folder)
     PourRequest   (RemoteEvent)  istemci -> sunucu
     BuyContainer  (RemoteFunction) istemci -> sunucu
+    BuyUpgrade    (RemoteFunction) istemci -> sunucu (G11)
     Notify        (RemoteEvent)  sunucu -> istemci (bildirim / efekt)
 
 ServerScriptService
@@ -140,7 +141,8 @@ Workspace
                       Bounds (Part, görünmez bölge kutusu, 80x12x80)
                       Edges (Folder, 4 ince çarpışmasız sınır şeridi)
                       BillboardGui (Adornee = Bounds) > Panel > Title, Status, ProgressText, ProgressBar
-                      Attributes: ZoneId, Ring, Required, Progress, Completed
+                      Attributes: ZoneId, Ring, Required, Progress, Completed,
+                                  Tiles1..Tiles16 (karo durumu, G10), PourPoint (son döküm noktası, G10)
       Zone_2 ... Zone_12
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
     SpawnLocation
@@ -170,7 +172,8 @@ Workspace
 { Version = 1, Leaves = 0, OwnedContainers = { "Spoon" }, Upgrades = {}, Stats = { TotalPoured = 0 } }
 
 -- desert_<UserId>  (host'un çölü)
-{ Version = 1, Zones = { ["1"] = { Progress = 0, Completed = false } }, Structures = {} }
+{ Version = 2, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } }, Structures = {} }
+-- G10: oyuncu ve çöl sürümleri ayrı (PLAYER_DATA_VERSION = 1, DESERT_DATA_VERSION = 2)
 ```
 
 ### 5.5 Kayıt sistemi kararları (G02'de kuruldu)
@@ -185,15 +188,15 @@ Workspace
 - `WaterService:EquipBest(player)` kaptaki suyu yeni kapasiteye göre kısar (yükseltmede su kaybı olmaz, düşürmede olabilir).
 - `ZoneService:GetZoneAt` toleranslar çakışırsa en yakın bölgeyi seçer. `ZoneService:AddWater` çöl verisine yazar. `DesertLoaded` olunca kayıtlı ilerleme bölge attribute'larına geri yüklenir.
 - Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca dökme `PourCooldown + 0.05` sn aralıkla tekrarlanır.
-- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId }` veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneLocked" | "ZoneComplete" }`.
+- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId, Position }` (Position G10'da eklendi) veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneComplete" }`.
 
 ### 5.5.2 Bölge görselleri (G04'te kuruldu)
-- Karo renkleri **istemcide** (`ZoneController`) çizilir. Sunucu sadece bölge attribute'larını günceller. Karo sırası `Random.new(zoneId)` ile her yerde aynıdır. İstemci, karoların replike olmasını bekler.
+- Karo renkleri **istemcide** (`ZoneController`) çizilir. Sunucu sadece bölge attribute'larını günceller. İstemci, karoların replike olmasını bekler. (Rastgele karo sırası G10'da kalktı, bkz. 5.5.6.)
 - Tamamlanınca: bonus o an sunucudaki herkese verilir, `Notify:FireAllClients({ Type = "ZoneCompleted", ZoneId, Bonus })`, bitkiler `Zone_X/Plants`'e tohumlu konumlarla kurulur, `ZoneService.ZoneCompleted` ateşlenir.
 - Görsel sabitler `GameConfig`'tedir: `SandColor`, `GrassColors`, `TileTweenTime`, `PlantsPerZone`, bitki ve kenar ayarları.
 - Tabela: `BillboardGui` > `Title`, `Status` (yüzde / "Locked" / "Complete"), `ProgressText`, `ProgressBar`.
 - Kilit kenarı sadece görseldir, oyuncu kilitli bölgeye girebilir ama döküm reddedilir. Bu bilinçli bir tercih.
-- ⚠️ **M2'de değişiyor:** rastgele karo sırası (G10) ve kilitler (G09) kaldırılır, bkz. 8.2.
+- ⚠️ Kilitler (G09) ve rastgele karo sırası (G10) kaldırıldı.
 
 ### 5.5.3 Arayüz (G05'te kuruldu)
 - Tüm UI stili tek StyleSheet'tedir: `ReplicatedStorage/HUDStyle`. Yeni UI'lar (mağaza vb.) de buna bağlanır, yeni renk/font gerekiyorsa oraya eklenir. Not: Properties penceresi stil değerlerini göstermez, görsel doğrulama ekran görüntüsüyle yapılır.
@@ -217,6 +220,17 @@ Workspace
 - Çöl verisinin eksik bölgelerini `DataService`'in `reconcile` fonksiyonu varsayılanla ekler.
 - Halka 3 için elmasın çevresi boş bırakıldı, tepeler dışarı taşındı.
 - Performans (Studio, 4 stud): Heartbeat 0.46 ms, 5.070 primitive. Telefonda FPS henüz ölçülmedi. Sorun çıkarsa `ZoneTileSize = 5` + harita yeniden kurulumu.
+
+### 5.5.6 Döküldüğü yerde yeşillenme (G10'da kuruldu)
+- **Karo durumu:** sunucuda karo başına doluluk oranı (0..1). Karo ihtiyacı `q = Required / karoSayısı`. `Progress` tam sayı ve tek doğru kaynaktır, karolar her zaman `Σ oran × q = Progress` olacak şekilde tutulur. Ortak kod: `Shared/Util/TileCodec`.
+- **Dağıtım:** su, döküm noktasına uzaklığın karesine göre en yakın dolmamış karolara dağılır, eşitlikte küçük `Index` önce. Döküm noktası sunucudaki `HumanoidRootPart` konumunun `Bounds`'a sıkıştırılmış halidir. İstemciden konum alınmaz.
+- **Tamamlanma:** hedef `ZonesConfig.GetTarget(Required)` = `ceil(Required × CompletionThreshold)` (kayan nokta payıyla). Kabul edilen su hedefi aşamaz. Tamamlanınca tüm karolar dolu sayılır, `TilesK` attribute'ları silinir, kayıttaki `Tiles` boşalır. Tabela ve HUD `Progress / hedef` gösterir.
+- **`AddWater(zone, amount, player, position)`** → `(accepted, point)`.
+- **Yayın:** bölge 5x5'lik 16 parçaya bölünür (`ZoneTileChunkSize`). Her parça bir string attribute'tur (`Tiles1..16`), karo başına 1 karakter, 64 seviye (0 kuru, 1–62 kısmi, 63 dolu). Kuru parça nil. Sıra: `PourPoint` → değişen parçalar → `Progress`. Döküm başına ~70–600 B. Yeni Remote yok.
+- **Kayıt:** `Zones[id] = { Progress, Completed, Tiles }`. `Tiles` karo başına 2 karakter base64url (4.096 seviye, 800 karakter), tamamlanmış veya boş bölgede `""`. En kötü durumda çöl kaydı ~10 KB.
+- **Normalize** (yükleme, göç, `Required` değişimi): fazla su en az dolu karolardan geri alınır (leke kenardan küçülür). Eksik su önce kısmi karolara, sonra ıslak karolara en yakın kuru karolara gider (leke büyür). Hiç ıslak karo yoksa bölge merkezinden dışa doğru (v1 göçü). `Progress` hedefe kısılır, hedefe ulaşan bölge **bonussuz** tamamlanır. Bu yüzden `Required` değerleri yayından önce sabitlenmelidir (G13).
+- **İstemci:** renk karonun seviyesinden gelir: kum → `WetSandColor` (en az `WetSandMinBlend`) → karonun sabit çimen tonu. Döküm dalgası `PourPoint`'ten (`TileWaveSpeed`, en fazla `PourWaveTime`), tamamlanma dalgası `CompleteWaveTime`. İlk çizim ve kayıt yükleme animasyonsuz (`PourPoint` nil).
+- Performans (Studio): döküm başına sunucu ~0.3 ms (en kötü 0.8 ms).
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -247,8 +261,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G07 | M1 test turu, düzeltmeler ve denge | Opus 5.5 | ✅ bitti |
 | G08 | Rojo kurulumu: script'ler repo'da `.luau` dosyası | Opus 5.5 | ✅ bitti |
 | G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ✅ bitti |
-| G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ⏳ sırada |
-| G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | bekliyor |
+| G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ✅ bitti |
+| G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | ⏳ sırada |
 | G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | bekliyor |
 | G14 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
@@ -259,6 +273,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - [ ] Yayınlama ve 5.6'daki yayın testleri
 - [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
 - [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza ve (G09'dan) 4.800 karolu haritada FPS
+- [ ] (G10) 2 oyunculu testte ayrıca: iki oyuncu aynı bölgenin farklı yerlerine döküyor, ikisi de iki lekeyi görüyor
 
 ## 8. M2 planı (2026-12-10)
 
@@ -287,4 +302,5 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - **G12:** yeşillenen karoların üstüne sınırlarını aşan çimen öbekleri ve çiçekler konur, leke kenarları doğal görünür.
   - **G14 (ileride):** her bölgenin zemini tek bir low-poly üçgen yüzey (EditableMesh) olur, üçgenler sulandıkça çimene döner. 4.800 parçayı 12 yüzeye indirir, telefon performansına da yarar. Telefon FPS testi kötü çıkarsa M2 sonunda, iyi çıkarsa M4'te (cila) yapılır. Roblox Terrain ve daha küçük karolar düşünüldü ama seçilmedi: Terrain'in gerçekçi görüntüsü low-poly tarza uymuyor, küçük karolar parça sayısını 4 katına çıkarıyor.
   - Bu yüzden G10'daki karo verisi, çizim yönteminden bağımsız tasarlanmalıdır.
+- **Uzak bölgelerde ilerleme hissi (G10 gözlemi):** Zone 12'de bir karo ~137 su istiyor, Cup ile dökünce tek karo zar zor koyulaşıyor. G12 döküm noktasında görsel bir ıslak halka/sıçrama ekler (su hesabı değişmez). G13 halka 2'nin karo ihtiyacını oyuncunun o sırada sahip olduğu kapla birlikte düşünür: hedef, her dökümde en az birkaç karonun gözle görülür değişmesi.
 - **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
