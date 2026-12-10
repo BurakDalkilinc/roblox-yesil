@@ -302,9 +302,19 @@ Workspace
 - Performans (Studio, 24 bölge tamam): istemci 5.680 parça, zemin tek mesh (24/24), kurulum 311 ms, döküm güncellemesi 0.42 ms. Telefon ölçülmedi.
 - Not: `ZoneSignMaxDistance = 90`, aynı anda 2–4 tabela görünebilir (cila).
 
+### 5.5.13 Yapı altyapısı (G17'de kuruldu)
+- `StructuresConfig`: Pump, Camel, Canal, Sprinkler, hepsi `MaxLevel = 5`. Kurma fiyatı 50K / 150K / 250K / 400K, seviye başına ×1.8. Etkiler `Levels[L]`: Pump `WaterPerSecond` 20→125, Camel `Capacity` 2K→10K + `Speed` 12→20, Canal `FillBonus` 0→%100, Sprinkler `WaterPerSecond` 10→60. **Sayılar geçici (G22).**
+- Yuvalar `Workspace/Map/StructureSlots`: `Pump_<ZoneId>`, `Canal_<ZoneId>` (bölgenin vahaya en yakın noktası, 6 stud içeride, ±8 stud yana), `Sprinkler_<ZoneId>` (bölge ortası), `Camel_1..3` (vahanın kuzeydoğusundaki `Oasis/Stable`). Yuva Part'ında `Level` attribute'u (0 = boş). Tamamlanan bölgenin bitkileri yuvalara 6 stud yaklaşmaz.
+- `StructureService`: `StructureAction` `{ SlotId, Level? }` → `{ Ok, SlotId, Level }` veya `{ Ok = false, Error }`. `Level` istemcinin gördüğü seviyedir, farklıysa ücretsiz `"Changed"` ret (iki oyuncu aynı anda yükseltirse ikincisi görmediği fiyatı ödemesin). Hatalar: `NotLoaded`, `ReadOnly`, `Invalid`, `TooFar`, `MaxLevel`, `ZoneNotComplete`, `Changed`, `NotEnough`, `Busy`, `Failed`. Oyuncu kilidi (0.5 sn) + yuva kilidi. `DataService:IsDesertReadOnly()` eklendi.
+- Kayıtta haritada olmayan veya bozuk yapılar uyarıyla atlanır, kayıttan silinmez. Yanlış `Kind` yuvanınkiyle düzeltilir.
+- **İşleyiciler:** `src/server/Services/Structures/<Kind>.luau` → `{ Init(service)?, Tick(structure, dt), OnChanged(structure)? }`. `structure`: `SlotId, Kind, Level, Stats, Slot, Position, ZoneId, Zone, Model, State`. Tick 1 sn'de bir, pcall'lı. Yardımcılar: `GetStructures(kind?)`, `GetStructure`, `GetSlot`, `AwardAll(amount)`, `StructureChanged` sinyali.
+- `ZoneService:AddAutoWater(zone, amount, origin, useRadius) -> (accepted, reason?)`. Yarıçapsız modda origin bölge kutusuna sıkıştırılır (fıskiye komşuya sınırdan döker). Sadece `PourPoint` yazılır, `PourSeq` artmaz: dalga yapıdan başlar, sıçrama/ıslak disk çıkmaz. 1'den küçük miktarı reddeder, kesirler işleyicide biriktirilir. Leaves vermez, ödül `AwardAll` ile.
+- İstemci: prompt'lar istemcide, tuş **F** / gamepad **Y**. Panel ekranın alt ortasında, Menu InputContext'i. Yeni toast'lar: "Move closer", "Only in your own desert", "Complete the zone first", "Already upgraded", "Built!", "Upgraded!".
+- Açık: yayında kalıcılık testine yapılar eklenmeli (5.6).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
-- [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri ve `LeafFraction` oyundan çıkıp girince geri geliyor mu (G02 test 5, G11)
+- [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
 - [ ] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl
 - [ ] **Enable Mesh / Image APIs** açık (Creator Dashboard > Configure > Settings veya Studio > Experience Settings > Security). Kapalıysa herkes düz yedek zemini görür (G15).
 - [ ] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `player_{UserId}`, `desert_{UserId}`
@@ -340,8 +350,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | **M3** | | | |
 | G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), sunucu karo parçalarından bağımsız | Opus 5.5 | ✅ bitti |
 | G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | ✅ bitti |
-| G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ⏳ sırada |
-| G18 | Pompa ve fıskiye | Sonnet 5.5 | bekliyor |
+| G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ✅ bitti |
+| G18 | Pompa ve fıskiye | Sonnet 5.5 | ⏳ sırada |
 | G19 | Deve taşıyıcı (NPC) | Sonnet 5.5 | bekliyor |
 | G20 | Kanal (dolum noktası) | Sonnet 5.5 | bekliyor |
 | G21 | Pasif gelir | Sonnet 5.5 | bekliyor |
