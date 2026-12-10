@@ -312,6 +312,17 @@ Workspace
 - İstemci: prompt'lar istemcide, tuş **F** / gamepad **Y**. Panel ekranın alt ortasında, Menu InputContext'i. Yeni toast'lar: "Move closer", "Only in your own desert", "Complete the zone first", "Already upgraded", "Built!", "Upgraded!".
 - Açık: yayında kalıcılık testine yapılar eklenmeli (5.6).
 
+### 5.5.14 Pompa ve fıskiye (G18'de kuruldu)
+- `Structures/Pump.luau`: kendi bölgesine yarıçapsız `WaterPerSecond × dt`, kabul edilen `AwardAll`. Bölge bitince durur.
+- `Structures/Sprinkler.luau`: tamamlanmış bölgeden kenar komşusu bitmemiş bölgelere eşit bölerek, ortak sınırdan döker. Bölgesi bitmemiş fıskiye sessizce bekler, bölge bitince başlar.
+- `ZonesConfig.GetNeighbors(def)`: kenar paylaşan bölgeler, Id sıralı, vaha yok.
+- Kesir birikimi `State`'te (pompa tek, fıskiye komşu başına), üst sınır 3 sn'lik su. Bölge veya komşu bitince sıfırlanır.
+- Yuva attribute'ları: `Working` (bool), `Status` (kısa İngilizce metin: "Working", "Zone complete", "No dry neighbors", "Complete this zone first"), fıskiyede `Targets` (komşu adları). Panelde `StatusLabel`.
+- Modeller: pompa taş kaide + depo + su çarkı + boru, fıskiye kaide + direk + dönen 4 kollu baş. Sunucu `Rotor` modeli ve `FxSpout` noktası kurar. İstemcide `StructureFxController` parçacıkları ve dönüşü `Working`'e ve kamera uzaklığına (220 stud) göre açar.
+- **Süre tablosu (geçici sayılarla):** L1 pompa (20/sn) Zone 5'i 4.5 dk, Zone 12'yi 71 dk, Zone 13'ü 90 dk, Zone 24'ü 18.8 saatte bitirir. L5 (125/sn) Zone 13'ü 14 dk, Zone 24'ü 3 saatte. L1'in geri ödemesi 41.7 dk (çalışırken).
+- **Ekonomi bulgusu (G22):** pompa sadece kendi bölgesini doldurup durduğu için Zone 1–9'da kendi fiyatını hiç geri ödemez. Elle döküm (M2 sonu ~523 su/sn) pompadan çok hızlı. Pompanın değeri pasif gelir, kalabalık çöl ve halka 3'tür.
+- **Performans sorunu:** 20 kaynak aynı anda çalışırken Studio istemcisi 39 fps (yapısız 60). Sebep her saniye 20 bölgeye karo yayını ve istemci yenilemesi → **G18b**. Sunucu tick'i ~10 ms/sn, şimdilik sorun değil.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -351,7 +362,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), sunucu karo parçalarından bağımsız | Opus 5.5 | ✅ bitti |
 | G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | ✅ bitti |
 | G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ✅ bitti |
-| G18 | Pompa ve fıskiye | Sonnet 5.5 | ⏳ sırada |
+| G18 | Pompa ve fıskiye | Sonnet 5.5 | ✅ bitti |
+| G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ⏳ sırada |
 | G19 | Deve taşıyıcı (NPC) | Sonnet 5.5 | bekliyor |
 | G20 | Kanal (dolum noktası) | Sonnet 5.5 | bekliyor |
 | G21 | Pasif gelir | Sonnet 5.5 | bekliyor |
