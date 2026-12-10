@@ -29,10 +29,21 @@ local GameConfig = {
 		Color3.fromRGB(130, 222, 92),
 	},
 	TileTweenTime = 0.4, -- bir karonun renk geçişi (sn)
-	TilePopHeight = 0.8, -- karonun "pop" yüksekliği (stud)
 	TileWaveSpeed = 60, -- döküm dalgasının yayılma hızı (stud/sn)
 	PourWaveTime = 0.5, -- döküm dalgasında en uzun gecikme (sn)
 	CompleteWaveTime = 1.2, -- tamamlanma dalgasının toplam süresi (sn)
+
+	-- Bölge zemini (G15, istemci): bölge başına tek low-poly EditableMesh yüzeyi.
+	-- Yükseklikler kum zemininin (Y = 0) üstündedir. Oyuncu kumda yürür, yüzey görseldir.
+	ZoneGround = {
+		MeshEnabled = true, -- false: her bölge yedek düz parçayla çizilir (yedek yol testi)
+		BaseHeight = 0.12, -- en alçak köşe; sunucu bitkileri bu yüksekliğe diker
+		HeightJitter = 0.22, -- köşe yüksekliği BaseHeight .. BaseHeight + bu
+		CornerJitter = 0.9, -- köşelerin yatay kayması (stud), kare kenarları kırar (< ZoneTileSize / 2)
+		Seed = 7331, -- köşe ve köşegen tohumu (dünya koordinatından; komşu bölgelerin kenarı aynı)
+		PopFlash = 0.45, -- dolan karo kısa süre bu oranda açık renge parlar
+		FallbackThickness = 0.2, -- yedek düz parçanın kalınlığı
+	},
 
 	-- Döküm efekti (G12, istemci, havuzlu): sıçrama + zeminde genişleyen ıslak disk.
 	PourFx = {

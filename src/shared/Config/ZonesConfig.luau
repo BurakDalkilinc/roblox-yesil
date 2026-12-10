@@ -53,4 +53,16 @@ function ZonesConfig.GetGridSize(): number
 	return GameConfig.ZoneCellSize // GameConfig.ZoneTileSize
 end
 
+-- Karonun dünya merkezi (X, Z). Index 1..G*G satır-sütun sırasıdır:
+-- satır dünya Z'si, sütun dünya X'i boyunca artar (G09 haritasıyla aynı, G15).
+-- Sunucu (dağıtım, yarıçap) ve istemci (zemin, öbekler) bu hesabı kullanır, haritadaki parçaları değil.
+function ZonesConfig.GetTileCenter(def: Zone, index: number): (number, number)
+	local g = ZonesConfig.GetGridSize()
+	local tile = GameConfig.ZoneTileSize
+	local half = GameConfig.ZoneCellSize / 2
+	local row, col = (index - 1) // g, (index - 1) % g
+	return def.Cell.X * GameConfig.ZoneCellSize - half + (col + 0.5) * tile,
+		def.Cell.Y * GameConfig.ZoneCellSize - half + (row + 0.5) * tile
+end
+
 return ZonesConfig

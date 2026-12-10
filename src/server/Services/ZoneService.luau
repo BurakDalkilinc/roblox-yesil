@@ -170,8 +170,7 @@ end
 local function buildPlants(zone: Model)
 	local id = zone:GetAttribute("ZoneId")
 	local bounds = zone:FindFirstChild("Bounds") :: BasePart?
-	local tiles = zone:FindFirstChild("Tiles")
-	if not id or not bounds or not tiles then
+	if not id or not bounds then
 		return
 	end
 	local existing = zone:FindFirstChild("Plants")
@@ -192,10 +191,9 @@ local function buildPlants(zone: Model)
 	local halfX = bounds.Size.X / 2 - GameConfig.PlantMargin
 	local halfZ = bounds.Size.Z / 2 - GameConfig.PlantMargin
 	local spacing2 = GameConfig.PlantMinSpacing ^ 2
-
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Include
-	rayParams.FilterDescendantsInstances = { tiles }
+	-- G15: zemin istemcide çizilen bir yüzeydir, sunucuda parça yok. Bitkiler yüzeyin en alçak
+	-- köşesine dikilir, böylece hiçbir yerde havada kalmaz.
+	local groundY = GameConfig.ZoneGround.BaseHeight
 
 	local placed: { Vector3 } = {}
 	local attempts = 0
@@ -212,8 +210,7 @@ local function buildPlants(zone: Model)
 			end
 		end
 		if ok then
-			local hit = workspace:Raycast(Vector3.new(world.X, bounds.Position.Y + bounds.Size.Y / 2, world.Z), Vector3.new(0, -bounds.Size.Y, 0), rayParams)
-			table.insert(placed, if hit then hit.Position else Vector3.new(world.X, 0.6, world.Z))
+			table.insert(placed, Vector3.new(world.X, groundY, world.Z))
 		end
 	end
 
@@ -246,24 +243,16 @@ local function getState(zone: Model): ZoneState?
 	if state then
 		return state
 	end
-	local tilesFolder = zone:FindFirstChild("Tiles")
-	if not tilesFolder then
+	-- G15: karo merkezleri haritadaki parçalardan değil, bölge tanımından hesaplanır.
+	local id = zone:GetAttribute("ZoneId")
+	local def = id and ZonesConfig.ById[id]
+	if not def then
 		return nil
 	end
 	local n = TileCodec.TileCount
 	local xs, zs = table.create(n, 0), table.create(n, 0)
-	local found = 0
-	for _, tile in tilesFolder:GetChildren() do
-		local index = tile:GetAttribute("Index")
-		if tile:IsA("BasePart") and type(index) == "number" and index >= 1 and index <= n then
-			xs[index] = tile.Position.X
-			zs[index] = tile.Position.Z
-			found += 1
-		end
-	end
-	if found ~= n then
-		warn("[ZoneService] karo sayısı beklenenden farklı:", zone.Name, found, n)
-		return nil
+	for index = 1, n do
+		xs[index], zs[index] = ZonesConfig.GetTileCenter(def, index)
 	end
 	state = { Fill = table.create(n, 0), X = xs, Z = zs, Count = n }
 	zoneStates[zone] = state
