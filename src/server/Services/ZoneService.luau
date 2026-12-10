@@ -488,6 +488,27 @@ local function publishTiles(zone: Model, state: ZoneState, chunks: { [number]: b
 	end
 end
 
+-- G18b: otomasyon suyunun henüz yayınlanmamış karo parçaları. Veri (karolar, Progress, kayıt) hemen
+-- güncellenir; parça attribute'ları bölge başına en çok GameConfig.AutoPublishInterval'da bir yazılır.
+-- Oyuncu dökümü ve tamamlanma bekleyenleri hemen yayınlar.
+type PendingPublish = { Chunks: { [number]: boolean }, Point: Vector3 }
+local pendingAuto: { [Model]: PendingPublish } = {}
+
+local function flushPending(zone: Model, pending: PendingPublish)
+	if pendingAuto[zone] ~= pending then
+		return -- bu arada oyuncu dökümü / tamamlanma / yükleme yayınladı
+	end
+	pendingAuto[zone] = nil
+	if not zone.Parent or zone:GetAttribute("Completed") == true then
+		return
+	end
+	local state = getState(zone)
+	if state then
+		zone:SetAttribute("PourPoint", pending.Point) -- istemci: otomasyon karoları dalgasız çizilir
+		publishTiles(zone, state, pending.Chunks)
+	end
+end
+
 local function fillAll(state: ZoneState)
 	for i = 1, state.Count do
 		state.Fill[i] = 1
@@ -551,6 +572,7 @@ local function restoreFromDesert(desertData)
 				then math.clamp(math.floor(saved.Progress), 0, target)
 				else 0
 			local completed = saved.Completed == true or progress >= target
+			pendingAuto[zone] = nil -- yükleme tüm parçaları yayınlar
 			zone:SetAttribute("PourPoint", nil) -- istemci: animasyonsuz çizim
 			if completed then
 				progress = target
@@ -612,7 +634,9 @@ function ZoneService:GetZoneAt(position: Vector3): Model?
 end
 
 -- Kabul edilmiş suyu karolara dağıtır, çöl verisine yazar, yayınlar ve gerekirse bölgeyi tamamlar.
--- splash = true: PourAmount / PourSeq de yazılır (oyuncu dökümü; istemci sıçrama + ıslak disk oynatır).
+-- splash = true: oyuncu dökümü. PourAmount / PourSeq de yazılır (istemci sıçrama + ıslak disk oynatır),
+-- karolar bekleyen otomasyon parçalarıyla birlikte hemen yayınlanır.
+-- splash = false: otomasyon. Karo yayını ertelenir (G18b, AutoPublishInterval); tamamlanma yine hemen.
 local function applyWater(zone: Model, state: ZoneState, q: number, point: Vector3, accepted: number, radius: number, splash: boolean)
 	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
@@ -631,19 +655,41 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 		DataService:MarkDesertDirty()
 	end
 
-	-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
-	zone:SetAttribute("PourPoint", point)
-	if splash then
-		zone:SetAttribute("PourAmount", accepted) -- G12: istemci efekt boyutu için
-		zone:SetAttribute("PourSeq", (zone:GetAttribute("PourSeq") or 0) + 1) -- aynı noktaya tekrar dökümde de tetikler
+	local chunks = {}
+	for _, i in changed do
+		chunks[TileCodec.ChunkOf[i]] = true
 	end
-	if not completed then
-		local chunks = {}
-		for _, i in changed do
-			chunks[TileCodec.ChunkOf[i]] = true
+	if splash or completed then
+		-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
+		zone:SetAttribute("PourPoint", point)
+		if splash then
+			zone:SetAttribute("PourAmount", accepted) -- G12: istemci efekt boyutu için
+			zone:SetAttribute("PourSeq", (zone:GetAttribute("PourSeq") or 0) + 1) -- aynı noktaya tekrar dökümde de tetikler
 		end
-		publishTiles(zone, state, chunks)
+		local pending = pendingAuto[zone]
+		pendingAuto[zone] = nil
+		if not completed then
+			if pending then
+				for k in pending.Chunks do
+					chunks[k] = true
+				end
+			end
+			publishTiles(zone, state, chunks)
+		end
+	else
+		-- Otomasyon: parçalar birikir, ilk bekleyen değişiklikten AutoPublishInterval sonra tek seferde yayınlanır.
+		local pending = pendingAuto[zone]
+		if not pending then
+			pending = { Chunks = {}, Point = point }
+			pendingAuto[zone] = pending
+			task.delay(GameConfig.AutoPublishInterval, flushPending, zone, pending)
+		end
+		for k in chunks do
+			pending.Chunks[k] = true
+		end
+		pending.Point = point
 	end
+	-- Progress hemen yazılır: sunucudaki tek doğru kaynaktır (AddWater/AddAutoWater okur), tabela ve HUD gösterir.
 	zone:SetAttribute("Progress", progress)
 	if completed then
 		completeZone(zone, true)
@@ -696,8 +742,8 @@ end
 -- useRadius = true: AddWater ile aynı PourRadius kuralı.
 -- Hedef, tamamlanma ve bonus AddWater ile aynıdır. Leaves VERMEZ ve TotalPoured'a dokunmaz:
 -- ödülü çağıran işleyici StructureService:AwardAll(accepted) ile verir.
--- Efekt: PourPoint yazılır (istemci dalgayı yapının konumundan başlatır), PourSeq / PourAmount yazılmaz
--- (her tick'te sıçrama ve ıslak disk çıkmaz).
+-- Efekt: PourSeq / PourAmount yazılmaz (her tick'te sıçrama ve ıslak disk çıkmaz). G18b: karo parçaları ve
+-- PourPoint bölge başına en çok AutoPublishInterval'da bir yayınlanır, Progress ve kayıt hemen güncellenir.
 -- Dönüş: kabul edilen su (tam sayı) ve 0 kabulde ret nedeni ("ZoneComplete", "NoDrySand", "Invalid").
 function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, useRadius: boolean): (number, string?)
 	if

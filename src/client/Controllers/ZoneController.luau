@@ -37,6 +37,11 @@ ZoneController.Stats = {
 	StepMaxMs = 0,
 }
 
+-- G18b: kalem kalem istemci maliyeti (birikimli saniye; Step ve Paint, içindeki Flush ve Tuft'u da kapsar). workspace.ZoneGround'a "Profile" = true yazılınca
+-- her saniye "Prof_<Kalem>" attribute'ları olarak yayınlanır (test aracı okur), kapalıyken maliyeti yok denecek kadar az.
+local Prof = { Refresh = 0, Decode = 0, Paint = 0, Step = 0, Flush = 0, Tuft = 0, Sign = 0, Refreshes = 0, Flushes = 0, Tufts = 0 }
+ZoneController.Prof = Prof
+
 -- Döküm efekti havuzu (G12) -------------------------------------------------
 -- Sıçrama ve ıslak disk nesneleri başlangıçta bir kez kurulur, her dökümde döngüsel yeniden kullanılır.
 local fxFolder: Folder? = nil
@@ -500,6 +505,7 @@ local function setupZone(zone: Model)
 		if not plan or tuftOf[i] then
 			return
 		end
+		local tp0 = os.clock()
 		local r = Random.new(zoneId * 100003 + i)
 		local reach = GameConfig.ZoneTileSize / 2 + tcfg.Overhang
 		local top = tileY[i]
@@ -540,6 +546,8 @@ local function setupZone(zone: Model)
 			spec(bloom, Vector3.new(fs, fs, fs), CFrame.new(fx, top + fs / 2 + 0.15, fz))
 		end
 		tuftOf[i] = made
+		Prof.Tuft += os.clock() - tp0
+		Prof.Tufts += 1
 	end
 
 	local levels = table.create(n, 0) -- sunucudan gelen seviye
@@ -570,7 +578,10 @@ local function setupZone(zone: Model)
 	local function flush()
 		if #writeIds > 0 then
 			if mesh then
+				local t0 = os.clock()
 				mesh:BatchSetValues(writeIds, writeColors)
+				Prof.Flush += os.clock() - t0
+				Prof.Flushes += 1
 			end
 			table.clear(writeIds)
 			table.clear(writeColors)
@@ -585,6 +596,7 @@ local function setupZone(zone: Model)
 	local tweenTime = GameConfig.TileTweenTime
 
 	local function step(now: number): boolean
+		local ts0 = os.clock()
 		for i, a in anim do
 			if now >= a.Start then
 				local from = a.From
@@ -611,10 +623,12 @@ local function setupZone(zone: Model)
 			end
 		end
 		flush()
+		Prof.Step += os.clock() - ts0
 		return animCount > 0
 	end
 
-	local function paint(i: number, level: number, delay: number?)
+	-- delay nil: anında boya (ilk çizim, kayıt yükleme, otomasyon). growTuft: dolan karonun öbeği büyüyerek çıkar.
+	local function paint(i: number, level: number, delay: number?, growTuft: boolean?)
 		local wasFull = shown[i] >= FULL
 		shown[i] = level
 		if not delay then
@@ -624,7 +638,7 @@ local function setupZone(zone: Model)
 			end
 			setColor(i, colorFor(i, level))
 			if level >= FULL then
-				addTuft(i, false)
+				addTuft(i, growTuft == true)
 			else
 				removeTuft(i)
 			end
@@ -650,22 +664,56 @@ local function setupZone(zone: Model)
 		fallbackPart.Color = GameConfig.SandColor:Lerp(GameConfig.GrassColors[1], ratio)
 	end
 
+	-- G18b: sadece AttributeChanged'in bildirdiği parçalar çözülür ve karşılaştırılır.
+	-- allDirty: ilk çizim ve tamamlanma (tüm karolar). playerPour: bu yenilemede oyuncu dökümü var (PourSeq).
+	local dirty: { [number]: boolean } = {}
+	local allDirty = true
+	local playerPour = false
+	local zoneCenter = ZonesConfig.GetCenter(def)
+
 	-- Hedef seviyeleri sunucu attribute'larından okur ve farkları çizer.
+	-- Dalga sadece oyuncu dökümünde ve tamamlanmada oynar. Otomasyon karoları (G18b) dalgasız, anında
+	-- boyanır: paylaşılan mesh'e her karede renk yazmak motor tarafında pahalıdır (mesh yeniden yüklenir).
 	local function refresh(instant: boolean)
 		local t0 = os.clock()
 		local completed = zone:GetAttribute("Completed") == true
-		if not completed then
-			for k = 1, TileCodec.ChunkCount do
+		local tiles: { number }
+		if allDirty or completed then
+			tiles = table.create(n)
+			for i = 1, n do
+				tiles[i] = i
+			end
+			if not completed then
+				for k = 1, TileCodec.ChunkCount do
+					TileCodec.DecodeChunk(zone:GetAttribute(TileCodec.AttrNames[k]), k, levels)
+				end
+			end
+		else
+			tiles = {}
+			for k in dirty do
 				TileCodec.DecodeChunk(zone:GetAttribute(TileCodec.AttrNames[k]), k, levels)
+				for _, i in TileCodec.ChunkTiles[k] do
+					table.insert(tiles, i)
+				end
 			end
 		end
+		allDirty = false
+		table.clear(dirty)
+		local byPlayer = playerPour
+		playerPour = false
+		Prof.Decode += os.clock() - t0
 		local origin = zone:GetAttribute("PourPoint")
-		local animate = not instant and typeof(origin) == "Vector3"
+		local animate = not instant and typeof(origin) == "Vector3" and (byPlayer or completed)
+		local growTufts = false
+		if not instant and not animate then
+			local cam = workspace.CurrentCamera
+			growTufts = cam ~= nil and (cam.CFrame.Position - zoneCenter).Magnitude <= GameConfig.AutoAnimDistance
+		end
 
 		local changed = {}
 		local maxDist = 0
 		local dists = {}
-		for i = 1, n do
+		for _, i in tiles do
 			local target = if completed then FULL else levels[i]
 			if target ~= shown[i] then
 				table.insert(changed, i)
@@ -676,6 +724,7 @@ local function setupZone(zone: Model)
 				end
 			end
 		end
+		local tp0 = os.clock()
 		for _, i in changed do
 			local target = if completed then FULL else levels[i]
 			local delay = nil
@@ -687,10 +736,14 @@ local function setupZone(zone: Model)
 					delay = math.min(dists[i] / GameConfig.TileWaveSpeed, GameConfig.PourWaveTime)
 				end
 			end
-			paint(i, target, delay)
+			paint(i, target, delay, growTufts)
 		end
 		flush()
-		ZoneController.Stats.RefreshMs = (os.clock() - t0) * 1000
+		local t1 = os.clock()
+		Prof.Paint += t1 - tp0
+		Prof.Refresh += t1 - t0
+		Prof.Refreshes += 1
+		ZoneController.Stats.RefreshMs = (t1 - t0) * 1000
 	end
 
 	-- Aynı karede gelen attribute değişikliklerini tek çizimde topla.
@@ -714,6 +767,7 @@ local function setupZone(zone: Model)
 	local fill = bar:WaitForChild("Fill") :: Frame
 	title.Text = if def then def.DisplayName else zone.Name
 	local function updateSign(instant: boolean)
+		local tg0 = os.clock()
 		-- Yüzde, tamamlanma hedefine göre (G10): %90 su = %100 / Complete.
 		local target = ZonesConfig.GetTarget(zone:GetAttribute("Required") or 1)
 		local progress = zone:GetAttribute("Progress") or 0
@@ -727,6 +781,7 @@ local function setupZone(zone: Model)
 		else
 			TweenService:Create(fill, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = size }):Play()
 		end
+		Prof.Sign += os.clock() - tg0
 	end
 
 	-- İlk çizim animasyonsuz
@@ -749,6 +804,7 @@ local function setupZone(zone: Model)
 			local seq = zone:GetAttribute("PourSeq") or 0
 			if seq ~= lastSeq then
 				lastSeq = seq
+				playerPour = true
 				local point = zone:GetAttribute("PourPoint")
 				if typeof(point) == "Vector3" then
 					playPourFx(point, zone:GetAttribute("PourAmount") or 1)
@@ -767,7 +823,16 @@ local function setupZone(zone: Model)
 			end
 			wasCompleted = now
 		end
-		if attr == "Completed" or string.sub(attr, 1, 5) == "Tiles" then
+		if attr == "Completed" then
+			allDirty = true
+			schedule()
+		elseif string.sub(attr, 1, 5) == "Tiles" then
+			local k = tonumber(string.sub(attr, 6))
+			if k and TileCodec.ChunkTiles[k] then
+				dirty[k] = true
+			else
+				allDirty = true
+			end
 			schedule()
 		end
 		if attr == "Progress" or attr == "Required" or attr == "Completed" then
@@ -784,6 +849,17 @@ function ZoneController:Start()
 	-- Zemin kurulumu yield eder (CreateMeshPartAsync); diğer controller'ları bekletmemek için ayrı iş parçacığında.
 	task.spawn(function()
 		buildAllGrounds()
+		task.spawn(function()
+			while true do
+				task.wait(1)
+				local folder = groundFolder
+				if folder and folder:GetAttribute("Profile") == true then
+					for key, value in Prof do
+						folder:SetAttribute("Prof_" .. key, value)
+					end
+				end
+			end
+		end)
 		local zones = workspace:WaitForChild("Map"):WaitForChild("Zones")
 		for _, zone in zones:GetChildren() do
 			task.spawn(setupZone, zone)

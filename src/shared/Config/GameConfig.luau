@@ -32,6 +32,12 @@ local GameConfig = {
 	TileWaveSpeed = 60, -- döküm dalgasının yayılma hızı (stud/sn)
 	PourWaveTime = 0.5, -- döküm dalgasında en uzun gecikme (sn)
 	CompleteWaveTime = 1.2, -- tamamlanma dalgasının toplam süresi (sn)
+	-- G18b: otomasyon suyu (pompa, fıskiye) karo yayınını bölge başına en çok bu aralıkta bir yapar (sn).
+	-- Veri ve kayıt hemen güncellenir; oyuncu dökümü ve tamamlanma bekleyen karoları hemen yayınlar.
+	AutoPublishInterval = 3,
+	-- G18b (istemci): otomasyon karoları dalgasız, anında boyanır. Kameraya bu mesafeden (stud) yakın
+	-- bölgelerde dolan karonun çimen öbeği yine büyüyerek çıkar, uzakta animasyonsuz.
+	AutoAnimDistance = 250,
 
 	-- Bölge zemini (G15, istemci): bölge başına tek low-poly EditableMesh yüzeyi.
 	-- Yükseklikler kum zemininin (Y = 0) üstündedir. Oyuncu kumda yürür, yüzey görseldir.
