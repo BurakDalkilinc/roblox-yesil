@@ -402,5 +402,6 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Çok oyunculu:** her oyuncu çöldeki otomasyon suyundan tam Leaves alır, kalabalık çöl daha kazançlıdır (bilerek). Denge tek oyuncuya göre yapılır.
 
 ### 9.3 Açık işler (M2'den)
+- **Kullanıcı gözlemi (2026-12-10, oyun denendi):** zaten yeşil olan yere dökünce su 16 stud yarıçaptaki başka kuru karolara gidiyor ve oyuncunun döktüğü yerde olmayan alanlar yeşilleniyor. İstenen: **sadece ayağın altındaki kuru yer ıslanır.** Öneri: ayağın altındaki karo doluysa döküm reddedilir (`NoDrySand`), su sadece ayağın hemen çevresine (ıslak disk boyutu, ~6–8 stud) yayılır, `PourRadius` buna göre küçülür. Tank Cart gibi büyük dökümler sığmazsa kapta kalır. G16'dan önce küçük bir görevle (Sonnet 5.5) yapılacak.
 - Kullanıcı testleri (7. bölümdeki liste): efektlere gözle bakmak, %90'daki son kuru karoları bulmak, telefonda FPS, 2 oyunculu test.
 - Halka 1 ~32 dk (hedef ~25), gerçek oynanıştan sonra tekrar bakılır.
