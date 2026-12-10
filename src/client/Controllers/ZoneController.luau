@@ -272,16 +272,26 @@ local function buildGroundMesh(defs: { any }, cornersOf: { [number]: { Vector3 }
 	local part: MeshPart? = nil
 	local colorIdsOf: { [number]: { number } } = {}
 	local ok, err = pcall(function()
+		-- G23b: motor köşeleri MeshPart'ın CFrame'ine göre olduğu gibi çizer (mesh'i ortalamaz). Köşeler bu
+		-- yüzden grubun sınır kutusu merkezine göre yerel yazılır ve parça o merkeze konur. Eskiden köşeler
+		-- dünya koordinatıyla yazılıyordu; 24 bölgelik tek mesh'in merkezi (0,0,0) olduğu için fark edilmedi,
+		-- 3 mesh'te (G23) zemin rengi öbeklerden 40–200 stud kaymış çiziliyordu.
 		local minV, maxV = Vector3.one * math.huge, -Vector3.one * math.huge
+		for _, def in defs do
+			for _, l in cornersOf[def.Id] do
+				minV, maxV = minV:Min(l), maxV:Max(l)
+			end
+		end
+		local origin = (minV + maxV) / 2
 		local W = GRID + 1
 		local n = TileCodec.TileCount
 		for _, def in defs do
-			-- Mesh'in yerel uzayı dünya uzayıdır; MeshPart sonra sınır kutusunun merkezine konur.
 			local positions = cornersOf[def.Id]
-			for _, l in positions do
-				minV, maxV = minV:Min(l), maxV:Max(l)
+			local localPositions = table.create(#positions)
+			for k, l in positions do
+				localPositions[k] = l - origin
 			end
-			local vids = mesh:BatchAdd(Enum.MeshAttribute.Vertex, positions)
+			local vids = mesh:BatchAdd(Enum.MeshAttribute.Vertex, localPositions)
 
 			local gx0 = def.Cell.X * GameConfig.ZoneCellSize / TILE - GRID / 2
 			local gz0 = def.Cell.Y * GameConfig.ZoneCellSize / TILE - GRID / 2
@@ -322,8 +332,7 @@ local function buildGroundMesh(defs: { any }, cornersOf: { [number]: { Vector3 }
 			CollisionFidelity = Enum.CollisionFidelity.Box,
 			RenderFidelity = Enum.RenderFidelity.Precise,
 		})
-		-- MeshPart, mesh'in sınır kutusunun merkezine yerleşir.
-		p.CFrame = CFrame.new((minV + maxV) / 2)
+		p.CFrame = CFrame.new(origin)
 		p.Anchored = true
 		p.CanCollide = false
 		p.CanTouch = false
