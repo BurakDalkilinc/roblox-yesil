@@ -44,33 +44,33 @@ Deneyim (experience) **2 place**'ten oluşur:
 | # | Kap | Oyundaki adı (`DisplayName`) | Kapasite (su) | Dolum süresi (sn) | Fiyat (🍃) |
 |---|---|---|---|---|---|
 | 1 | Kaşık | Spoon | 1 | 0.5 | başlangıç |
-| 2 | Bardak | Cup | 5 | 2 | 12 |
-| 3 | Şişe | Bottle | 15 | 3 | 300 |
-| 4 | Kova | Bucket | 50 | 4 | 1.000 |
-| 5 | Sulama Kabı | Watering Can | 150 | 5 | 5.000 |
-| 6 | Bidon | Jerrycan | 500 | 7 | 15.000 |
-| 7 | Varil | Barrel | 2.000 | 10 | 80.000 |
-| 8 | El Arabası Tankı | Tank Cart | 8.000 | 14 | 1.200.000 (M3'te alınır) |
+| 2 | Bardak | Cup | 4 | 1.5 | 10 |
+| 3 | Şişe | Bottle | 7 | 3 | 50 |
+| 4 | Kova | Bucket | 11 | 7 | 200 |
+| 5 | Sulama Kabı | Watering Can | 16 | 10 | 450 |
+| 6 | Bidon | Jerrycan | 22 | 13 | 900 |
+| 7 | Varil | Barrel | 29 | 16 | 1.600 |
+| 8 | El Arabası Tankı | Tank Cart | 36 | 19 | 2.600 |
 
-Fiyatlar G13'te simülasyonla kesinleşti. Kaynak `ContainersConfig`'tir, bu tablo özet.
+Fiyatlar G24'te simülasyonla kesinleşti (60 bölge, 150 su, ~2 saat; bkz. 5.5.21). Kaynak `ContainersConfig`'tir, bu tablo özet.
 
 Satın alınan kap kalıcıdır. Oyuncu sahip olduğu en iyi kabı otomatik kuşanır (ileride seçme eklenebilir).
 
 ### 4.2 Karakter geliştirmeleri (M2)
-Her birinin seviyeleri vardır, fiyat her seviyede 2x artar (G13: `PriceGrowth = 2`; taban fiyatlar Walk 200, Fill 200, Carry 500, Leaf 450).
-- **Yürüyüş hızı** (+%8 / seviye, maks 10)
-- **Dolum hızı** (dolum süresi -%7 / seviye, maks 10)
-- **Taşıma bonusu** (kapasite +%10 / seviye, maks 10)
-- **Yaprak çarpanı** (+%10 / seviye, maks 10)
+Her birinin seviyeleri vardır, fiyat her seviyede 1.6x artar (G24: `PriceGrowth = 1.6`; taban fiyatlar Walk 40, Fill 40, Carry 60, Leaf 80).
+- **Yürüyüş hızı** (+%6 / seviye, maks 5)
+- **Dolum hızı** (dolum süresi -%7 / seviye, maks 5)
+- **Taşıma bonusu** (kapasite +%10 / seviye, maks 5)
+- **Yaprak çarpanı** (+%8 / seviye, maks 5)
 
 ### 4.3 Bölgeler
 > M2'de yeniden tasarlandı (ayrıntılar 8.2). M1'deki "rastgele karo sırası" ve "kilit/komşu açma" kaldırılıyor.
-- **Elmas ızgara:** vaha merkez hücrededir, bölgeler aynı boyutta, **birbirine bitişik** kare hücrelerdir (aralarında boş alan yok). Halka = vahaya Manhattan uzaklığı: Halka 1 = 4 bölge, Halka 2 = 8 bölge, Halka 3 = 12 bölge (M3).
+- **Elmas ızgara:** vaha merkez hücrededir, bölgeler aynı boyutta, **birbirine bitişik** kare hücrelerdir (aralarında boş alan yok). Halka = vahaya Manhattan uzaklığı: Halka 1 = 4, 2 = 8, 3 = 12, 4 = 16, 5 = 20 bölge (toplam 60, G23).
 - Her bölge ince bir **karo ızgarasıdır** (öneri 20x20). Su döküldüğü yerde yayılır: oyuncunun bastığı nokta **anında** yeşillenir (ay temizleme hissi, bkz. 8.1).
 - **Kilit yok:** her bölgeye baştan dökülebilir. Gerilimi kilit değil mesafe yaratır.
-- Bölge, su ihtiyacının **%90'ı** dolunca tamamlanır (`CompletionThreshold`): kalan karolar da yeşillenir, bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
-- `Required` değerleri G13'te simülasyonla kesinleşti: 150, 550, 1.600, 2.800 / 6.000, 9.500, 18.000, 26.000, 38.000, 54.000, 72.000, 95.000. Yayından sonra **düşürülmez** (5.5.6).
-- **Döküm yarıçapı (G14, kuruldu):** su sadece döküm noktasının `PourRadius` (16 stud) mesafesindeki karolara gider. Oyuncu bölgenin içine yürümek zorundadır, kenardan tüm bölge doldurulamaz. Ayrıntı 5.5.10.
+- Bölge, su ihtiyacının **%90'ı** dolunca tamamlanır (`CompletionThreshold`): kalan karolar da yeşillenir, bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%40'ı** kadar Yaprak (çöldeki herkese, G24: `CompletionBonusRatio = 0.4`).
+- **Her bölge `Required = 150`** (G24, kullanıcı kararı 9.7). Yayından sonra **düşürülmez** (5.5.6).
+- **Döküm yarıçapı (G14, kuruldu):** su sadece döküm noktasının `PourRadius` (28 stud, G24) mesafesindeki karolara gider. Oyuncu bölgenin içine yürümek zorundadır, kenardan tüm bölge doldurulamaz. Ayrıntı 5.5.10.
 - `Required` değerinin tek kaynağı `ZonesConfig`'tir. ZoneService onu oradan okur.
 - Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
@@ -280,7 +280,7 @@ Workspace
 - G14 sonrası (yarıçap ile) yeniden ölçüm: toplam 94.4 dk, halka 1 ~32 dk, en uzun bölge 11.9 dk (5.5.10). Yukarıdaki G13 sayıları yarıçapsız modelindir.
 
 ### 5.5.10 Döküm yarıçapı (G14'te kuruldu)
-- `GameConfig.PourRadius = 16` (stud). `ZoneService` sadece karo merkezi döküm noktasına bu mesafedeki karoları aday alır (sıralama ve eşitlik kuralı aynı). Döküm noktası hâlâ sunucudaki karakterden alınıp `Bounds`'a sıkıştırılır, bölge dışında duran oyuncu için yarıçap sıkıştırılmış noktadan ölçülür.
+- `GameConfig.PourRadius = 16` (stud; **G24'te 28**, en büyük tek döküm 54 su bölge içinde sığar). `ZoneService` sadece karo merkezi döküm noktasına bu mesafedeki karoları aday alır (sıralama ve eşitlik kuralı aynı). Döküm noktası hâlâ sunucudaki karakterden alınıp `Bounds`'a sıkıştırılır, bölge dışında duran oyuncu için yarıçap sıkıştırılmış noktadan ölçülür.
 - Kabul edilen su = `min(floor(amount), hedef - Progress, floor(yarıçaptaki boş yer))`. Sığmayan su kapta kalır, Leaves sadece kabul edilen su için verilir. Kısmi kabulde toast yoktur.
 - `AddWater` dönüşü: `(accepted, point, reason)`. Kabul 0 ise `reason` = `"ZoneComplete"` (bölge bitti / hedef doldu), `"NoDrySand"` (yarıçapta boş yer yok) veya `"Invalid"`. `WaterService` `NoDrySand`'i bildirir, diğerlerini `ZoneComplete` diye. Toast: `"Move to dry sand"`.
 - Yarıçap kapsamı: tam daire ~50 karo, bölge kenarında ~25, köşede ~12. Zone 12'de Barrel + Carry 10 (4.000 su) ortada tamamen sığar, köşede ~3.000 sığar. Tank Cart (M3, 8.000 su, Carry ile 16.000) Zone 12'de ~67 karo ister: M3'te büyük dökümler birkaç dökümde bitecek veya yarıçap büyütülecek.
@@ -340,7 +340,7 @@ Workspace
 - Yuvalar, `Oasis/Stable` ve Camel kalktı. Yerleştirilen türler: Pump, Sprinkler, Canal (Canal'ın davranışı yok, "Coming soon"). Çöl `Version 3`, eski yuva kayıtları sessizce atılır.
 - `StructuresConfig`: `Footprint`, `MaxCount` (Pump 12, Sprinkler 8), `Levels[L]` = `Radius` + `WaterPerSecond`. Pump 50K, yarıçap 10→18, 20→125 su/sn. Sprinkler 400K, yarıçap 18→30, 40→200 su/sn. ×1.8 seviye fiyatı. **Geçici (G22).** `StructuresConfig.ValidatePlacement` istemci ve sunucuda aynı kural: bölge (taban alanın merkezi ve 4 ucu bir bölgede), `PlaceDistance`, çakışma, sınır, fiyat.
 - Model kurucular `Shared/Util/StructureModels.luau` (hayalet ve sunucu aynı modeli kullanır). Modeller `Map/Structures/<Id>`, `Persistent`.
-- `StructureAction`: `{Action="Place", Kind, X, Z, Yaw}` → `{Ok, Id, Level}`; `{Action="Upgrade", Id, Level?}`; `{Action="Remove", Id}` → `{Ok, Id, Refund}`. Hatalar: NotLoaded, ReadOnly, Invalid, Outside, TooFar, Overlap, Limit, MaxLevel, Changed, NotOwner, NotEnough, Busy, Failed. Kaldırma sadece kurana, harcamanın %50'si iade (Leaf Bonus'suz), panelde iki basışla onay.
+- `StructureAction`: `{Action="Place", Kind, X, Z, Yaw}` → `{Ok, Id, Level}`; `{Action="Upgrade", Id, Level?}`; `{Action="Remove", Id}` → `{Ok, Id, Refund}`. Hatalar: NotLoaded, ReadOnly, Invalid, Outside, TooFar, Overlap, Limit, MaxLevel, Changed, NotOwner, NotEnough, Busy, Failed. Kaldırma sadece kurana, harcamanın %50'si iade (**G24'te %100**, `RefundRatio = 1`, kullanıcı onayı; Leaf Bonus'suz), panelde iki basışla onay.
 - İşleyici `structure` alanları: `Id, Kind, Level, Stats, Position, Yaw, Radius, OwnerUserId, Model, State`. Sinyaller: `StructureChanged`, `StructureRemoved(id, kind)`. Sprinkler işleyicisi Pump'ınkini kullanır.
 - `ZoneService:AddAreaWater(center, radius, amount)`: dairenin değdiği bütün bölgelerin daire içindeki kuru karolarına, merkeze en yakından. Daire dolunca `"AreaFull"`, durum "Area complete". G18b seyrek yayını geçerli.
 - Yapı konunca taban alan + `PlantClearance` içindeki bitkiler silinir (kayıttan yüklemede de).
@@ -352,7 +352,7 @@ Workspace
 - `PipeService` (yeni). `StructureAction` isteklerinden `PlacePipe`/`RemovePipe`'ı devralır, kilit ortak. Yapı ve boru kimlikleri aynı ad alanında (`StructureService:NewId`).
 - `StructuresConfig.Pipe`: uzunluk 4–32 stud, 50 Leaves/stud, `SnapDistance` 1.5, `ConnectDistance` 2, `SourceRadius` 3, `MaxPipes` 150, `OasisX/Z` + `OasisWaterRadius` 18 (sunucu açılışta `WaterArea` ile karşılaştırır). **Sayılar geçici (G22).**
 - Kural tek yerde, `StructuresConfig.ResolvePipe` (istemci ve sunucu aynı). A bir uca yapışır ya da vaha kaynağında olmalı. B yakın uca yapışır. Sınırlar: harita, uzunluk, oyuncuya 60 stud, sudan geçmeme, `MaxPipes`, fiyat `ceil(uzunluk × 50)`.
-- İstekler: `{Action="PlacePipe", AX, AZ, BX, BZ}` → `{Ok, Id, AX, AZ, BX, BZ, Cost}` (yapışmış koordinatlar). `{Action="RemovePipe", Id}` → `{Ok, Id, Refund}` (kuran, %50). Hatalar: NotLoaded, ReadOnly, Invalid, NoStart, Outside, TooShort, TooLong, TooFar, Water, Limit, NotOwner, NotEnough, Busy, Failed.
+- İstekler: `{Action="PlacePipe", AX, AZ, BX, BZ}` → `{Ok, Id, AX, AZ, BX, BZ, Cost}` (yapışmış koordinatlar). `{Action="RemovePipe", Id}` → `{Ok, Id, Refund}` (kuran, G24'ten beri %100). Hatalar: NotLoaded, ReadOnly, Invalid, NoStart, Outside, TooShort, TooLong, TooFar, Water, Limit, NotOwner, NotEnough, Busy, Failed.
 - Ağ: her değişiklikte (aynı karedekiler toplanır) uçlar düğümlere birleşir, vaha düğümlerinden BFS yapılır. Kesişen hatlar birleşmez. Yapı, bağlı bir düğüm `Footprint + ConnectDistance` içindeyse bağlıdır. `Connected`: `structure.Connected` (işleyiciler), yapı modelinin attribute'u (istemci) ve boru modelinin (`Map/Pipes/<Id>`) attribute'u + rengi. Yazan: `StructureService:SetConnected`.
 - Pompa ve fıskiye bağlı değilse "Not connected", su dökmez. Kayıt: `desert.Pipes`, `Version` 3'te kaldı.
 - İstemci: boru modu `PlacementController`'da. Zincir döşeme, uca tıklayarak başlangıç seçme, Remove (iki basış), Done. Bağlı boru mavi, bağlısız gri, yapının bağlanma halkası (yeşil/turuncu), "Connected!" toast'u, panelde "Connect a pipe from the oasis". Placement context'ine `Done` (Enter / L1) ve `Remove` (X / Y). Mağazada Pipe kartı.
@@ -385,6 +385,26 @@ Workspace
 - Performans (60 bölge tamam, Studio): istemci parçası vahada 4.942, halka 5 ucunda 2.886 (gizlemesiz ~15.400 olurdu), 60 fps.
 - **Yürüme (vaha kenarından):** halka 4 merkezleri 208–302, halka 5 merkezleri 270–382 stud. Halka 5 ucuna boru 12 parça, 375 stud (~18.8K Leaves, mevcut fiyatla).
 - Açık (kullanıcı): mesh sınırlarına (Zone 25/26, 50/51) ve halka 5 bitkilerine gözle bakmak. Telefonda akış hissi (uzak tepe/bitki belirmesi). Kamera uzaklaşınca uzak bölgeler öbeksiz görünür.
+
+### 5.5.21 Denge (G24'te kuruldu)
+> Bu bölümdeki sayılar geçerlidir. 4.x ve 5.5.x'teki eski sayılarla çelişirse bu bölüm kazanır. Kaynak her zaman Config modülleridir.
+- **Bölgeler:** 60 bölgenin hepsi `Required = 150`. `CompletionBonusRatio = 0.4` (bonus 60). `PourRadius = 28`.
+- **Pasif gelir:** `RingIncome` kalktı, `GameConfig.ZoneIncome = 0.02` Leaves/sn her tamamlanmış bölge (60 bölgede 1.2/s). Küçük sayılar için `Format.Rate` (10'un altında en çok 2 ondalık): HUD, tabela "+0.02/s", mağaza ve yapı paneli.
+- **Kaplar:** 4.1 tablosu. **Geliştirmeler:** 4.2 (`MaxLevel 5`, eski kayıtlardaki 6–10 yüklemede 5'e iner).
+- **Deve:** taban 300, ×1.5 (300 … 1.518). Hız ×1.25, 1.4, 1.55, 1.7, 1.85.
+- **Yapılar** (`CostGrowth 1.6`, `RefundRatio 1`, `MaxCount` 12 / 8 / 4):
+  - **Pump:** 150 Leaves. Yarıçap/su: L1 28/0.3, L2 31/0.45, L3 34/0.6, L4 37/0.8, L5 40/1.
+  - **Sprinkler:** 400 Leaves. Yarıçap/su: L1 40/0.7, L2 42/1, L3 44/1.3, L4 46/1.6, L5 48/2.
+  - **Canal:** 500 Leaves. FillBonus 0.1, 0.25, 0.5, 0.75, 1.
+  - **Boru:** 2 Leaves/stud, `ConnectDistance 6`.
+  - Pompa birikimi en az 1 su (hız 1'in altında da döker).
+- **Simülasyon sonucu (temel oyuncu):** 60 bölge 106.7 dk. Farklı oyuncu tipleri 105–121 dk. En uzun bölge 4.9 dk (Zone 1). İlk alım 0.9 dk, alımlar arası en uzun boşluk 7.1 dk.
+- **Otomasyonun yeri:** halka 4–5'te kanal + elle oynamak bir bölgeyi 2.3–2.6 kat hızlandırır, halka 1'de elle daha hızlı. Asıl döngü yapıları bitmiş kümeden sonrakine taşımaktır (bu yüzden iade %100).
+- **Oyun içi ölçümler** simülasyonla ±%20 içinde. Halka 1'de elle +%19 (gerçek tur ~1 sn daha uzun, toplama etkisi ~+%8).
+- **Açık gözlemler:**
+  - Fıskiye L1 dairesi bölge köşelerinde ~17 su bırakır, oyuncu köşelere 5 tur atar. Cila önerisi: kuru yer ipucu veya L2+ köşelere uzanır.
+  - Mağazadaki kanal kartı en üst seviyenin bonusunu (+100%) gösteriyor.
+  - Gerçek oyuncu testinde bakılacaklar: tur ek süresi, son kuru karoları bulmak, oyuncunun kanalı fark edip kullanması, boru döşeme süresi.
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -432,8 +452,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
 | G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ✅ bitti |
 | G23 | Halka 4–5 haritası (36 bölge, toplam 60), harita genişletme, çok bölgede istemci performansı | Sonnet 5.5 | ✅ bitti |
-| G23b | Hata: yeşillenme biraz bozuldu (kullanıcı testi, G23 sonrası). Ayrıntı ve görev, G24'ten sonra kullanıcıyla netleşecek | Opus 5.5 | bekliyor |
-| G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ⏳ sırada |
+| G23b | Hata: yeşillenme biraz bozuldu (kullanıcı testi, G23 sonrası). Ayrıntı ve görev kullanıcıyla netleşecek | Opus 5.5 | ⏳ sırada (kullanıcıdan ayrıntı bekleniyor) |
+| G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ✅ bitti |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -524,7 +544,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Kapların kapasitesi küçülür:** en büyük kap bir bölgenin ~1/4'ünü doldurur. Her bölgeye birkaç sefer gerekir.
 - **Pasif gelir:** her tamamlanmış bölge **aynı, küçük** miktarı verir (halka farkı yok). Ana para su dökmekten gelir.
 - **Otomasyonun rolü:** uzak bölgeler için yardım. Yakın bölgeleri elle bitirmek daha hızlıdır. Dış halkalara yaya taşımak çok uzun sürer, orada boru + fıskiye/kanal asıl yol olur. Deve de yürümeyi kısaltır.
-- Bölge bonusu (`CompletionBonusRatio`), geliştirmeler, yapı/boru/deve fiyatları, `ConnectDistance` ve Tank Cart G24'te bu çerçeveye göre kurulur.
+- Bölge bonusu (`CompletionBonusRatio`), geliştirmeler, yapı/boru/deve fiyatları, `ConnectDistance` ve Tank Cart G24'te bu çerçeveye göre kurulur. **Kuruldu, bkz. 5.5.21.** Ek kullanıcı kararı (G24 sırasında): yapı ve boru kaldırınca iade %100.
 
 ### 9.8 Kullanıcı testi (2026-12-11, G23 sonrası)
 - **Hata:** "Yerlerin yeşile dönmesi biraz bozulmuş." Ayrıntı henüz yok. Şüpheliler: G23'ün öbek gizleme/yeniden kurma kodu (`ZoneController`), 3 mesh'e bölünme, G18b'nin seyrek yayını. G24'ten sonra kullanıcıdan ne gördüğü (hangi bölge, döküm mü otomasyon mu, renk mi öbek mi, ekran görüntüsü) alınıp **G23b** yazılacak.
