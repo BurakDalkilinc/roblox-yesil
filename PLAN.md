@@ -185,8 +185,9 @@ Workspace
   Upgrades = { WalkSpeed = 0, FillSpeed = 0, Carry = 0, LeafBonus = 0 }, Stats = { TotalPoured = 0 } }
 
 -- desert_<UserId>  (host'un çölü)
-{ Version = 2, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } },
-  Structures = { ["<SlotId>"] = { Kind = "Pump", Level = 1 } } }  -- G17, Version artmaz (alan zaten vardı)
+{ Version = 3, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } },
+  Structures = { ["<Id>"] = { Kind, Level, X, Z, Yaw, OwnerUserId, Spent } },  -- G19 (v2 yuva kayıtları atılır)
+  Pipes = { ["<Id>"] = { AX, AZ, BX, BZ, OwnerUserId, Spent } } }  -- G20, Version artmaz (reconcile ekler)
 -- G10: oyuncu ve çöl sürümleri ayrı (PLAYER_DATA_VERSION = 1, DESERT_DATA_VERSION = 2)
 ```
 
@@ -331,6 +332,18 @@ Workspace
 - `ZoneController.Prof`: `workspace.ZoneGround`'a `Profile = true` yazılınca `Prof_*` ölçüm attribute'ları yayınlanır (teşhis kancası).
 - Açık: sunucuda `applyWater` her çağrıda 800 karakterlik kayıt metni üretiyor (tick ~10 ms/sn). Gerekirse kayıt anında tembel kodlanır.
 
+### 5.5.16 Serbest yerleştirme (G19'da kuruldu)
+- Yuvalar, `Oasis/Stable` ve Camel kalktı. Yerleştirilen türler: Pump, Sprinkler, Canal (Canal'ın davranışı yok, "Coming soon"). Çöl `Version 3`, eski yuva kayıtları sessizce atılır.
+- `StructuresConfig`: `Footprint`, `MaxCount` (Pump 12, Sprinkler 8), `Levels[L]` = `Radius` + `WaterPerSecond`. Pump 50K, yarıçap 10→18, 20→125 su/sn. Sprinkler 400K, yarıçap 18→30, 40→200 su/sn. ×1.8 seviye fiyatı. **Geçici (G22).** `StructuresConfig.ValidatePlacement` istemci ve sunucuda aynı kural: bölge (taban alanın merkezi ve 4 ucu bir bölgede), `PlaceDistance`, çakışma, sınır, fiyat.
+- Model kurucular `Shared/Util/StructureModels.luau` (hayalet ve sunucu aynı modeli kullanır). Modeller `Map/Structures/<Id>`, `Persistent`.
+- `StructureAction`: `{Action="Place", Kind, X, Z, Yaw}` → `{Ok, Id, Level}`; `{Action="Upgrade", Id, Level?}`; `{Action="Remove", Id}` → `{Ok, Id, Refund}`. Hatalar: NotLoaded, ReadOnly, Invalid, Outside, TooFar, Overlap, Limit, MaxLevel, Changed, NotOwner, NotEnough, Busy, Failed. Kaldırma sadece kurana, harcamanın %50'si iade (Leaf Bonus'suz), panelde iki basışla onay.
+- İşleyici `structure` alanları: `Id, Kind, Level, Stats, Position, Yaw, Radius, OwnerUserId, Model, State`. Sinyaller: `StructureChanged`, `StructureRemoved(id, kind)`. Sprinkler işleyicisi Pump'ınkini kullanır.
+- `ZoneService:AddAreaWater(center, radius, amount)`: dairenin değdiği bütün bölgelerin daire içindeki kuru karolarına, merkeze en yakından. Daire dolunca `"AreaFull"`, durum "Area complete". G18b seyrek yayını geçerli.
+- Yapı konunca taban alan + `PlantClearance` içindeki bitkiler silinir (kayıttan yüklemede de).
+- İstemci: `PlacementController`, `Placement` InputContext ve ekranı. Bilgisayarda fare + tık, R döndürür, Q/Esc iptal. Telefonda Place/Rotate/Cancel düğmeleri Pour'un yerinde. Mağazada "Structures" sekmesi.
+- Açık (kullanıcı, telefon): ilk "Place" dokunuşunda bir kez görülen iptal, dünyaya dokunarak onay, FPS.
+- G22 notu: erken bölgelerde daire saniyeler içinde dolar. Yapı başına "işi bitirme süresi" ve kaldır–yeniden kur döngüsü (%50 kayıp) birlikte düşünülmeli.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -372,8 +385,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ✅ bitti |
 | G18 | Pompa ve fıskiye | Sonnet 5.5 | ✅ bitti |
 | G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ✅ bitti |
-| G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ⏳ sırada |
-| G20 | Boru: oyuncu vahadan boru döşer, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | bekliyor |
+| G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ✅ bitti |
+| G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ⏳ sırada |
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | bekliyor |
 | G22 | Pasif gelir, bütün bölgeler 150 su ve buna göre bütün ekonomi, M3 test turu | Opus 5.5 | bekliyor |
 
