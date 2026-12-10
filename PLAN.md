@@ -117,6 +117,7 @@ ReplicatedStorage
     PourRequest   (RemoteEvent)  istemci -> sunucu
     BuyContainer  (RemoteFunction) istemci -> sunucu
     BuyUpgrade    (RemoteFunction) istemci -> sunucu (G11)
+    StructureAction (RemoteFunction) istemci -> sunucu: yapı kur / yükselt (G17)
     Notify        (RemoteEvent)  sunucu -> istemci (bildirim / efekt)
 
 ServerScriptService
@@ -142,7 +143,7 @@ StarterGui
 
 Workspace
   Map
-    Ground (Folder)  600x600 kum zemini, tepeler, kayalar
+    Ground (Folder)  720x720 kum zemini (G16), tepeler, kayalar
     Oasis (Model)    içinde "WaterArea" (silindir, dolum bölgesi, CanCollide=false, saydam)
     Zones (Folder)
       Zone_1 (Model)  (G15'ten beri karo parçası yok; karo merkezi ZonesConfig.GetTileCenter ile hesaplanır)
@@ -152,7 +153,7 @@ Workspace
                       Attributes: ZoneId, Ring, Required, Progress, Completed,
                                   Tiles1..Tiles16 (karo durumu, G10), PourPoint (son döküm noktası, G10),
                                   PourAmount, PourSeq (son dökümün miktarı ve sayacı, G12)
-      Zone_2 ... Zone_12
+      Zone_2 ... Zone_24 (halka 3 = 13..24, G16)
       (istemcide) Zone_X/Tufts, Zone_X/Plants, yedekte Zone_X/GroundFallback
     ZoneGround (Folder, sadece istemcide, G15) > Ground1 (MeshPart, ortak EditableMesh)
     Shop (Model)    vahanın güneyinde, ProximityPrompt ile açılır
@@ -184,7 +185,8 @@ Workspace
   Upgrades = { WalkSpeed = 0, FillSpeed = 0, Carry = 0, LeafBonus = 0 }, Stats = { TotalPoured = 0 } }
 
 -- desert_<UserId>  (host'un çölü)
-{ Version = 2, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } }, Structures = {} }
+{ Version = 2, Zones = { ["1"] = { Progress = 0, Completed = false, Tiles = "" } },
+  Structures = { ["<SlotId>"] = { Kind = "Pump", Level = 1 } } }  -- G17, Version artmaz (alan zaten vardı)
 -- G10: oyuncu ve çöl sürümleri ayrı (PLAYER_DATA_VERSION = 1, DESERT_DATA_VERSION = 2)
 ```
 
@@ -291,6 +293,15 @@ Workspace
 - Performans (Studio, 12 bölge tamam): istemci parçası 7.518 → 2.719. EditableMesh ~4–5 MB. Zemin kurulumu bir kez 77–97 ms, döküm başına güncelleme < 0.2 ms. 24 bölge tahmini: ~4.600 parça, ~8–10 MB.
 - Açık (kullanıcı): telefonda mesh geliyor mu (`ground mesh failed` uyarısı), FPS ve leke kenarının görünüşü. Yayında **Enable Mesh / Image APIs** açılmalı (5.6).
 
+### 5.5.12 Halka 3 (G16'da kuruldu)
+- Zone 13–24, `Ring = 3`. Hücreler: 13 (3,0), 14 (2,1), 15 (1,2), 16 (0,3), 17 (-1,2), 18 (-2,1), 19 (-3,0), 20 (-2,-1), 21 (-1,-2), 22 (0,-3), 23 (1,-2), 24 (2,-1). Modeller Zone_5 klonu, `Tiles` klasörü yok.
+- `Required` **geçici** (G22 kesinleştirir): 120K, 150K, 190K, 240K, 300K, 380K, 480K, 600K, 750K, 950K, 1.2M, 1.5M.
+- `PlantSets[3]`: Count 16–22, SizeScale 1.6, Palm ve FruitTree ağırlıklı. `Ground/Sand` 720x720, tepe/kaya çakışması yok.
+- Eski 12 bölgelik kayıtlar `reconcile` ile 24 bölgeye tamamlanır, `Version` aynı.
+- Yürüme (vaha kenarından): çapraz bölgelerin merkezi ~161, düz bölgelerin (13, 16, 19, 22) merkezi ~222, en uzak köşe ~265 stud.
+- Performans (Studio, 24 bölge tamam): istemci 5.680 parça, zemin tek mesh (24/24), kurulum 311 ms, döküm güncellemesi 0.42 ms. Telefon ölçülmedi.
+- Not: `ZoneSignMaxDistance = 90`, aynı anda 2–4 tabela görünebilir (cila).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri ve `LeafFraction` oyundan çıkıp girince geri geliyor mu (G02 test 5, G11)
@@ -328,8 +339,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G14 | Döküm yarıçapı: su sadece döküm noktası çevresine gider | Sonnet 5.5 | ✅ bitti |
 | **M3** | | | |
 | G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), sunucu karo parçalarından bağımsız | Opus 5.5 | ✅ bitti |
-| G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | ⏳ sırada |
-| G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | bekliyor |
+| G16 | Halka 3 haritası (12 bölge), `PlantSets[3]`, geçici `Required` | Sonnet 5.5 | ✅ bitti |
+| G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ⏳ sırada |
 | G18 | Pompa ve fıskiye | Sonnet 5.5 | bekliyor |
 | G19 | Deve taşıyıcı (NPC) | Sonnet 5.5 | bekliyor |
 | G20 | Kanal (dolum noktası) | Sonnet 5.5 | bekliyor |
