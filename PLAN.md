@@ -412,7 +412,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye dairesini sular | Opus 5.5 | ✅ bitti |
 | G20 | Boru: oyuncu vahadan boru döşer, pompa, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | ✅ bitti |
 | G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | ✅ bitti |
-| G22 | Pasif gelir, bütün bölgeler 150 su ve buna göre bütün ekonomi, M3 test turu | Opus 5.5 | bekliyor |
+| G22 | Pasif gelir ve M3 test turu (denge yok) | Sonnet 5.5 | ⏳ sırada |
+| G23 | Denge: bütün bölgeler 150 su, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey) | Opus 5.5 | bekliyor (kullanıcı sonra karar verecek) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -490,6 +491,10 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Konduğu yerin çevresindeki **daireyi** sular. Su **dairenin dışına taşmaz**: daire dolunca yapı durur. Daire birden çok bölgeye denk geliyorsa sadece dairenin içinde kalan karolar sulanır.
   - Pompa ile fıskiyenin farkı (yarıçap, hız, fiyat) G19'da önerilir, G22'de kesinleşir.
   - Yapılar çöle aittir (9.2'deki kural aynı), yükseltme yerinde yapılır.
+
+### 9.5 Denge ayrıldı (2026-12-11, kullanıcı kararı)
+- G22 sadece pasif gelir ve M3 test turudur. Bütün denge işi (150 su, kap/geliştirme/yapı/boru/deve fiyatları, pasif gelir miktarları, `ConnectDistance` vb.) **G23**'e taşındı. Kullanıcı dengeyi sonra düşünecek, G23 o zaman planlanır.
+- Kodda ve bu planda "geçici, G22" yazan sayıların hepsi artık G23'ün işidir.
 
 ### 9.3 Açık işler (M2'den)
 - **Kullanıcı gözlemi (2026-12-10, oyun denendi):** zaten yeşil olan yere dökünce su 16 stud yarıçaptaki başka kuru karolara gidiyor ve oyuncunun döktüğü yerde olmayan alanlar yeşilleniyor. İstenen: **sadece ayağın altındaki kuru yer ıslanır.** Öneri: ayağın altındaki karo doluysa döküm reddedilir (`NoDrySand`), su sadece ayağın hemen çevresine (ıslak disk boyutu, ~6–8 stud) yayılır, `PourRadius` buna göre küçülür. Tank Cart gibi büyük dökümler sığmazsa kapta kalır. Kullanıcı kararı: şimdilik böyle kalır, son cila aşamasında tekrar düşünülür.
