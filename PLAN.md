@@ -47,15 +47,17 @@ Deneyim (experience) **2 place**'ten oluşur:
 | 2 | Bardak | Cup | 5 | 2 | 12 |
 | 3 | Şişe | Bottle | 15 | 3 | 300 |
 | 4 | Kova | Bucket | 50 | 4 | 1.000 |
-| 5 | Sulama Kabı | Watering Can | 150 | 5 | 6.000 |
-| 6 | Bidon | Jerrycan | 500 | 7 | 35.000 |
-| 7 | Varil | Barrel | 2.000 | 10 | 200.000 |
-| 8 | El Arabası Tankı | Tank Cart | 8.000 | 14 | 1.500.000 |
+| 5 | Sulama Kabı | Watering Can | 150 | 5 | 5.000 |
+| 6 | Bidon | Jerrycan | 500 | 7 | 15.000 |
+| 7 | Varil | Barrel | 2.000 | 10 | 80.000 |
+| 8 | El Arabası Tankı | Tank Cart | 8.000 | 14 | 1.200.000 (M3'te alınır) |
+
+Fiyatlar G13'te simülasyonla kesinleşti. Kaynak `ContainersConfig`'tir, bu tablo özet.
 
 Satın alınan kap kalıcıdır. Oyuncu sahip olduğu en iyi kabı otomatik kuşanır (ileride seçme eklenebilir).
 
 ### 4.2 Karakter geliştirmeleri (M2)
-Her birinin seviyeleri vardır, fiyat her seviyede ~1.6x artar.
+Her birinin seviyeleri vardır, fiyat her seviyede 2x artar (G13: `PriceGrowth = 2`; taban fiyatlar Walk 200, Fill 200, Carry 500, Leaf 450).
 - **Yürüyüş hızı** (+%8 / seviye, maks 10)
 - **Dolum hızı** (dolum süresi -%7 / seviye, maks 10)
 - **Taşıma bonusu** (kapasite +%10 / seviye, maks 10)
@@ -67,7 +69,8 @@ Her birinin seviyeleri vardır, fiyat her seviyede ~1.6x artar.
 - Her bölge ince bir **karo ızgarasıdır** (öneri 20x20). Su döküldüğü yerde yayılır: oyuncunun bastığı nokta **anında** yeşillenir (ay temizleme hissi, bkz. 8.1).
 - **Kilit yok:** her bölgeye baştan dökülebilir. Gerilimi kilit değil mesafe yaratır.
 - Bölge, su ihtiyacının **%90'ı** dolunca tamamlanır (`CompletionThreshold`): kalan karolar da yeşillenir, bitkiler/ağaçlar çıkar, bonus = ihtiyacın **%50'si** kadar Yaprak (çöldeki herkese).
-- `Required` değerleri G09'da geçici olarak girilir, G13'te simülasyonla kesinleşir. (M1 değerleri: 150 / 1.000 / 5.500 artık geçerli değil.)
+- `Required` değerleri G13'te simülasyonla kesinleşti: 150, 550, 1.600, 2.800 / 6.400, 9.500, 18.000, 26.000, 38.000, 54.000, 72.000, 95.000. Yayından sonra **düşürülmez** (5.5.6).
+- **Döküm yarıçapı (G14):** su sadece döküm noktasının `PourRadius` mesafesindeki karolara gider. Oyuncu bölgenin içine yürümek zorundadır, kenardan tüm bölge doldurulamaz.
 - `Required` değerinin tek kaynağı `ZonesConfig`'tir. ZoneService onu oradan okur.
 - Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
@@ -245,13 +248,21 @@ Workspace
 ### 5.5.8 Yeşillenme efektleri ve bitkiler (G12'de kuruldu)
 - **Hepsi istemcide** (`ZoneController`), su/Leaves/karo hesabına dokunmaz. `AddWater` her dökümde `PourAmount` (kabul edilen su) ve `PourSeq` (sayaç) attribute'larını da yazar. Tetikleyici `PourSeq`'tir, çünkü aynı yerde durup dökünce `PourPoint` değişmez ve `AttributeChanged` ateşlenmez. Efekt herkese görünür, yeni Remote yok.
 - **Döküm efekti** (`GameConfig.PourFx`): sıçrama (`ParticleEmitter`) + zeminde genişleyip solan koyu disk (yarıçap = min(14, 3 + 0.6×√su)). 8+8 nesnelik havuz, döngüsel yeniden kullanım. Karo değişmese de görünür (uzak bölgede ilerleme hissi).
-- **Çimen öbekleri** (`GameConfig.Tufts`): her bölgenin karoları `ZoneId` tohumlu karıştırılır, ilk 120 karo bir öbek (basık yarı gömülü Ball), bunların 24'ü ek çiçek alır = **144 parça/bölge** (bütçe 150, tamamlanmış bölgede de aynı). Öbek merkezi karo sınırını en çok 1.6 stud aşar. Seçim lekenin kenarına bakmaz (kenar sürekli kayar). Karo dolunca büyüyerek çıkar, kayıt yükleme / sonradan giren animasyonsuz. Klasör: istemcide `Zone_X/Tufts`, sunucuya ve kayda girmez. G14'te tek yüzeye geçilince kaldırılabilir.
+- **Çimen öbekleri** (`GameConfig.Tufts`): her bölgenin karoları `ZoneId` tohumlu karıştırılır, ilk 120 karo bir öbek (basık yarı gömülü Ball), bunların 24'ü ek çiçek alır = **144 parça/bölge** (bütçe 150, tamamlanmış bölgede de aynı). Öbek merkezi karo sınırını en çok 1.6 stud aşar. Seçim lekenin kenarına bakmaz (kenar sürekli kayar). Karo dolunca büyüyerek çıkar, kayıt yükleme / sonradan giren animasyonsuz. Klasör: istemcide `Zone_X/Tufts`, sunucuya ve kayda girmez. G15'te tek yüzeye geçilince kaldırılabilir.
 - **Tamamlanma:** `ZoneController` `Completed` attribute'unun canlı değişimini dinler (`PourPoint` doluysa canlı): bölge ortasında yaprak + ışıltı patlaması, bitkiler küçükten büyür. `Notify`'ı hâlâ sadece HUD dinler.
 - **Bitkiler:** `PlantsPerZone` kalktı, yerine `GameConfig.PlantSets[ring]` (`Count`, `Weights`, `SizeScale`). Halka 1: Tree/Bush/Flower, 1x. Halka 2: ayrıca Palm ve FruitTree, 1.35x. Halka 3 için `[3]` eklenir. Tür seçimi tohumlu (ağırlıklı).
 - **Bonus bildirimi:** `ZoneCompleted` artık her oyuncuya `FireClient` ile kendi aldığı (Leaf Bonus uygulanmış) `AwardLeaves` değeriyle gider. Yük şeması aynı.
 - **Karo yüksekliği:** G09'daki 0.2–0.6 basamaklar uzaktan kesik çizgi veriyordu, tüm karolar 0.2–0.34 aralığına sıkıştırıldı.
 - **Parça bütçesi (12 bölge tamam, istemci):** karo 4.800 + öbek 1.728 + bitki 729 = 7.518 (G09: 5.070, +2.448). Heartbeat 0.35 ms, bellek 2.291 MB (Studio). Telefon FPS'i hâlâ ölçülmedi.
 - Gerçek 2 oyunculu testte (sonradan giren) öbek ve bitkilerin animasyonsuz kurulması tekrar kontrol edilmeli (G12'de `Start()` ikinci kez çağrılarak simüle edildi).
+
+### 5.5.9 M2 dengesi (G13'te kuruldu)
+- Simülasyon (repo dışında, Config dosyalarından okur): tur = dolum + 0.1 + 2 × mesafe / hız + `PourCooldown` + 1.5 sn. Oyuncu bölgenin en yakın kenarı ile yeşil cephenin ortasında döker. Açgözlü satın alma (biriktirme süresi + fiyat / gelir artışı). Bölge sırası 1 → 12.
+- Ölçülen mesafeler (su kenarından, stud): halka 1 en yakın kenar 22 / orta 62; halka 2 köşegen 39 / 95; halka 2 düz (5, 7, 9, 11) 102 / 142.
+- Sonuç: Cup 1.3 dk, halka 1 28.8 dk (hedef ~25, Zone 5'i 12 dk altında tutmak için kabul edildi), 12 bölge 87.2 dk, en uzun bölge 11.6 dk (Zone 5), ortalama alım aralığı 2.2 dk, karo/döküm 2.7–22.
+- Kap alımları (dk): Cup 1.3, Bottle 8, Bucket 16, Watering Can 29, Jerrycan 48, Barrel 68. Tank Cart M3'e kalır.
+- M2 sonunda oyuncu: Barrel, geliştirmeler 8/9/8/8, gelir ~31.500 Leaves/dk, elde ~256K Leaves. Model sabitlerine duyarlılık: toplam 79–98 dk.
+- Mağazada Fill Speed seviye 0'da "0%" yazar (G13 düzeltmesi).
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
@@ -285,14 +296,16 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ✅ bitti |
 | G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | ✅ bitti |
 | G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | ✅ bitti |
-| G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | ⏳ sırada |
-| G14 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
+| G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | ✅ bitti |
+| G14 | Döküm yarıçapı: su sadece döküm noktası çevresine gider | Sonnet 5.5 | ⏳ sırada |
+| G15 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
 **M1 durumu: ✅ tamamlandı** (2026-12-10). Kullanıcının yapacağı açık işler:
 - [ ] Yayınlama ve 5.6'daki yayın testleri
 - [ ] 2 oyunculu test: Studio'da **Test** sekmesi > **Clients and Servers** > oyuncu sayısı 2 > **Start** (MCP araçları bunu başlatamıyor). Kontrol: ortak ilerleme, bonusun ikisine de gelmesi, sonradan girenin yeşil karoları görmesi.
+- [ ] (G13) Efektlere gözle bak: sıçrama, ıslak disk, çimen öbekleri, tamamlanma kutlaması (MCP ekran görüntüsünde 3D sahne siyah çıktı)
 - [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza (G11'den Upgrades sekmesi, `"10 / 10"` gibi küçük etiketler) ve (G09'dan) 4.800 karolu haritada FPS
 - [ ] (G10) 2 oyunculu testte ayrıca: iki oyuncu aynı bölgenin farklı yerlerine döküyor, ikisi de iki lekeyi görüyor
 
@@ -321,9 +334,11 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Geliştirme formülleri (G11):** yürüyüş hızı = taban × (1 + 0.08 × seviye); dolum süresi = taban × 0.93^seviye; kapasite = floor(taban × (1 + 0.10 × seviye)); Leaves çarpanı = 1 + 0.10 × seviye. Fiyat = taban fiyat × 1.6^seviye. Taban fiyatları G13 belirler.
 - **Veri ve görüntü ayrıdır (2026-12-10):** Sunucudaki karo ızgarası suyun hesabı, kaydı ve ağ yayını içindir, oyuncu onu görmez. İstemci aynı veriyi istediği gibi çizebilir. Kare karo görüntüsü kalıcı değildir:
   - **G12:** yeşillenen karoların üstüne sınırlarını aşan çimen öbekleri ve çiçekler konur, leke kenarları doğal görünür.
-  - **G14 (ileride):** her bölgenin zemini tek bir low-poly üçgen yüzey (EditableMesh) olur, üçgenler sulandıkça çimene döner. 4.800 parçayı 12 yüzeye indirir, telefon performansına da yarar. Telefon FPS testi kötü çıkarsa M2 sonunda, iyi çıkarsa M4'te (cila) yapılır. Roblox Terrain ve daha küçük karolar düşünüldü ama seçilmedi: Terrain'in gerçekçi görüntüsü low-poly tarza uymuyor, küçük karolar parça sayısını 4 katına çıkarıyor.
+  - **G15 (ileride, eski adı G14):** her bölgenin zemini tek bir low-poly üçgen yüzey (EditableMesh) olur, üçgenler sulandıkça çimene döner. 4.800 parçayı 12 yüzeye indirir, telefon performansına da yarar. Telefon FPS testi kötü çıkarsa M2 sonunda, iyi çıkarsa M4'te (cila) yapılır. Roblox Terrain ve daha küçük karolar düşünüldü ama seçilmedi: Terrain'in gerçekçi görüntüsü low-poly tarza uymuyor, küçük karolar parça sayısını 4 katına çıkarıyor.
   - Bu yüzden G10'daki karo verisi, çizim yönteminden bağımsız tasarlanmalıdır.
 - **Uzak bölgelerde ilerleme hissi (G10 gözlemi):** Zone 12'de bir karo ~137 su istiyor, Cup ile dökünce tek karo zar zor koyulaşıyor. G12 döküm noktasında görsel bir ıslak halka/sıçrama ekler (su hesabı değişmez). G13 halka 2'nin karo ihtiyacını oyuncunun o sırada sahip olduğu kapla birlikte düşünür: hedef, her dökümde en az birkaç karonun gözle görülür değişmesi.
 - **G13 için G11 girdileri:** Spoon'un kapasitesi 1 olduğu için `floor(1 × 1.1)` = 1, Carry Spoon ile ancak seviye 10'da fark yaratır. Geliştirme taban fiyatları (40/60/100/150) geçicidir.
-- **G13 için G12 girdileri:** `Required` değerleri çok dengesiz (Zone 1 hedef 135, Zone 5 ~5.4K, Zone 12 ~49.5K). Efektler sayesinde küçük dökümde de geri bildirim var, ama hedef "her dökümde birkaç karo gözle görülür değişsin" hâlâ denge işidir. Telefon FPS'i M2 sonunda ölçülüp G14 kararına girmeli (istemci parça sayısı 7.518).
+- **G13 için G12 girdileri:** `Required` değerleri çok dengesiz (Zone 1 hedef 135, Zone 5 ~5.4K, Zone 12 ~49.5K). Efektler sayesinde küçük dökümde de geri bildirim var, ama hedef "her dökümde birkaç karo gözle görülür değişsin" hâlâ denge işidir. Telefon FPS'i M2 sonunda ölçülüp G15 kararına girmeli (istemci parça sayısı 7.518).
+- **Döküm yarıçapı (2026-12-10, G13'ün bulgusu):** G10'daki dağıtımın mesafe sınırı yoktu: oyuncu bölgenin kenarında durup tüm bölgeyi doldurabiliyordu (simülasyonda 87 yerine 75 dk) ve leke döküm noktasından uzakta beliriyordu. Karar: su sadece döküm noktasına `PourRadius` mesafedeki dolmamış karolara gider. Sığmayan su kapta kalır (Leaves sadece kabul edilen su için). Hiç yer yoksa döküm reddedilir ve oyuncu "Move to dry sand" görür. Yarıçap, en büyük kapla tek dökümün kaplayacağı karo sayısından geniş olmalıdır (G14).
+- **M3 için G13 girdileri:** geliştirmeler M2 sonunda neredeyse dolu (8–9/10), M3'te ana harcama yeri otomasyon olmalı veya `MaxLevel` artmalı. Zone 2–3 M2'nin en yavaş kısmı (ilk geliştirme 17. dk). Halka 2'nin düz bölgeleri köşegenlerin 2 katı uzak, Zone 5 muhtemelen en sıkıcı bölge.
 - **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
