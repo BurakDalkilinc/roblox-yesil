@@ -249,8 +249,9 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G09 | Elmas harita: 12 bitişik bölge, ince karolar, kilitlerin kaldırılması | Sonnet 5.5 | ✅ bitti |
 | G10 | Döküldüğü yerde yeşillenme: karo bazlı su, %90 tamamlanma, kayıt | Opus 5.5 | ⏳ sırada |
 | G11 | 8 kap + karakter geliştirmeleri (mağazaya sekme) | Sonnet 5.5 | bekliyor |
-| G12 | Yeşillenme efektleri ve halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
+| G12 | Yeşillenme efektleri, karo kenarlarını kıran çimen öbekleri, halkaya göre bitki çeşitliliği | Sonnet 5.5 | bekliyor |
 | G13 | M2 denge (1.5 saat hedefi) ve test turu | Opus 5.5 | bekliyor |
+| G14 | Bölge zemini tek parça low-poly yüzey (EditableMesh), telefon FPS testine göre M2 sonu veya M4 | Opus 5.5 | ileride |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -282,4 +283,8 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - Karo durumu sunucuda tutulur ve host'un çöl verisine yazılır. Veri biçimi ve istemciye yayın yöntemi G10'da seçilir (DataStore boyutu ve replikasyon maliyeti raporlanır).
 - **Gelir:** 1 su = 1 Leaves. Yaprak çarpanı oyuncunun kazandığı tüm Leaves'e (döküm + bonus) uygulanır. Kesirli kısım kaybolmaz (G11'de çözülür).
 - **Geliştirme formülleri (G11):** yürüyüş hızı = taban × (1 + 0.08 × seviye); dolum süresi = taban × 0.93^seviye; kapasite = floor(taban × (1 + 0.10 × seviye)); Leaves çarpanı = 1 + 0.10 × seviye. Fiyat = taban fiyat × 1.6^seviye. Taban fiyatları G13 belirler.
+- **Veri ve görüntü ayrıdır (2026-12-10):** Sunucudaki karo ızgarası suyun hesabı, kaydı ve ağ yayını içindir, oyuncu onu görmez. İstemci aynı veriyi istediği gibi çizebilir. Kare karo görüntüsü kalıcı değildir:
+  - **G12:** yeşillenen karoların üstüne sınırlarını aşan çimen öbekleri ve çiçekler konur, leke kenarları doğal görünür.
+  - **G14 (ileride):** her bölgenin zemini tek bir low-poly üçgen yüzey (EditableMesh) olur, üçgenler sulandıkça çimene döner. 4.800 parçayı 12 yüzeye indirir, telefon performansına da yarar. Telefon FPS testi kötü çıkarsa M2 sonunda, iyi çıkarsa M4'te (cila) yapılır. Roblox Terrain ve daha küçük karolar düşünüldü ama seçilmedi: Terrain'in gerçekçi görüntüsü low-poly tarza uymuyor, küçük karolar parça sayısını 4 katına çıkarıyor.
+  - Bu yüzden G10'daki karo verisi, çizim yönteminden bağımsız tasarlanmalıdır.
 - **Hedef süre:** yeni bir oyuncu tek başına 12 bölgeyi **~1.5 saatte** bitirir. Kaba dağılım: halka 1 ~25 dk, halka 2 ~65 dk. Tank Cart (ve belki Barrel) M2 içinde alınamayabilir, M3'e kalır. Kesin sayılar G13'ün simülasyonundan gelir.
