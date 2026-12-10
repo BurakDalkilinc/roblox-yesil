@@ -186,6 +186,25 @@ local function removePlantsIn(folder: Instance, x: number, z: number, r: number)
 	return removed
 end
 
+-- G23: bitkiler bölge modelinin DIŞINDA, Map/Plants altında "Plants_<ZoneId>" klasörlerinde durur. Bölge modelleri
+-- Persistent (istemci her zaman ister); içindeki her şey akıştan çıkamaz. Bitki modelleri ise normal akışla
+-- kameraya yakınken gelir, uzakta akıştan çıkar (StreamingTargetRadius).
+local function getPlantsRoot(): Instance
+	local map = workspace:WaitForChild("Map")
+	local root = map:FindFirstChild("Plants")
+	if not root then
+		root = Instance.new("Folder")
+		root.Name = "Plants"
+		root.Parent = map
+	end
+	return root
+end
+
+local function plantsOf(zone: Model): Instance?
+	local id = zone:GetAttribute("ZoneId")
+	return if id then getPlantsRoot():FindFirstChild("Plants_" .. id) else nil
+end
+
 -- Aynı bölge her yüklemede aynı bitkileri aynı yerde alır (tohum = ZoneId).
 -- Karışım bölgenin Ring attribute'una göre GameConfig.PlantSets'ten gelir (G12).
 local function buildPlants(zone: Model)
@@ -194,7 +213,7 @@ local function buildPlants(zone: Model)
 	if not id or not bounds then
 		return
 	end
-	local existing = zone:FindFirstChild("Plants")
+	local existing = plantsOf(zone)
 	if existing and #existing:GetChildren() > 0 then
 		return
 	end
@@ -202,7 +221,7 @@ local function buildPlants(zone: Model)
 		existing:Destroy()
 	end
 	local folder = Instance.new("Folder")
-	folder.Name = "Plants"
+	folder.Name = "Plants_" .. id
 
 	local ring = zone:GetAttribute("Ring")
 	local set = GameConfig.PlantSets[ring] or GameConfig.PlantSets[1]
@@ -252,7 +271,7 @@ local function buildPlants(zone: Model)
 			end
 		end
 	end
-	folder.Parent = zone
+	folder.Parent = getPlantsRoot()
 end
 
 
@@ -813,7 +832,7 @@ function ZoneService:ClearPlantsAround(x: number, z: number, radius: number): nu
 	local removed = 0
 	for _, zone in folder:GetChildren() do
 		local bounds = zone:FindFirstChild("Bounds")
-		local plants = zone:FindFirstChild("Plants")
+		local plants = plantsOf(zone)
 		if plants and bounds and bounds:IsA("BasePart") then
 			if math.abs(bounds.Position.X - x) <= half and math.abs(bounds.Position.Z - z) <= half then
 				removed += removePlantsIn(plants, x, z, radius)

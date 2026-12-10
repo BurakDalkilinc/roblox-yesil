@@ -173,11 +173,12 @@ local function playCompleteBurst(zoneId: number, center: Vector3)
 end
 
 -- Yeni dikilen bitkileri küçükten büyüterek gösterir (sadece canlı tamamlanmada).
-local function growPlants(plants: Instance)
+local function growPlants(plants: Instance, single: boolean?)
 	local cfg = GameConfig.CompleteFx
 	local info = TweenInfo.new(cfg.PlantGrowTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local rng = Random.new()
-	for _, plant in plants:GetChildren() do
+	-- single: plants bir bitki modelidir (klasör değil)
+	for _, plant in (if single then { plants } else plants:GetChildren()) do
 		local parts = {}
 		local baseY = math.huge
 		local basePos = nil
@@ -429,6 +430,35 @@ local function easeOut(t: number): number
 	return 1 - (1 - t) * (1 - t)
 end
 
+-- G23: bölge başına öbek açma/kapama kancası ve kameraya uzaklık döngüsü.
+local tuftHooks: { [number]: { Center: Vector3, IsOn: () -> boolean, Set: (boolean) -> () } } = {}
+
+local function checkTuftVisibility()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local pos = cam.CFrame.Position
+	local show, hide = GameConfig.Tufts.ShowDistance, GameConfig.Tufts.HideDistance
+	local opened, closed = 0, 0
+	for _, hook in tuftHooks do
+		local d = (pos - hook.Center).Magnitude
+		local on = hook.IsOn()
+		if on and d > hide then
+			hook.Set(false)
+		elseif not on and d <= show then
+			hook.Set(true)
+		end
+		if hook.IsOn() then
+			opened += 1
+		else
+			closed += 1
+		end
+	end
+	ZoneController.Stats.TuftZonesOn = opened
+	ZoneController.Stats.TuftZonesOff = closed
+end
+
 local function setupZone(zone: Model)
 	local zoneId = zone:GetAttribute("ZoneId")
 	local def = zoneId and ZonesConfig.ById[zoneId]
@@ -472,6 +502,16 @@ local function setupZone(zone: Model)
 	tuftFolder.Name = "Tufts"
 	tuftFolder.Parent = zone
 	local tuftOf = {} -- [karo] = { Parts = {...}, Specs = {...} }
+	-- G23: kameraya uzak bölgede öbekler kurulmaz. Başlangıç durumu kameraya uzaklığa göre.
+	local zoneCenterPos = ZonesConfig.GetCenter(def)
+	local tuftsOn = true
+	do
+		local cam = workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - zoneCenterPos).Magnitude > GameConfig.Tufts.ShowDistance then
+			tuftsOn = false
+		end
+	end
+	local tuftEpoch = 0
 	local tuftPlan = {} -- [karo] = { hasFlower: boolean }
 	do
 		local order = table.create(n)
@@ -502,7 +542,7 @@ local function setupZone(zone: Model)
 
 	local function addTuft(i: number, animated: boolean)
 		local plan = tuftPlan[i]
-		if not plan or tuftOf[i] then
+		if not plan or tuftOf[i] or not tuftsOn then
 			return
 		end
 		local tp0 = os.clock()
@@ -793,13 +833,70 @@ local function setupZone(zone: Model)
 	updateSign(true)
 	updateFallback()
 
+	-- G23: uzak bölgenin öbeklerini kapat / yakınlaşınca kademeli kur (kontrol: checkTuftVisibility, 0.5 sn'de bir).
+	tuftHooks[zoneId] = {
+		Center = zoneCenterPos,
+		IsOn = function()
+			return tuftsOn
+		end,
+		Set = function(on: boolean)
+			if on == tuftsOn then
+				return
+			end
+			tuftsOn = on
+			tuftEpoch += 1
+			if not on then
+				for i in tuftOf do
+					removeTuft(i)
+				end
+				return
+			end
+			local epoch = tuftEpoch
+			task.spawn(function()
+				local made = 0
+				for i = 1, n do
+					if epoch ~= tuftEpoch then
+						return
+					end
+					if shown[i] >= FULL and tuftPlan[i] and not tuftOf[i] then
+						addTuft(i, false)
+						made += 1
+						if made % GameConfig.Tufts.RebuildPerStep == 0 then
+							task.wait()
+						end
+					end
+				end
+			end)
+		end,
+	}
+
 	-- Bitkiler: canlı tamamlanmada büyüyerek çıkar, sonradan giren oyuncuda animasyonsuz (G12).
 	local liveCompleteUntil = 0
-	zone.ChildAdded:Connect(function(child)
-		if child.Name == "Plants" and os.clock() < liveCompleteUntil then
-			growPlants(child)
+	-- G23: bitkiler Map/Plants/Plants_<ZoneId> altındadır ve uzakta akıştan çıkar. Canlı tamamlanmada klasör gelince
+	-- ve sonradan akışla gelen bitki modelleri (10 sn içinde) büyüyerek çıkar.
+	local plantsName = "Plants_" .. zoneId
+	local plantsRoot = workspace:WaitForChild("Map"):WaitForChild("Plants")
+	local function watchPlants(folder: Instance)
+		folder.ChildAdded:Connect(function(plant)
+			if os.clock() < liveCompleteUntil then
+				growPlants(plant, true)
+			end
+		end)
+	end
+	plantsRoot.ChildAdded:Connect(function(child)
+		if child.Name == plantsName then
+			watchPlants(child)
+			if os.clock() < liveCompleteUntil then
+				growPlants(child)
+			end
 		end
 	end)
+	do
+		local existingPlants = plantsRoot:FindFirstChild(plantsName)
+		if existingPlants then
+			watchPlants(existingPlants)
+		end
+	end
 	local lastSeq = zone:GetAttribute("PourSeq") or 0
 	local wasCompleted = zone:GetAttribute("Completed") == true
 
@@ -820,7 +917,7 @@ local function setupZone(zone: Model)
 				liveCompleteUntil = os.clock() + 10
 				local bounds = zone:FindFirstChild("Bounds") :: BasePart?
 				playCompleteBurst(zoneId, if bounds then bounds.Position else zone:GetPivot().Position)
-				local plants = zone:FindFirstChild("Plants")
+				local plants = plantsRoot:FindFirstChild(plantsName)
 				if plants then
 					growPlants(plants)
 				end
@@ -862,6 +959,12 @@ function ZoneController:Start()
 						folder:SetAttribute("Prof_" .. key, value)
 					end
 				end
+			end
+		end)
+		task.spawn(function()
+			while true do
+				task.wait(GameConfig.Tufts.VisibilityInterval)
+				checkTuftVisibility()
 			end
 		end)
 		local zones = workspace:WaitForChild("Map"):WaitForChild("Zones")

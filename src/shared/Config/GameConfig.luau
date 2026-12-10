@@ -85,6 +85,12 @@ local GameConfig = {
 		},
 		FlowerSize = 0.8,
 		GrowTime = 0.35, -- öbeğin büyüyerek çıkma süresi
+		-- G23: kameraya uzak bölgelerin öbekleri oluşturulmaz/silinir (parça sayısı ve çizim yükü). Mesafe: kameradan bölge merkezine (stud).
+		-- Bölge merkezi uzaklığı ShowDistance içindeyse öbekler açılır, HideDistance'tan uzaksa kapanır (aradaki bant titremeyi önler).
+		ShowDistance = 170,
+		HideDistance = 210,
+		VisibilityInterval = 0.5, -- sn, kontrol sıklığı (her karede değil)
+		RebuildPerStep = 48, -- açılırken kare başına en çok bu kadar karo öbeği kurulur
 	},
 
 	-- Tamamlanma kutlaması ve bitkilerin büyüyerek çıkışı (G12, istemci)
@@ -115,6 +121,16 @@ local GameConfig = {
 			Count = { Min = 16, Max = 22 },
 			Weights = { Tree = 0.6, Bush = 0.3, Flower = 0.8, Palm = 1.6, FruitTree = 1.4 },
 			SizeScale = 1.6,
+		},
+		[4] = {
+			Count = { Min = 18, Max = 24 },
+			Weights = { Tree = 0.5, Bush = 0.25, Flower = 0.8, Palm = 1.7, FruitTree = 1.6 },
+			SizeScale = 1.8,
+		},
+		[5] = {
+			Count = { Min = 20, Max = 26 },
+			Weights = { Tree = 0.4, Bush = 0.2, Flower = 0.8, Palm = 1.8, FruitTree = 1.8 },
+			SizeScale = 2.0,
 		},
 	},
 	FruitColors = {
