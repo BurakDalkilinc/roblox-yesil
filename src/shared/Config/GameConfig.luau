@@ -2,6 +2,7 @@
 -- Genel oyun sabitleri.
 
 local GameConfig = {
+	PourRadius = 16, -- su sadece döküm noktasına bu mesafedeki karolara gider (stud, G14)
 	PourRange = 6, -- karakterin bölge sınırına mesafe toleransı (stud)
 	CompletionBonusRatio = 0.5, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)

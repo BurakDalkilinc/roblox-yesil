@@ -205,9 +205,9 @@ local function onPourRequest(player: Player)
 
 	-- 6. su ekle
 	-- Döküm noktası sunucudaki karakterden alınır, istemciden gelen hiçbir değer kullanılmaz.
-	local accepted, point = ZoneService:AddWater(zone, math.floor(water), player, root.Position)
+	local accepted, point, reason = ZoneService:AddWater(zone, math.floor(water), player, root.Position)
 	if accepted <= 0 then
-		notifyError(player, state, "ZoneComplete")
+		notifyError(player, state, if reason == "NoDrySand" then "NoDrySand" else "ZoneComplete")
 		return
 	end
 

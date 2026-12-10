@@ -291,17 +291,38 @@ local function clampToZone(zone: Model, position: Vector3?): Vector3
 	return Vector3.new(world.X, 0, world.Z)
 end
 
+-- Döküm noktasına PourRadius içindeki karolarda kalan boş su yeri (G14).
+local function freeInRadius(state: ZoneState, q: number, px: number, pz: number): number
+	local r2 = GameConfig.PourRadius ^ 2
+	local fill, xs, zs = state.Fill, state.X, state.Z
+	local free = 0
+	for i = 1, state.Count do
+		if fill[i] < 1 then
+			local dx, dz = xs[i] - px, zs[i] - pz
+			if dx * dx + dz * dz <= r2 then
+				free += (1 - fill[i]) * q
+			end
+		end
+	end
+	return free
+end
+
 -- Suyu noktaya en yakın dolmamış karolardan başlayarak dağıtır. Eşit mesafede küçük Index önce.
+-- Sadece karo merkezi döküm noktasına PourRadius içinde olan karolar aday olur (G14).
 -- Dönüş: değişen karo Index'leri.
 local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number): { number }
 	local fill, xs, zs = state.Fill, state.X, state.Z
+	local r2 = GameConfig.PourRadius ^ 2
 	local dist = table.create(state.Count, 0)
 	local cand = table.create(state.Count)
 	for i = 1, state.Count do
 		if fill[i] < 1 then
 			local dx, dz = xs[i] - px, zs[i] - pz
-			dist[i] = dx * dx + dz * dz
-			table.insert(cand, i)
+			local d2 = dx * dx + dz * dz
+			if d2 <= r2 then
+				dist[i] = d2
+				table.insert(cand, i)
+			end
 		end
 	end
 	table.sort(cand, function(a, b)
@@ -583,8 +604,9 @@ function ZoneService:GetZoneAt(position: Vector3): Model?
 end
 
 -- Bölgeye su ekler. position: döküm noktası (sunucudaki karakter konumu); bölge dışındaysa içine sıkıştırılır.
--- Dönüş: kabul edilen su (tam sayı) ve kullanılan döküm noktası.
-function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?): (number, Vector3?)
+-- Dönüş: kabul edilen su (tam sayı), kullanılan döküm noktası ve 0 kabulde ret nedeni:
+-- "ZoneComplete" (bölge bitti / hedef doldu), "NoDrySand" (yarıçapta boş yer yok), "Invalid".
+function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?): (number, Vector3?, string?)
 	if
 		type(amount) ~= "number"
 		or amount ~= amount
@@ -593,24 +615,31 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player, posit
 		or not zone
 		or not zone.Parent
 	then
-		return 0, nil
+		return 0, nil, "Invalid"
 	end
 	if zone:GetAttribute("Completed") then
-		return 0, nil
+		return 0, nil, "ZoneComplete"
 	end
 	local state = getState(zone)
 	if not state then
-		return 0, nil
+		return 0, nil, "Invalid"
 	end
 	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
-	local accepted = math.min(math.floor(amount), target - progress)
-	if accepted <= 0 then
-		return 0, nil
+	if target - progress <= 0 then
+		return 0, nil, "ZoneComplete"
 	end
 
+	-- Su sadece döküm noktasının PourRadius'undaki boş yere sığar; kalanı kapta kalır (G14).
 	local point = clampToZone(zone, position)
-	local changed = distribute(state, tileNeed(zone, state), point.X, point.Z, accepted)
+	local q = tileNeed(zone, state)
+	local room = math.floor(freeInRadius(state, q, point.X, point.Z) + 1e-6)
+	local accepted = math.min(math.floor(amount), target - progress, room)
+	if accepted <= 0 then
+		return 0, nil, "NoDrySand"
+	end
+
+	local changed = distribute(state, q, point.X, point.Z, accepted)
 	progress += accepted
 	local completed = progress >= target
 

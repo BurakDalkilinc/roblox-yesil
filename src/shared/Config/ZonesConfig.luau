@@ -22,7 +22,7 @@ ZonesConfig.List = {
 	{ Id = 3, DisplayName = "Zone 3", Ring = 1, Cell = Vector2.new(-1, 0), Required = 1_600 },
 	{ Id = 4, DisplayName = "Zone 4", Ring = 1, Cell = Vector2.new(0, -1), Required = 2_800 },
 	-- Halka 2
-	{ Id = 5, DisplayName = "Zone 5", Ring = 2, Cell = Vector2.new(2, 0), Required = 6_400 },
+	{ Id = 5, DisplayName = "Zone 5", Ring = 2, Cell = Vector2.new(2, 0), Required = 6_000 },
 	{ Id = 6, DisplayName = "Zone 6", Ring = 2, Cell = Vector2.new(1, 1), Required = 9_500 },
 	{ Id = 7, DisplayName = "Zone 7", Ring = 2, Cell = Vector2.new(0, 2), Required = 18_000 },
 	{ Id = 8, DisplayName = "Zone 8", Ring = 2, Cell = Vector2.new(-1, 1), Required = 26_000 },
