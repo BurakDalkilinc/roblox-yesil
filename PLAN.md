@@ -75,7 +75,7 @@ Her birinin seviyeleri vardır, fiyat her seviyede 2x artar (G13: `PriceGrowth =
 - Bölge modelleri `ModelStreamingMode = Persistent`'tır. Streaming açıktır ve karo renkleri istemcide çizildiği için bölgeler ekrandan düşmemelidir.
 
 ### 4.4 Otomasyon (M3)
-> M3'te kesinleşti (2026-12-10), ayrıntılar bölüm 9.
+> M3'te kesinleşti (2026-12-10), ayrıntılar bölüm 9. **9.4'teki kullanıcı kararlarıyla değişti:** yapılar serbest yerleştirilir, fıskiyeye vahadan boru döşenir, deve binektir, her bölge 150 su ister. Aşağıdaki maddelerden 9.4'le çelişenler geçersizdir.
 - **Pompa:** bir bölgenin kenarındaki yuvaya kurulur, saniyede X su üretir ve o bölgeyi kendi sular. Su pompadan dışa doğru yayılır.
 - **Kanal (dolum noktası):** vahadan bir bölgenin kenarına su getirir. Kanalın ucunda küçük bir havuz olur, oyuncu kabını orada doldurur. Elle oynayışta yürümeyi kısaltır.
 - **Fıskiye:** tamamlanmış bir bölgeye kurulur, komşu (kenar paylaşan) tamamlanmamış bölgelere sınırdan yavaşça su verir. Yeşil alan kendi kendine yayılır.
@@ -364,10 +364,10 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G17 | Yapı altyapısı: `StructuresConfig`, `StructureService`, yuvalar, kurma/yükseltme, kayıt, otomasyon suyu yolu | Opus 5.5 | ✅ bitti |
 | G18 | Pompa ve fıskiye | Sonnet 5.5 | ✅ bitti |
 | G18b | Otomasyon suyunun istemci performansı (seyrek yayın, ucuz refresh) | Opus 5.5 | ⏳ sırada |
-| G19 | Deve taşıyıcı (NPC) | Sonnet 5.5 | bekliyor |
-| G20 | Kanal (dolum noktası) | Sonnet 5.5 | bekliyor |
-| G21 | Pasif gelir | Sonnet 5.5 | bekliyor |
-| G22 | M3 dengesi (~2 saat) ve test turu | Opus 5.5 | bekliyor |
+| G19 | Serbest yerleştirme: yapılar mağazadan alınır, istenen yere konur; yuvalar kalkar; pompa/fıskiye çevresini sular; bütün bölgeler 150 su | Opus 5.5 | bekliyor |
+| G20 | Boru: oyuncu vahadan boru döşer, fıskiye ve kanal boruya bağlıyken çalışır | Opus 5.5 | bekliyor |
+| G21 | Kanal (boruya bağlı dolum havuzu) ve deve binek (hız) | Sonnet 5.5 | bekliyor |
+| G22 | Pasif gelir, M3 dengesi (150 su ile bütün ekonomi) ve test turu | Opus 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -423,7 +423,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 ### 9.2 Tasarım kararları
 - **Önce zemin (G15):** halka 3 karo sayısını 9.600'e çıkarır, parça sayısı ~15K olurdu. Bu yüzden tek parça low-poly zemin (eski "ileride" G15) halka 3'ten **önce** yapılır, telefon testinin sonucu beklenmez. Sunucu karo konumlarını haritadaki parçalardan değil hesapla bulur. Karo verisi, kayıt ve yayın (5.5.6) değişmez.
 - **Yapılar çöle aittir:** host'un çöl verisindeki `Structures` listesinde durur. Çölde olan herhangi bir oyuncu kendi Leaves'iyle kurabilir ve yükseltebilir. Salt okunur açılan çölde (5.5) kurma ve yükseltme kapalıdır.
-- **Sabit yuvalar:** serbest yerleştirme yok (mobilde kolay, sunucuda doğrulaması basit). Her yapı türünün yuva kuralı `StructuresConfig`'te: pompa ve kanal her bölgenin vahaya bakan kenarında birer yuva, fıskiye tamamlanmış bölgede bir yuva, develer vahadaki ahırda (en fazla N). Yuvada ProximityPrompt ile kurma/yükseltme menüsü açılır.
+- ~~**Sabit yuvalar:**~~ (9.4 ile kalktı, yapılar serbest yerleştirilir) serbest yerleştirme yok (mobilde kolay, sunucuda doğrulaması basit). Her yapı türünün yuva kuralı `StructuresConfig`'te: pompa ve kanal her bölgenin vahaya bakan kenarında birer yuva, fıskiye tamamlanmış bölgede bir yuva, develer vahadaki ahırda (en fazla N). Yuvada ProximityPrompt ile kurma/yükseltme menüsü açılır.
 - **Seviyeler:** her yapının seviyesi vardır (hız/kapasite artar). Fiyat ve etki `StructuresConfig`'te. M2 sonunda geliştirmeler neredeyse bittiği için (5.5.9) M3'ün ana harcama yeri yapılardır.
 - **Otomasyon suyu:** `ZoneService`'e otomasyon için ayrı bir su ekleme yolu açılır:
   - Pompa ve fıskiye **yarıçapsız** döker: su yapının konumundan en yakın kuru karolara gider, yeşil alan yapıdan dışa doğru büyür.
@@ -433,6 +433,17 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Pasif gelir:** tamamlanmış her bölge saniyede `Income` kadar Leaves üretir (`ZonesConfig`), çöldeki herkese. HUD'da küçük bir "Leaves/s" göstergesi.
 - **Tank Cart** M3'te alınır. Tank Cart'ın büyük dökümleri `PourRadius`'a sığmayabilir (5.5.10), G22 yarıçapı veya dengeyi buna göre ayarlar.
 - **Çok oyunculu:** her oyuncu çöldeki otomasyon suyundan tam Leaves alır, kalabalık çöl daha kazançlıdır (bilerek). Denge tek oyuncuya göre yapılır.
+
+### 9.4 Kullanıcı kararları: yeniden tasarım (2026-12-10, G18'den sonra)
+- **Her bölge 150 su ister** (Zone 1 ile aynı). Kullanıcı bunu oyunun kısalacağını bilerek seçti. Kapların, geliştirmelerin ve yapıların fiyatları buna göre G22'de baştan kurulur. 4.3'teki `Required` listesi ve G13 dengesi geçersizdir. İlerleme hissini artık uzaklık ve yeni bölgeler taşır.
+- **Bütün yapılar serbest yerleştirilir:** mağazadan alınır, oyuncu çölde istediği yere koyar. G17'nin sabit yuvaları (`StructureSlots`) kalkar.
+- **Fıskiyenin suya bağlantısı gerekir:** oyuncu vahadaki sudan fıskiyeye **boruyu kendisi döşer** (parça parça). Bağlı olmayan fıskiye çalışmaz.
+- **Deve binektir:** su taşımaz, oyuncu biner ve hızlı gider. Mağazadan alınır.
+- **Kanal kalır:** boruya bağlı bir dolum havuzu, oyuncu kabını orada doldurur.
+- **Planlayıcı önerileri (kullanıcı onayı bekliyor):**
+  - Pompa = kuyu: boru istemez, yavaşça sadece kendi çevresini sular. Fıskiye boru ister, daha geniş alanı daha hızlı sular. Borular vahadan veya bir pompadan başlayabilir.
+  - Pompa ve fıskiye artık bölgeye bağlı değil: konduğu yerin çevresindeki daireyi sular, daire birden çok bölgeye taşabilir.
+  - Yapılar çöle aittir (9.2'deki kural aynı), yükseltme yerinde yapılır.
 
 ### 9.3 Açık işler (M2'den)
 - **Kullanıcı gözlemi (2026-12-10, oyun denendi):** zaten yeşil olan yere dökünce su 16 stud yarıçaptaki başka kuru karolara gidiyor ve oyuncunun döktüğü yerde olmayan alanlar yeşilleniyor. İstenen: **sadece ayağın altındaki kuru yer ıslanır.** Öneri: ayağın altındaki karo doluysa döküm reddedilir (`NoDrySand`), su sadece ayağın hemen çevresine (ıslak disk boyutu, ~6–8 stud) yayılır, `PourRadius` buna göre küçülür. Tank Cart gibi büyük dökümler sığmazsa kapta kalır. Kullanıcı kararı: şimdilik böyle kalır, son cila aşamasında tekrar düşünülür.
