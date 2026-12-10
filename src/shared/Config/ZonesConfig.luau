@@ -30,6 +30,19 @@ ZonesConfig.List = {
 	{ Id = 10, DisplayName = "Zone 10", Ring = 2, Cell = Vector2.new(-1, -1), Required = 54_000 },
 	{ Id = 11, DisplayName = "Zone 11", Ring = 2, Cell = Vector2.new(0, -2), Required = 72_000 },
 	{ Id = 12, DisplayName = "Zone 12", Ring = 2, Cell = Vector2.new(1, -1), Required = 95_000 },
+	-- Halka 3 (G16). Required değerleri GEÇİCİ, G22 kesinleştirecek (yayından önce değişebilir).
+	{ Id = 13, DisplayName = "Zone 13", Ring = 3, Cell = Vector2.new(3, 0), Required = 120_000 },
+	{ Id = 14, DisplayName = "Zone 14", Ring = 3, Cell = Vector2.new(2, 1), Required = 150_000 },
+	{ Id = 15, DisplayName = "Zone 15", Ring = 3, Cell = Vector2.new(1, 2), Required = 190_000 },
+	{ Id = 16, DisplayName = "Zone 16", Ring = 3, Cell = Vector2.new(0, 3), Required = 240_000 },
+	{ Id = 17, DisplayName = "Zone 17", Ring = 3, Cell = Vector2.new(-1, 2), Required = 300_000 },
+	{ Id = 18, DisplayName = "Zone 18", Ring = 3, Cell = Vector2.new(-2, 1), Required = 380_000 },
+	{ Id = 19, DisplayName = "Zone 19", Ring = 3, Cell = Vector2.new(-3, 0), Required = 480_000 },
+	{ Id = 20, DisplayName = "Zone 20", Ring = 3, Cell = Vector2.new(-2, -1), Required = 600_000 },
+	{ Id = 21, DisplayName = "Zone 21", Ring = 3, Cell = Vector2.new(-1, -2), Required = 750_000 },
+	{ Id = 22, DisplayName = "Zone 22", Ring = 3, Cell = Vector2.new(0, -3), Required = 950_000 },
+	{ Id = 23, DisplayName = "Zone 23", Ring = 3, Cell = Vector2.new(1, -2), Required = 1_200_000 },
+	{ Id = 24, DisplayName = "Zone 24", Ring = 3, Cell = Vector2.new(2, -1), Required = 1_500_000 },
 } :: { Zone }
 
 ZonesConfig.ById = {} :: { [number]: Zone }

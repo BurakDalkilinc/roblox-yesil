@@ -104,6 +104,11 @@ local GameConfig = {
 			Weights = { Tree = 1, Bush = 0.5, Flower = 1, Palm = 1.2, FruitTree = 0.8 },
 			SizeScale = 1.35,
 		},
+		[3] = {
+			Count = { Min = 16, Max = 22 },
+			Weights = { Tree = 0.6, Bush = 0.3, Flower = 0.8, Palm = 1.6, FruitTree = 1.4 },
+			SizeScale = 1.6,
+		},
 	},
 	FruitColors = {
 		Color3.fromRGB(235, 60, 50),
