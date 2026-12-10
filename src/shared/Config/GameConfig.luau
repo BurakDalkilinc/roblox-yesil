@@ -5,6 +5,9 @@ local GameConfig = {
 	-- Su sadece döküm noktasına bu mesafedeki karolara gider (stud, G14). G24: en büyük tek döküm (Tank Cart + Carry 5 = 54 su,
 	-- karo başına 0.375 su ile 144 karo) bölge içinde tam daireye sığar (28 stud = ~154 karo).
 	PourRadius = 28,
+	-- G25: oyuncu dökümü sadece döküm noktasının bu mesafesinde (stud) dolmamış karo varsa kabul edilir, yoksa "NoDrySand".
+	-- Islak diskin boyu kadar: ıslak/yeşil yere dökünce uzaktaki kuru karolar yeşillenmez. Su yine PourRadius içinde dağılır.
+	DryCheckRadius = 6,
 	PourRange = 6, -- karakterin bölge sınırına mesafe toleransı (stud)
 	CompletionBonusRatio = 0.4, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak (G24: 150 x 0.4 = 60)
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)
@@ -42,6 +45,12 @@ local GameConfig = {
 	-- G18b (istemci): otomasyon karoları dalgasız, anında boyanır. Kameraya bu mesafeden (stud) yakın
 	-- bölgelerde dolan karonun çimen öbeği yine büyüyerek çıkar, uzakta animasyonsuz.
 	AutoAnimDistance = 250,
+	-- G25 (istemci): bölge ilerlemesi (hedefe oranı) Threshold'u geçince kalan kuru karolar Color'a boyanır.
+	-- Tek seferlik mesh yazısı (eşik geçilince ve karo dolunca), her karede yazılmaz (G18b).
+	DryHint = {
+		Threshold = 0.75,
+		Color = Color3.fromRGB(250, 170, 80), -- kumdan daha sıcak/turuncu ton
+	},
 
 	-- Bölge zemini (G15, istemci): bölge başına tek low-poly EditableMesh yüzeyi.
 	-- Yükseklikler kum zemininin (Y = 0) üstündedir. Oyuncu kumda yürür, yüzey görseldir.

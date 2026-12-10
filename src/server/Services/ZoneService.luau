@@ -732,7 +732,8 @@ end
 
 -- Bölgeye su ekler. position: döküm noktası (sunucudaki karakter konumu); bölge dışındaysa içine sıkıştırılır.
 -- Dönüş: kabul edilen su (tam sayı), kullanılan döküm noktası ve 0 kabulde ret nedeni:
--- "ZoneComplete" (bölge bitti / hedef doldu), "NoDrySand" (yarıçapta boş yer yok), "Invalid".
+-- "ZoneComplete" (bölge bitti / hedef doldu), "NoDrySand" (ayağın altında, DryCheckRadius'ta kuru karo yok
+-- ya da PourRadius'ta boş yer yok, G25), "Invalid".
 function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?): (number, Vector3?, string?)
 	if
 		type(amount) ~= "number"
@@ -757,9 +758,13 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player, posit
 		return 0, nil, "ZoneComplete"
 	end
 
+	-- G25: sadece kuru yer ıslanır. Döküm noktasının DryCheckRadius'unda dolmamış karo yoksa döküm reddedilir.
 	-- Su sadece döküm noktasının PourRadius'undaki boş yere sığar; kalanı kapta kalır (G14).
 	local point = clampToZone(zone, position)
 	local q = tileNeed(zone, state)
+	if freeInRadius(state, q, point.X, point.Z, GameConfig.DryCheckRadius) <= WATER_EPS then
+		return 0, nil, "NoDrySand"
+	end
 	local room = math.floor(freeInRadius(state, q, point.X, point.Z, GameConfig.PourRadius) + 1e-6)
 	local accepted = math.min(math.floor(amount), target - progress, room)
 	if accepted <= 0 then
