@@ -107,6 +107,9 @@ end
 local function effectText(def: UpgradesConfig.Upgrade, level: number): string
 	local m = UpgradesConfig.GetMultiplier(def.Id, level)
 	local pct = math.floor(math.abs(m - 1) * 100 + 0.5)
+	if pct == 0 then
+		return "0%" -- G13: seviye 0'da "-0%" / "+0%" yazmasın
+	end
 	return (if def.Kind == "Pow" then "-" else "+") .. tostring(pct) .. "%"
 end
 

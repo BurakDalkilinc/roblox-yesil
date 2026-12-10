@@ -1,6 +1,6 @@
 --!strict
 -- Karakter geliştirmeleri (PLAN.md 4.2, 8.2). Formüller ve fiyatlar sadece burada durur:
--- sunucu ve istemci aynı fonksiyonları kullanır. Taban fiyatlar geçicidir (G13 kesinleştirir).
+-- sunucu ve istemci aynı fonksiyonları kullanır. Taban fiyatlar ve PriceGrowth G13 simülasyonuyla kesinleşti.
 
 export type Upgrade = {
 	Id: string,
@@ -16,15 +16,15 @@ export type Upgrade = {
 
 local UpgradesConfig = {}
 
-UpgradesConfig.PriceGrowth = 1.6
+UpgradesConfig.PriceGrowth = 2
 -- Kayan nokta payı: 10 * 1.3 gibi çarpımlar 12.999... çıkmasın
 local EPSILON = 1e-9
 
 UpgradesConfig.List = {
-	{ Id = "WalkSpeed", DisplayName = "Walk Speed", Description = "Walk faster", MaxLevel = 10, BasePrice = 40, Step = 0.08, Kind = "Add", Order = 1 },
-	{ Id = "FillSpeed", DisplayName = "Fill Speed", Description = "Fill your container faster", MaxLevel = 10, BasePrice = 60, Step = 0.93, Kind = "Pow", Order = 2 },
-	{ Id = "Carry", DisplayName = "Carry Bonus", Description = "Carry more water", MaxLevel = 10, BasePrice = 100, Step = 0.10, Kind = "Add", Order = 3 },
-	{ Id = "LeafBonus", DisplayName = "Leaf Bonus", Description = "Earn more Leaves", MaxLevel = 10, BasePrice = 150, Step = 0.10, Kind = "Add", Order = 4 },
+	{ Id = "WalkSpeed", DisplayName = "Walk Speed", Description = "Walk faster", MaxLevel = 10, BasePrice = 200, Step = 0.08, Kind = "Add", Order = 1 },
+	{ Id = "FillSpeed", DisplayName = "Fill Speed", Description = "Fill your container faster", MaxLevel = 10, BasePrice = 200, Step = 0.93, Kind = "Pow", Order = 2 },
+	{ Id = "Carry", DisplayName = "Carry Bonus", Description = "Carry more water", MaxLevel = 10, BasePrice = 500, Step = 0.10, Kind = "Add", Order = 3 },
+	{ Id = "LeafBonus", DisplayName = "Leaf Bonus", Description = "Earn more Leaves", MaxLevel = 10, BasePrice = 450, Step = 0.10, Kind = "Add", Order = 4 },
 } :: { Upgrade }
 
 UpgradesConfig.ById = {} :: { [string]: Upgrade }

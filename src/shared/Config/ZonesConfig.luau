@@ -1,7 +1,7 @@
 --!strict
 -- Bölge tanımları (PLAN.md 4.3, 8.2). Vaha merkez hücrededir (0,0).
 -- Hücre koordinatı: X = dünya X ekseni, Y = dünya Z ekseni. Halka = vahaya Manhattan uzaklığı.
--- Required değerleri G09'da geçicidir, G13'te kesinleşir.
+-- Required değerleri G13 simülasyonuyla kesinleşti. Yayından sonra düşürülmemeli (PLAN 5.5.6).
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 
@@ -18,18 +18,18 @@ local ZonesConfig = {}
 ZonesConfig.List = {
 	-- Halka 1
 	{ Id = 1, DisplayName = "Zone 1", Ring = 1, Cell = Vector2.new(1, 0), Required = 150 },
-	{ Id = 2, DisplayName = "Zone 2", Ring = 1, Cell = Vector2.new(0, 1), Required = 1_000 },
-	{ Id = 3, DisplayName = "Zone 3", Ring = 1, Cell = Vector2.new(-1, 0), Required = 2_000 },
-	{ Id = 4, DisplayName = "Zone 4", Ring = 1, Cell = Vector2.new(0, -1), Required = 3_500 },
+	{ Id = 2, DisplayName = "Zone 2", Ring = 1, Cell = Vector2.new(0, 1), Required = 550 },
+	{ Id = 3, DisplayName = "Zone 3", Ring = 1, Cell = Vector2.new(-1, 0), Required = 1_600 },
+	{ Id = 4, DisplayName = "Zone 4", Ring = 1, Cell = Vector2.new(0, -1), Required = 2_800 },
 	-- Halka 2
-	{ Id = 5, DisplayName = "Zone 5", Ring = 2, Cell = Vector2.new(2, 0), Required = 6_000 },
-	{ Id = 6, DisplayName = "Zone 6", Ring = 2, Cell = Vector2.new(1, 1), Required = 9_000 },
-	{ Id = 7, DisplayName = "Zone 7", Ring = 2, Cell = Vector2.new(0, 2), Required = 13_000 },
-	{ Id = 8, DisplayName = "Zone 8", Ring = 2, Cell = Vector2.new(-1, 1), Required = 18_000 },
-	{ Id = 9, DisplayName = "Zone 9", Ring = 2, Cell = Vector2.new(-2, 0), Required = 25_000 },
-	{ Id = 10, DisplayName = "Zone 10", Ring = 2, Cell = Vector2.new(-1, -1), Required = 33_000 },
-	{ Id = 11, DisplayName = "Zone 11", Ring = 2, Cell = Vector2.new(0, -2), Required = 42_000 },
-	{ Id = 12, DisplayName = "Zone 12", Ring = 2, Cell = Vector2.new(1, -1), Required = 55_000 },
+	{ Id = 5, DisplayName = "Zone 5", Ring = 2, Cell = Vector2.new(2, 0), Required = 6_400 },
+	{ Id = 6, DisplayName = "Zone 6", Ring = 2, Cell = Vector2.new(1, 1), Required = 9_500 },
+	{ Id = 7, DisplayName = "Zone 7", Ring = 2, Cell = Vector2.new(0, 2), Required = 18_000 },
+	{ Id = 8, DisplayName = "Zone 8", Ring = 2, Cell = Vector2.new(-1, 1), Required = 26_000 },
+	{ Id = 9, DisplayName = "Zone 9", Ring = 2, Cell = Vector2.new(-2, 0), Required = 38_000 },
+	{ Id = 10, DisplayName = "Zone 10", Ring = 2, Cell = Vector2.new(-1, -1), Required = 54_000 },
+	{ Id = 11, DisplayName = "Zone 11", Ring = 2, Cell = Vector2.new(0, -2), Required = 72_000 },
+	{ Id = 12, DisplayName = "Zone 12", Ring = 2, Cell = Vector2.new(1, -1), Required = 95_000 },
 } :: { Zone }
 
 ZonesConfig.ById = {} :: { [number]: Zone }
