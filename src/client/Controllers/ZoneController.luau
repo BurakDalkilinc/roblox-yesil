@@ -202,6 +202,13 @@ local function growPlants(plants: Instance, single: boolean?)
 			end
 		end
 		if basePos then
+			-- G33: büyürken WindController bu bitkiye dokunmaz (aynı parçaların CFrame'ini tween ediyoruz).
+			plant:SetAttribute("Growing", true)
+			task.delay(cfg.PlantGrowSpread + cfg.PlantGrowTime + 0.4, function()
+				if plant.Parent then
+					plant:SetAttribute("Growing", nil)
+				end
+			end)
 			local base = Vector3.new(basePos.X, baseY, basePos.Z)
 			local k = cfg.PlantStartScale
 			local delay = rng:NextNumber(0, cfg.PlantGrowSpread)
@@ -449,7 +456,7 @@ local function easeOut(t: number): number
 end
 
 -- G23: bölge başına öbek açma/kapama kancası ve kameraya uzaklık döngüsü.
-local tuftHooks: { [number]: { Center: Vector3, IsOn: () -> boolean, Set: (boolean) -> () } } = {}
+local tuftHooks: { [number]: { Center: Vector3, IsOn: () -> boolean, Set: (boolean) -> (), IsRubbleOn: () -> boolean, SetRubble: (boolean) -> () } } = {}
 
 -- G26: tabela seçimi. Yakındaki tabelalardan sadece en önemli ZoneSignMaxVisible tanesi açık kalır:
 -- önce oyuncunun içinde durduğu bölge, sonra tamamlanmamışlar, sonra en yakın olanlar.
@@ -514,6 +521,15 @@ local function checkTuftVisibility()
 			hook.Set(false)
 		elseif not on and d <= show then
 			hook.Set(true)
+		end
+		if hook.SetRubble then
+			local rcfg = GameConfig.Visuals.Rubble
+			local rOn = hook.IsRubbleOn()
+			if rOn and d > rcfg.HideDistance then
+				hook.SetRubble(false)
+			elseif not rOn and d <= rcfg.ShowDistance then
+				hook.SetRubble(true)
+			end
 		end
 		if hook.IsOn() then
 			opened += 1
@@ -603,6 +619,64 @@ local function setupZone(zone: Model)
 		for k = 1, tuftTiles do
 			tuftPlan[order[k]] = { hasFlower = k <= flowers }
 		end
+	end
+
+	-- G33: kuru kumda seyrek taş / dal / kemik. Sadece kuru (seviye 0) karoda görünür, karo ıslanınca kalkar.
+	-- Tohumlu, istemcide, çarpışmasız ve sorgusuz (dökme / yerleştirme raycast'i görmez). Kameraya uzakta kurulmaz.
+	local rcfg = GameConfig.Visuals.Rubble
+	local rubbleOf: { [number]: BasePart } = {}
+	local rubbleOn = false
+	local rubblePlan = {} -- [karo] = "Rock" | "Stick" | "Bone"
+	do
+		local rprng = Random.new(zoneId * 6271 + 5)
+		for i = 1, n do
+			if rprng:NextNumber() < rcfg.TileFraction then
+				local k = rprng:NextNumber()
+				rubblePlan[i] = if k < rcfg.BoneFraction then "Bone" elseif k < rcfg.BoneFraction + rcfg.StickFraction then "Stick" else "Rock"
+			end
+		end
+	end
+	local function removeRubble(i: number)
+		local p = rubbleOf[i]
+		if p then
+			rubbleOf[i] = nil
+			p:Destroy()
+		end
+	end
+	local function addRubble(i: number)
+		local kind = rubblePlan[i]
+		if not kind or rubbleOf[i] or not rubbleOn or not rcfg.Enabled then
+			return
+		end
+		local r = Random.new(zoneId * 50021 + i)
+		local half = TILE / 2 - 0.3
+		local pos = Vector3.new(tileX[i] + r:NextNumber(-half, half), tileY[i], tileZ[i] + r:NextNumber(-half, half))
+		local part = Instance.new("Part")
+		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
+		part.Material = Enum.Material.SmoothPlastic
+		part.TopSurface, part.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		local yaw = CFrame.Angles(0, r:NextNumber(0, math.pi * 2), 0)
+		if kind == "Rock" then
+			local w = r:NextNumber(rcfg.RockSize.Min, rcfg.RockSize.Max)
+			local size = Vector3.new(w, w * r:NextNumber(0.5, 0.8), w * r:NextNumber(0.7, 1.1))
+			part.Name = "Rock"
+			part.Size = size
+			part.Color = rcfg.RockColors[r:NextInteger(1, #rcfg.RockColors)]
+			part.CFrame = CFrame.new(pos + Vector3.new(0, size.Y * 0.25, 0)) * yaw * CFrame.Angles(r:NextNumber(-0.25, 0.25), 0, r:NextNumber(-0.25, 0.25))
+		elseif kind == "Stick" then
+			local len = r:NextNumber(1.4, 2.8)
+			part.Name = "Stick"
+			part.Size = Vector3.new(0.14, 0.14, len)
+			part.Color = rcfg.StickColor
+			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.1, 0)) * yaw * CFrame.Angles(r:NextNumber(-0.12, 0.12), 0, 0)
+		else
+			part.Name = "Bone"
+			part.Size = Vector3.new(0.3, 0.3, r:NextNumber(1.3, 2))
+			part.Color = rcfg.BoneColor
+			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.18, 0)) * yaw
+		end
+		part.Parent = tuftFolder
+		rubbleOf[i] = part
 	end
 
 	local function removeTuft(i: number)
@@ -768,10 +842,18 @@ local function setupZone(zone: Model)
 			else
 				removeTuft(i)
 			end
+			if level <= 0 then
+				addRubble(i)
+			else
+				removeRubble(i)
+			end
 			return
 		end
 		if level < FULL then
 			removeTuft(i)
+		end
+		if level > 0 then
+			removeRubble(i)
 		end
 		if not anim[i] then
 			animCount += 1
@@ -938,6 +1020,26 @@ local function setupZone(zone: Model)
 	-- G23: uzak bölgenin öbeklerini kapat / yakınlaşınca kademeli kur (kontrol: checkTuftVisibility, 0.5 sn'de bir).
 	tuftHooks[zoneId] = {
 		Center = zoneCenterPos,
+		IsRubbleOn = function()
+			return rubbleOn
+		end,
+		SetRubble = function(on: boolean)
+			if on == rubbleOn then
+				return
+			end
+			rubbleOn = on
+			if not on then
+				for i in rubbleOf do
+					removeRubble(i)
+				end
+				return
+			end
+			for i in rubblePlan do
+				if shown[i] == 0 then
+					addRubble(i)
+				end
+			end
+		end,
 		IsOn = function()
 			return tuftsOn
 		end,

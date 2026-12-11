@@ -143,7 +143,66 @@ local function buildFlower(parent: Instance, rng: Random, pos: Vector3, s: numbe
 	return model
 end
 
+-- G33: yeni türler. Hepsi az parçalı ve CanQuery=false (newPart). Renk çeşitliliği Visuals.PlantTints'ten.
+local function tint(rng: Random, color: Color3): Color3
+	local k = GameConfig.Visuals.PlantTint
+	return Color3.new(
+		math.clamp(color.R * (1 + rng:NextNumber(-k, k)), 0, 1),
+		math.clamp(color.G * (1 + rng:NextNumber(-k, k)), 0, 1),
+		math.clamp(color.B * (1 + rng:NextNumber(-k, k)), 0, 1)
+	)
+end
+
+-- Uzun ot: birkaç ince, hafif yatık bıçak.
+local function buildTallGrass(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "TallGrass"
+	local base = tint(rng, pick(rng, GameConfig.Visuals.GrassBladeColors))
+	for k = 1, GameConfig.Visuals.TallGrassBlades do
+		local h = rng:NextNumber(2.2, 3.6) * s
+		local yaw = rng:NextNumber(0, math.pi * 2)
+		local lean = math.rad(rng:NextNumber(4, 22))
+		local off = Vector3.new(rng:NextNumber(-0.5, 0.5), 0, rng:NextNumber(-0.5, 0.5)) * s
+		local cf = CFrame.new(pos + off) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, lean) * CFrame.new(0, h / 2, 0)
+		newPart(model, "Blade" .. k, Enum.PartType.Block, Vector3.new(0.32 * s, h, 0.1 * s), cf, tint(rng, base))
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Çalı kümesi: üst üste binen 3 farklı yeşil top.
+local function buildShrub(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "Shrub"
+	for k = 1, 3 do
+		local d = rng:NextNumber(1.6, 2.6) * s
+		local off = Vector3.new(rng:NextNumber(-1.1, 1.1), 0, rng:NextNumber(-1.1, 1.1)) * s
+		newPart(model, "Lobe" .. k, Enum.PartType.Ball, Vector3.new(d, d * 0.75, d), CFrame.new(pos + off + Vector3.new(0, d * 0.28, 0)), tint(rng, pick(rng, GameConfig.LeafColors)))
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Çöl çiçeği: alçak yeşil kaide üstünde renkli küçük çiçek başları.
+local function buildBloom(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "Bloom"
+	local d = rng:NextNumber(1.2, 1.7) * s
+	newPart(model, "Cushion", Enum.PartType.Ball, Vector3.new(d, d * 0.55, d), CFrame.new(pos + Vector3.new(0, d * 0.15, 0)), tint(rng, GameConfig.LeafColors[2]))
+	local color = pick(rng, GameConfig.FlowerColors)
+	for k = 1, 4 do
+		local fd = rng:NextNumber(0.45, 0.7) * s
+		local off = Vector3.new(rng:NextNumber(-0.5, 0.5), d * 0.3 + rng:NextNumber(0, 0.3), rng:NextNumber(-0.5, 0.5)) * s
+		newPart(model, "Head" .. k, Enum.PartType.Ball, Vector3.new(fd, fd, fd), CFrame.new(pos + off), tint(rng, color))
+	end
+	model.Parent = parent
+	return model
+end
+
 local builders = {
+	TallGrass = buildTallGrass,
+	Shrub = buildShrub,
+	Bloom = buildBloom,
 	Tree = function(parent, rng, pos, s) return buildTree(parent, rng, pos, s, false) end,
 	FruitTree = function(parent, rng, pos, s) return buildTree(parent, rng, pos, s, true) end,
 	Palm = buildPalm,

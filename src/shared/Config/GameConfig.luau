@@ -113,6 +113,46 @@ local GameConfig = {
 		RebuildPerStep = 48, -- açılırken kare başına en çok bu kadar karo öbeği kurulur
 	},
 
+	-- G33: grafik cilası (sadece görünüş, istemci ağırlıklı). Oyun kuralına dokunmaz.
+	Visuals = {
+		-- Yeni bitki türleri (sunucuda kurulur, ZoneService): renk çeşitliliği ve uzun ot
+		PlantTint = 0.12, -- bitki renginin kanal başına en çok bu oranda sapması (tohumlu)
+		TallGrassBlades = 5,
+		GrassBladeColors = {
+			Color3.fromRGB(120, 205, 70),
+			Color3.fromRGB(165, 205, 70),
+			Color3.fromRGB(90, 185, 80),
+		},
+		-- Rüzgârda sallanma (WindController): sadece yakındaki bitkiler, en çok MaxPlants model, Hz sıklığıyla
+		Wind = {
+			Enabled = true,
+			Distance = 70, -- kameradan bu uzaklıktaki bitkiler sallanır (stud)
+			MaxPlants = 30, -- aynı anda sallanan en çok bitki modeli (en yakınlar)
+			Hz = 15, -- güncelleme sıklığı
+			Amplitude = 0.035, -- radyan; en büyük eğim
+			Speed = 1.3, -- dalga hızı
+			Wavelength = 60, -- stud; dalganın uzayda yayılımı
+			RescanInterval = 1, -- sn; yakın bitki listesi yenileme
+		},
+		-- Kuru kumda taş / dal / kemik (ZoneController, yeşillenince kaybolur). Öbek gizlemeyle aynı uzaklık kuralı.
+		Rubble = {
+			Enabled = true,
+			ShowDistance = 130, -- bölge merkezi kameraya bu kadar yakınsa detaylar kurulur (stud)
+			HideDistance = 165, -- bundan uzaksa kaldırılır
+			TileFraction = 0.10, -- kuru karoların bu oranında bir detay (tohumlu)
+			StickFraction = 0.30, -- detayların bu oranı kuru dal
+			BoneFraction = 0.06, -- detayların bu oranı kemik
+			RockColors = {
+				Color3.fromRGB(160, 130, 100),
+				Color3.fromRGB(140, 112, 88),
+				Color3.fromRGB(184, 156, 120),
+			},
+			StickColor = Color3.fromRGB(110, 78, 50),
+			BoneColor = Color3.fromRGB(240, 232, 210),
+			RockSize = { Min = 0.5, Max = 1.4 },
+		},
+	},
+
 	-- Tamamlanma kutlaması ve bitkilerin büyüyerek çıkışı (G12, istemci)
 	CompleteFx = {
 		LeafCount = 40,
@@ -139,27 +179,27 @@ local GameConfig = {
 	PlantSets = {
 		[1] = {
 			Count = { Min = 12, Max = 19 },
-			Weights = { Tree = 1, Bush = 1, Flower = 1 },
+			Weights = { Tree = 1, Bush = 1, Flower = 1, TallGrass = 1, Shrub = 0.8, Bloom = 0.8 },
 			SizeScale = 1,
 		},
 		[2] = {
 			Count = { Min = 14, Max = 20 },
-			Weights = { Tree = 1, Bush = 0.5, Flower = 1, Palm = 1.2, FruitTree = 0.8 },
+			Weights = { Tree = 1, Bush = 0.5, Flower = 1, Palm = 1.2, FruitTree = 0.8, TallGrass = 0.9, Shrub = 0.7, Bloom = 0.8 },
 			SizeScale = 1.35,
 		},
 		[3] = {
 			Count = { Min = 16, Max = 22 },
-			Weights = { Tree = 0.6, Bush = 0.3, Flower = 0.8, Palm = 1.6, FruitTree = 1.4 },
+			Weights = { Tree = 0.6, Bush = 0.3, Flower = 0.8, Palm = 1.6, FruitTree = 1.4, TallGrass = 0.8, Shrub = 0.6, Bloom = 0.8 },
 			SizeScale = 1.6,
 		},
 		[4] = {
 			Count = { Min = 18, Max = 24 },
-			Weights = { Tree = 0.5, Bush = 0.25, Flower = 0.8, Palm = 1.7, FruitTree = 1.6 },
+			Weights = { Tree = 0.5, Bush = 0.25, Flower = 0.8, Palm = 1.7, FruitTree = 1.6, TallGrass = 0.8, Shrub = 0.6, Bloom = 0.8 },
 			SizeScale = 1.8,
 		},
 		[5] = {
 			Count = { Min = 20, Max = 26 },
-			Weights = { Tree = 0.4, Bush = 0.2, Flower = 0.8, Palm = 1.8, FruitTree = 1.8 },
+			Weights = { Tree = 0.4, Bush = 0.2, Flower = 0.8, Palm = 1.8, FruitTree = 1.8, TallGrass = 0.8, Shrub = 0.6, Bloom = 0.8 },
 			SizeScale = 2.0,
 		},
 	},
