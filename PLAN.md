@@ -443,6 +443,34 @@ Workspace
 - **Parçacık:** satın almada karakterden 8 yaprak çıkar (`GameConfig.PurchaseFx`).
 - **Açık (G31):** telefonda ses ve performans, 2 oyunculu 3D ses.
 
+### 5.5.25 Birinci şahıs ve elde kaplar (G28'de kuruldu)
+- `StarterPlayer.CameraMode = LockFirstPerson`. `CameraController` (istemci):
+  - **Fare:** mağaza veya yerleştirme açıkken görünmez bir Modal düğme imleci serbest bırakır.
+  - **Nişangâh:** ortada; menü açıkken gizli.
+  - **Devedeyken:** `Humanoid.CameraOffset` (0, 0.4, 0.6). Deve parçaları her karede görünür tutulur, çünkü Roblox karakterin içindeki `CamelMount`'u birinci şahısta gizliyordu.
+- **Yerleştirmede kuşbakışı:**
+  - Kamera 0.35 sn'de oyuncunun üstüne çıkar ve yürürken izler. Tekerlek veya iki parmakla sınırlı yakınlaşır.
+  - Kurunca, Done ve iptalde birinci şahsa döner.
+  - Kuşbakışında karakter elle görünür yapılır.
+  - Yerleştirme açıkken `ProximityPromptService.Enabled = false`, mağaza prompt'una yanlışlıkla tıklanmasın.
+  - Ayarlar `GameConfig`'te.
+- **Kap modelleri:**
+  - `ReplicatedStorage/Assets/Containers/<Id>` (8 model, low-poly, SmoothPlastic, Bottle cam). Her birinde `Grip` ve `Spout` attachment'ı var.
+  - `HeldItemController` her oyuncunun `Container` attribute'una göre istemcide bir kopya kurar (çarpışmasız, Anchored, her karede `PivotTo`). Sunucuda model ve yeni remote yok. Kameradan 150 stud'dan uzak karakterlerinki güncellenmez.
+  - Tutuş: `Hand` (çoğu), `Chest` (Barrel), `Push` (Tank Cart, önde itilen el arabası).
+  - Kendi kabın birinci şahısta kameraya bağlı görünüm modeliyle sağ altta görünür.
+  - Test için `HeldItemRig` etiketli modeller de kap tutabilir.
+- **Dökme eğilmesi:** `Water` (kap değişmeden) azalınca kap eğilir (0.12 + 0.18 + 0.25 sn). Açı 60°, asılı kaplarda daha az (Tank Cart 18°). Başka oyuncularınki de eğilir.
+- **G29 kancası:**
+  - `HeldItemController.OnPour(owner, spout, tiltTime, amount)`: sunucu dökümü kabul edince ateşlenir, ağ gecikmesi kadar geç.
+  - `HeldItemController:GetSpout(owner)`.
+- Deve modeli: boyun uzadı, baş göz hizasının altına (5.8 stud) kalktı, kulak eklendi.
+- Performans: 60 fps, kare başına < 0.1 ms.
+- **Açık:**
+  - kollar kaba değmiyor (Barrel/Tank Cart'ta eller havada; ileride IKControl);
+  - bilgisayarda Camel düğmesi sağdaki kabın üstüne biniyor;
+  - imlecin gerçekten serbest kaldığı, telefon ve gamepad gerçek cihazda bakılacak (G31).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -495,8 +523,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ✅ bitti |
 | G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ✅ bitti (gerçek telefon/gamepad G31'de) |
 | G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ✅ bitti |
-| G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ⏳ sırada |
-| G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | bekliyor |
+| G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ✅ bitti |
+| G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ⏳ sırada |
 | G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
 
