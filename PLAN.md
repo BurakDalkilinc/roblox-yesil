@@ -641,7 +641,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı, cila turundan sonra) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ⏳ sırada |
+| G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ⏳ sırada |
+| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | bekliyor (G35b'den sonra) |
 | G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | bekliyor |
 | G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | bekliyor |
 
@@ -679,6 +680,33 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Herkese açma (kullanıcının kararı).
   - G33'ten: lobiye çölün ışık ayarlarını kopyalamak (istenirse); gerçek telefonda grafik maliyeti (`Visuals`); harita kenarı duvarı (istenirse).
 - Küçük: çöl place'inin adı "Green the desert" (küçük d).
+
+### 10.7 Kullanıcı kararı: nişanlı dökme (2026-12-12)
+- **Sıra:** G35b, G36'dan önce yapılır. İkisi de kap görsellerine (`HeldItemController`) dokunduğu için aynı anda yapılmaz.
+- **Düşüş yeri:**
+  - Su, nişangâhın baktığı yere düşer: kameradan ışın.
+  - Erişim sınırı `PourReach` (öneri ~14 stud). Daha uzağa ya da gökyüzüne bakınca erişim sınırındaki zemin noktası kullanılır.
+  - Kabın ağzından o noktaya akan su görünür.
+- **Leke:** su sadece düştüğü **8x8 stud** lekeyi (2x2 karo) yeşillendirir, yana yayılmaz. `PourRadius` ve `DryCheckRadius` ile çevreye dağıtma oyuncu dökümünde kalkar.
+  - Bir leke bugünkü dengeyle ~1.35 su ister, saniyede 3 suyla ~0.5 sn'de dolar.
+  - Oyuncu akışı gezdirerek boyar.
+  - Kullanıcı "tek karo" (4x4) yerine bunu seçti, çünkü tek karo saniyede ~9 karo gezdirmeyi gerektirirdi.
+- **Hız:** `PourRate` 10 → **3** su/sn. Kova ~4 sn, Tank Cart ~18 sn.
+- **Yeşil ya da dolu leke:** su görsel olarak akar ama **kaptan eksilmez** ve hiçbir şey olmaz. Leke kısmen doluysa sadece sığan kadar harcanır. Uyarı yok ya da çok seyrek.
+- **Değişmeyenler:**
+  - otomasyon (fıskiye, pompa, `AddAreaWater`);
+  - tamamlanma eşiği (%90), bonus;
+  - kuru yer ipucu (`DryHint`);
+  - Leaves kazancı, dökülen su başına.
+- **Sunucu otoriter:**
+  - İstemci nişan noktasını yollar.
+  - Sunucu noktayı karakterin erişimine (+ tolerans) ve bölgeye kısar.
+  - Hız sınırı G32'deki birikmiş hakla.
+- **Herkeste görünür:** dökme durumu ve nişan noktası sunucudan yayınlanır (ör. Player attribute `Pouring`, `PourAim`). Başkası yeşil yere döktüğünde de akış görünür.
+- **Denge riski:**
+  - Elle dökülen su (~7.470) 3 su/sn ile ~41 dk eder, bugün ~12.5 dk.
+  - Tahmini toplam ~150+ dk, hedef 2 saat (140 dk üst sınır).
+  - G35b ölçer ve öneri yazar (ör. `Required` düşürme ya da kap başına hız). Denge sayısı değişikliği planlamada kullanıcıyla karar verilir.
 
 ### 10.6 Kullanıcı istekleri: araç cilası (2026-12-12)
 - **Sıra:** G35 kaplar → G36 eller → G37 yapılar → G38 deve. G34 (herkese açmadan önce) bu turdan sonra.
