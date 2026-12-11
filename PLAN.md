@@ -414,6 +414,22 @@ Workspace
 - Ölçüm: Zone 1 elle eski kuralla 212 sn (15 tur), yeni kuralla 175 sn (11 tur). Yeni kural oyunu uzatmadı, her tur tam kap dökülüyor. Denge sayıları değişmedi.
 - Açık: gerçek oyuncuda "Move to dry sand" sık çıkarsa `DryCheckRadius` 8'e çıkarılabilir. Tepeden güneşte ipucu rengi biraz soluk.
 
+### 5.5.23 Tabela ve UI cilası (G26'da kuruldu)
+- **Tabela seçimi:** `ZoneController` `GameConfig.ZoneSignInterval` (0.4 sn) aralıkla sıralar, en çok `ZoneSignMaxVisible` (2) tabela açık kalır. Sıra: içinde durulan bölge, sonra tamamlanmamışlar, sonra en yakınlar. Diğerlerinin `BillboardGui.Enabled`'ı kapanır.
+- **Mağazada kanal kartı** alınacak seviyenin (L1) bonusunu gösterir.
+- **"Connected!" toast'u** sadece oyuncunun son kurma/boru isteğinden sonraki `ConnectedToastWindow` (15 sn) içinde çıkar, kayıt yüklemede çıkmaz.
+- **Telefon:**
+  - Placement düğmeleri, mağaza kapatma ve sekmeler en az 40–44 px.
+  - `ToastHolder` genişliği 0.3 (Mount düğmesine taşmasın).
+  - Placement açılışında `PlacementInputGrace` (0.4 sn) girdi yok sayılır. Bu, "ilk Place iptal" hatasına karşı **tahmine dayalı** bir önlem, gerçek telefonda doğrulanmadı.
+- 4 ekran boyutunda (iPhone 7, iPhone 16 Pro Max, iPad, 1080p) çakışma yok.
+- **Açık (G29, gerçek cihaz):**
+  - telefonda ilk Place;
+  - gamepad gezintisi (B ile kapatma, L1 Done);
+  - `PipeLabel`'a gözle bakmak;
+  - tabelada "+0.02/s".
+- **Öneri:** telefonda mağaza başlığını küçültmek (tek seferde ~1.5 kart görünüyor).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -464,8 +480,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ✅ bitti |
 | **M4** | (bölüm 10) | | |
 | G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ✅ bitti |
-| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ⏳ sırada |
-| G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | bekliyor |
+| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ✅ bitti (gerçek telefon/gamepad G29'da) |
+| G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ⏳ sırada |
 | G28 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
 | G29 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
 
