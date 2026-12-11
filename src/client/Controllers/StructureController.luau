@@ -21,6 +21,7 @@ local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("Struct
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
 
 -- UI sabitleri (denge sayısı değildir)
@@ -294,6 +295,7 @@ local function onUpgrade()
 	pending = false
 	if ok and type(result) == "table" and result.Ok == true then
 		HUDController:Toast("Upgraded")
+		AudioController.Purchase()
 		if current == model then
 			render()
 			local scale = levelValue:FindFirstChildOfClass("UIScale") or Instance.new("UIScale")

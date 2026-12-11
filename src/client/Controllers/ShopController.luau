@@ -19,6 +19,7 @@ local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("Str
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
 
 -- UI sabitleri (denge sayısı değildir)
@@ -408,6 +409,7 @@ local function onBuy(def: ContainersConfig.Container)
 	if ok and type(result) == "table" and result.Ok == true then
 		render()
 		celebrate(card)
+		AudioController.Purchase()
 	else
 		local reason = if ok and type(result) == "table" then result.Error else nil
 		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
@@ -448,6 +450,7 @@ local function onBuyUpgrade(def: UpgradesConfig.Upgrade)
 	if ok and type(result) == "table" and result.Ok == true then
 		render()
 		UIAnim.Pop(ensureScale(card.LevelValue), 0.35)
+		AudioController.Purchase()
 	else
 		local reason = if ok and type(result) == "table" then result.Error else nil
 		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
@@ -516,6 +519,7 @@ local function onBuyMount(def: MountsConfig.Mount)
 	if ok and type(result) == "table" and result.Ok == true then
 		render()
 		UIAnim.Pop(ensureScale(card.LevelValue), 0.35)
+		AudioController.Purchase()
 	else
 		local reason = if ok and type(result) == "table" then result.Error else nil
 		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")

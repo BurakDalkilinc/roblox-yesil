@@ -120,6 +120,16 @@ local GameConfig = {
 		PlantStartScale = 0.05,
 	},
 
+	-- G27: satın almada karakterden yükselen küçük yaprak parçacığı (istemci, tek yayıcı, telefonda ucuz)
+	PurchaseFx = {
+		LeafCount = 8,
+		Height = 3, -- kök parçanın üstünde (stud)
+		LeafColors = { Color3.fromRGB(120, 225, 80), Color3.fromRGB(70, 190, 70), Color3.fromRGB(255, 220, 90) },
+		Lifetime = { Min = 0.9, Max = 1.4 },
+		Speed = { Min = 6, Max = 11 },
+		Size = 0.7,
+	},
+
 	-- Bitkiler (G04, sunucuda oluşur). G12: halka başına karışım (Ring attribute'u).
 	-- Weights: tür ağırlıkları (Tree, Bush, Flower, Palm, FruitTree). Halka 3 (M3) için buraya [3] eklenir.
 	PlantSets = {

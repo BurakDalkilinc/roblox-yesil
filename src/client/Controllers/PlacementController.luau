@@ -26,6 +26,7 @@ local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("Str
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("StructureModels"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 
 -- UI / görsel sabitler (denge sayısı değildir)
@@ -653,6 +654,7 @@ local function onPipeConfirm()
 			pipeStart, startLocked = { X = result.BX, Z = result.BZ }, true
 		end
 		HUDController:Toast("Placed")
+		AudioController.Purchase()
 	else
 		local reason = if ok and type(result) == "table" then result.Error else nil
 		HUDController:Toast(REASON_TOAST[reason] or "PurchaseFailed")
@@ -780,6 +782,7 @@ local function onConfirm()
 	pending = false
 	if ok and type(result) == "table" and result.Ok == true then
 		HUDController:Toast("Placed")
+		AudioController.Purchase()
 		PlacementController:Cancel()
 	else
 		local reason = if ok and type(result) == "table" then result.Error else nil

@@ -18,6 +18,8 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local TileCodec = require(Shared:WaitForChild("Util"):WaitForChild("TileCodec"))
+local AudioConfig = require(Shared:WaitForChild("Config"):WaitForChild("AudioConfig"))
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
 
 local FULL = TileCodec.FULL_LEVEL
 local GROUND = GameConfig.ZoneGround
@@ -109,6 +111,10 @@ local function playPourFx(point: Vector3, amount: number)
 	local root = math.sqrt(math.max(amount, 1))
 	local ground = Vector3.new(point.X, SURFACE_TOP, point.Z)
 
+	-- G27: ses efektle aynı anda başlar. Pop döküm başına bir kez, karo dalgası yetişsin diye kısa gecikmeli.
+	AudioController.PlayAt("Pour", ground + Vector3.new(0, 0.5, 0))
+	AudioController.PlayAt("Pop", ground + Vector3.new(0, 0.5, 0), AudioConfig.PopDelay)
+
 	splashNext = splashNext % #splashPool + 1
 	local sp = splashPool[splashNext]
 	sp.Part.Position = ground + Vector3.new(0, 0.4, 0)
@@ -169,6 +175,7 @@ local function playCompleteBurst(zoneId: number, center: Vector3)
 		burstPool[zoneId] = b
 	end
 	b.Part.Position = center + Vector3.new(0, cfg.Height, 0)
+	AudioController.PlayComplete(b.Part.Position) -- G27: ses efektle aynı anda
 	b.Leaves:Emit(cfg.LeafCount)
 	b.Sparkles:Emit(cfg.SparkleCount)
 end
