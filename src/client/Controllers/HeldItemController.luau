@@ -11,12 +11,14 @@
 --  * Yürürken iniş-kalkış / yana sallanma, dururken nefes. Hız Humanoid kökünün yatay hızından gelir.
 --  * Vahada/kanalda dolarken (Water artarken) daldırma (büyük kaplarda sallanma + ağzına damla), bitince süzülen damla.
 --  * Dökme: eğilme açısı doluluğa bağlı (dolu az, boşaldıkça çok). Boşalınca kısa silkelenme, ağızdan süzülen damla.
+--    G35b: kap, Water azalmasına değil dökme durumuna göre eğilir: yerel oyuncuda InputController.IsPouring()
+--    (anında), başkalarında sunucunun "Pouring" attribute'u. Dolu lekeye dökerken (su harcanmaz) de eğiktir.
 --  * Dolu kaptan yürürken ara sıra damla. Tek paylaşımlı küçük yayıcı havuzu (kap başına yayıcı yok), sadece yakında.
 --  * Yeni kap (Container değişir) ölçek "pop" + parıltı + ses; Carry / FillSpeed artınca parlama + ses.
 --    Kayıt yüklemesinde ve oyuna ilk girişte çalmaz (DataLoaded + ReadyDelay).
--- G29 kancası: HeldItemController.OnPour:Connect(function(owner, spout: Attachment, tiltTime, amount) ... end)
---   owner: Player (veya test rig'i Model), spout: kabın ağzı (WorldCFrame eğilirken canlı güncellenir),
---   tiltTime: eğilmeden düzelmeye kadar geçen süre, amount: dökülen su. HeldItemController:GetSpout(owner) de var.
+-- Dışarıya (G29 akışı, G36 kolları): HeldItemController:IsPouring(owner) -> boolean, :GetTilt(owner) -> 0..1
+--   (eğilme oranı, yumuşatılmış), :GetSpout(owner) -> kabın ağzı (WorldCFrame eğilirken canlı güncellenir).
+--   owner: Player (veya test rig'i Model; rig "Pouring" attribute'uyla döker).
 -- Test / NPC: "HeldItemRig" etiketli karakter modeli kendi "Container" (ve "Water", "Capacity") attribute'uyla aynı yoldan kap tutar.
 
 local CollectionService = game:GetService("CollectionService")
@@ -28,8 +30,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ContainersConfig = require(Shared.Config:WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared.Config:WaitForChild("UpgradesConfig"))
-local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
+local InputController = require(script.Parent:WaitForChild("InputController"))
 local CFG = GameConfig.HeldItem
 local HV = GameConfig.Visuals.Held
 
@@ -78,10 +80,9 @@ type Entry = {
 	Water: number,
 	Cap: number,
 	Level: number, -- yumuşatılmış doluluk 0..1
-	TiltStart: number,
+	TiltW: number, -- 0..1 eğilme ilerlemesi (G35b: dökme durumuna doğru TiltIn / TiltOut hızıyla kayar)
 	TiltAngle: number,
 	TiltScale: number, -- doluluğa bağlı açı çarpanı (yumuşatılmış)
-	LastDecrease: number,
 	PourActive: boolean,
 	ShakeStart: number,
 	LastIncrease: number,
@@ -115,9 +116,7 @@ type Entry = {
 	Mounted: boolean,
 }
 
-local HeldItemController = {
-	OnPour = Signal.new(),
-}
+local HeldItemController = {}
 
 local player = Players.LocalPlayer
 local assets: Folder
@@ -385,19 +384,24 @@ local function rebuild(entry: Entry)
 	end
 end
 
--- 0..1 eğilme oranı (yumuşak giriş, bekleme, yumuşak çıkış).
-local function tiltAmount(entry: Entry, now: number): number
-	local t = now - entry.TiltStart
-	if t < 0 then
-		return 0
-	elseif t < CFG.TiltIn then
-		return ease(t / CFG.TiltIn)
-	elseif t < CFG.TiltIn + CFG.TiltHold then
-		return 1
-	elseif t < CFG.TiltIn + CFG.TiltHold + CFG.TiltOut then
-		return 1 - ease((t - CFG.TiltIn - CFG.TiltHold) / CFG.TiltOut)
+-- 0..1 eğilme oranı (yumuşak giriş ve çıkış).
+local function tiltAmount(entry: Entry): number
+	return ease(entry.TiltW)
+end
+
+-- G35b: sahibi şu an döküyor mu. Yerel oyuncu kendi tahminini kullanır (basınca anında eğilir),
+-- başkaları sunucunun yayınladığı Pouring attribute'unu.
+function HeldItemController:IsPouring(owner: Instance): boolean
+	if owner == player then
+		return InputController.IsPouring()
 	end
-	return 0
+	return owner:GetAttribute("Pouring") == true
+end
+
+-- G35b / G36: kabın o anki eğilme oranı (0 düz, 1 tam eğik).
+function HeldItemController:GetTilt(owner: Instance): number
+	local entry = entries[owner]
+	return if entry then tiltAmount(entry) else 0
 end
 
 function HeldItemController:GetSpout(owner: Instance): Attachment?
@@ -423,18 +427,6 @@ local function onWaterChanged(entry: Entry)
 	local now = os.clock()
 	if water > last + 1e-4 and entry.Id ~= nil and isReady(entry, now) then
 		entry.LastIncrease = now
-	end
-	if water >= last or entry.Id == nil then
-		return
-	end
-	-- Döküm: zaten eğikse eğik kalır (basılı tutunca dökümler art arda gelir)
-	local a = tiltAmount(entry, now)
-	entry.TiltStart = if a > 0 then now - CFG.TiltIn * a else now
-	entry.LastDecrease = now
-	entry.PourActive = true
-	local spout = HeldItemController:GetSpout(entry.Owner)
-	if spout then
-		HeldItemController.OnPour:Fire(entry.Owner, spout, CFG.TiltIn + CFG.TiltHold + CFG.TiltOut, last - water)
 	end
 end
 
@@ -513,10 +505,9 @@ local function addOwner(owner: Instance)
 		Water = 0,
 		Cap = 1,
 		Level = 0,
-		TiltStart = -math.huge,
+		TiltW = 0,
 		TiltAngle = CFG.TiltAngle,
 		TiltScale = 1,
-		LastDecrease = -math.huge,
 		PourActive = false,
 		ShakeStart = -math.huge,
 		LastIncrease = -math.huge,
@@ -708,18 +699,25 @@ local function simulate(entry: Entry, dt: number, now: number, speed: number, vi
 	local pt = HV.PourTilt
 	local wantScale = pt.MinScale + (1 - pt.MinScale) * (1 - target)
 	entry.TiltScale += (wantScale - entry.TiltScale) * K.Tilt
-	local tilt = tiltAmount(entry, now)
+	-- G35b: eğilme dökme durumuna doğru kayar
+	local pouringNow = entry.Id ~= nil and HeldItemController:IsPouring(entry.Owner)
+	if pouringNow then
+		entry.TiltW = math.min(1, entry.TiltW + dt / CFG.TiltIn)
+	else
+		entry.TiltW = math.max(0, entry.TiltW - dt / CFG.TiltOut)
+	end
+	local tilt = tiltAmount(entry)
 	local pitchDeg = -entry.TiltAngle * entry.TiltScale * tilt
 
-	-- Döküm bitti mi? (art arda dökümde her karar TiltHold içinde yenilenir)
-	if entry.PourActive and now - entry.LastDecrease > CFG.TiltHold * 0.95 then
-		entry.PourActive = false
+	-- Döküm bitti mi? Ağızdan süzülen damla; kap boşaldıysa silkelenme.
+	if entry.PourActive and not pouringNow then
 		entry.DripsLeft = HV.Drips.PourDrops
 		entry.NextDrip = now + CFG.TiltOut * 0.5
-		if entry.Water <= 0.001 then
-			entry.ShakeStart = entry.LastDecrease + CFG.TiltIn + CFG.TiltHold
+		if entry.Water < 1 then
+			entry.ShakeStart = now
 		end
 	end
+	entry.PourActive = pouringNow
 
 	updatePop(entry, now)
 	if far then

@@ -1,26 +1,27 @@
 -- WaterFxController (G29): su görselleri (istemci, sadece görsel taklit; oyun kuralına dokunmaz, yeni remote yok).
---  1) Dökerken akan su: HeldItemController.OnPour gelince kabın ağzından (Spout) yere kavis çizen Beam + damla
---     parçacıkları. Büyüklük kap kapasitesine göre ölçeklenir. Akış, eğilme süresi kadar sürer, art arda dökümde
---     kesilmeden uzar. Ağzı kameraya 150 studdan uzak oyuncuların akışı çizilmez.
+--  1) Dökerken akan su: dökme durumu sürdükçe (HeldItemController:IsPouring; yerelde anında, başkalarında sunucunun
+--     Pouring attribute'u) kabın ağzından (Spout) nişan noktasına (G35b: yerelde InputController.GetAim, başkalarında
+--     PourAim) kavis çizen Beam + damla parçacıkları + yerde hafif sıçrama. Kalınlık akış hızına (PourRate) göre.
+--     Dolu lekeye (su harcanmadan) dökerken de akar. Ağzı kameraya 150 studdan uzak oyuncuların akışı çizilmez.
 --  2) Canlı vaha: Oasis/Water yerine ayrı, küçük bir EditableMesh yüzey (24x24 hücre). Seyrek güncellenir (12 Hz) ve
 --     sadece kamera yakınken. Zeminin ortak mesh'ine dokunulmaz (G18b). Suya girince / suda yürürken halka dalga.
 -- Ayarlar GameConfig.WaterFx. workspace.WaterFx'e "Profile" = true yazılınca Prof_* attribute'ları (sn/sn) yayınlanır.
 
 local AssetService = game:GetService("AssetService")
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
-local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local WaterArc = require(Shared:WaitForChild("Util"):WaitForChild("WaterArc"))
 local HeldItemController = require(script.Parent:WaitForChild("HeldItemController"))
+local InputController = require(script.Parent:WaitForChild("InputController"))
 
 local CFG = GameConfig.WaterFx
 local PCFG = CFG.Pour
 local OCFG = CFG.Oasis
-local HELD = GameConfig.HeldItem
 local BIND_NAME = "G29WaterFx"
 local DROP_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
 
@@ -59,10 +60,8 @@ type Stream = {
 	Beam: Beam,
 	DropEm: ParticleEmitter,
 	ImpactEm: ParticleEmitter,
-	Start: number,
-	End: number,
-	LastPour: number,
-	Scale: number, -- 0..1 (kapasite)
+	Flow: number, -- 0..1 (açılıp kapanma)
+	LastPour: number, -- son dökme karesi (G12 sıçraması bu akışa yapışır)
 	Landing: Vector3,
 	NextImpact: number,
 	Shown: boolean,
@@ -70,11 +69,8 @@ type Stream = {
 
 local streams: { [Instance]: Stream } = {}
 
-local function capacityScale(containerId: any): number
-	local c = type(containerId) == "string" and ContainersConfig.ById[containerId]
-	local cap = if c then c.Capacity else 1
-	return math.clamp((math.sqrt(cap) - 1) / 5, 0, 1)
-end
+-- G35b: akış kalınlığı akış hızına göre (bugün herkes aynı PourRate ile döker).
+local RATE_T = math.clamp(math.sqrt(GameConfig.PourRate / PCFG.RateRef), 0, 1)
 
 local function createStream(): Stream
 	local drops = newHolder("PourSpout")
@@ -129,10 +125,8 @@ local function createStream(): Stream
 		Beam = beam,
 		DropEm = dropEm,
 		ImpactEm = impactEm,
-		Start = 0,
-		End = 0,
+		Flow = 0,
 		LastPour = -math.huge,
-		Scale = 0,
 		Landing = Vector3.zero,
 		NextImpact = 0,
 		Shown = false,
@@ -148,60 +142,24 @@ local function destroyStream(owner: Instance)
 	end
 end
 
-local rayParams = RaycastParams.new()
-rayParams.FilterType = Enum.RaycastFilterType.Exclude
-rayParams.RespectCanCollide = false
-
--- Düşeceği yer: karakterin önünde (kapasiteyle uzar), zemine ışınla. Dönüş: hedef (XZ), zemin yüksekliği.
-local function landingPoint(owner: Instance, s: any, camera: Camera, rayParams: RaycastParams, root: BasePart, character: Instance, p0: Vector3): (Vector3, number)
-	local look = if owner == player then camera.CFrame.LookVector else root.CFrame.LookVector
-	local flat = Vector3.new(look.X, 0, look.Z)
-	flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
-	local dist = lerp(PCFG.LandingMin, PCFG.LandingMax, s.Scale)
-	local target = root.Position + flat * dist
-	rayParams.FilterDescendantsInstances = { fxFolder, character, workspace:FindFirstChild("HeldItems"), workspace:FindFirstChild("ClientFx") }
-	local hit = workspace:Raycast(target + Vector3.new(0, PCFG.RayHeight, 0), Vector3.new(0, -PCFG.RayHeight * 3, 0), rayParams)
-	local groundY = if hit then hit.Position.Y + 0.05 else root.Position.Y - 3
-	groundY = math.min(groundY, p0.Y - 0.6)
-	return target, groundY
-end
-
-local function onPour(owner: Instance, _spout: Attachment, tiltTime: number, _amount: number)
-	local camera = workspace.CurrentCamera
-	local spout = HeldItemController:GetSpout(owner)
-	if not camera or not spout then
-		return
+-- Düşeceği yer (G35b): nişan noktası. Yerel oyuncu kendi hesabını (anında), başkaları sunucunun PourAim'ini kullanır.
+-- Nokta yoksa karakterin önünde yarım erişim. Dönüş: hedef (XZ), zemin yüksekliği.
+local function landingPoint(owner: Instance, root: BasePart, p0: Vector3): (Vector3, number)
+	local aim: any = nil
+	if owner == player then
+		aim = InputController.GetAim()
+	else
+		aim = owner:GetAttribute("PourAim")
 	end
-	if (spout.WorldPosition - camera.CFrame.Position).Magnitude > PCFG.ShowDistance then
-		return
+	if typeof(aim) ~= "Vector3" then
+		local look = root.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
+		aim = root.Position + flat * (GameConfig.PourReach / 2)
+		aim = Vector3.new(aim.X, GameConfig.ZoneGround.BaseHeight + GameConfig.ZoneGround.HeightJitter, aim.Z)
 	end
-	local s = streams[owner]
-	if not s then
-		local count = 0
-		for _ in streams do
-			count += 1
-		end
-		if count >= PCFG.MaxStreams then
-			return
-		end
-		s = createStream()
-		streams[owner] = s
-	end
-	local now = os.clock()
-	local flowEnd = now + tiltTime * PCFG.FlowFraction
-	if now > s.End then
-		s.Start = now + PCFG.StartDelay
-	end
-	s.End = math.max(s.End, flowEnd)
-	s.LastPour = now
-	s.Scale = capacityScale(owner:GetAttribute("Container"))
-	-- G12 sıçraması aynı karede akışın değdiği yeri okuyabilsin diye düşme noktası hemen hesaplanır
-	local character = if owner:IsA("Player") then owner.Character else owner
-	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if character and root and root:IsA("BasePart") then
-		local target, groundY = landingPoint(owner, s, camera, rayParams, root, character, spout.WorldPosition)
-		s.Landing = Vector3.new(target.X, groundY, target.Z)
-	end
+	local groundY = math.min(aim.Y + 0.05, p0.Y - 0.6)
+	return aim, groundY
 end
 
 local function setShown(s: Stream, on: boolean)
@@ -216,66 +174,84 @@ local function setShown(s: Stream, on: boolean)
 	end
 end
 
-local function stepStream(owner: Instance, s: Stream, now: number, camera: Camera, rayParams: RaycastParams)
-	local flow = 0
-	if now >= s.Start and now <= s.End + PCFG.FadeOut then
-		flow = math.min((now - s.Start) / PCFG.FadeIn, 1)
-		if now > s.End then
-			flow = math.min(flow, 1 - (now - s.End) / PCFG.FadeOut)
-		end
+local function countStreams(): number
+	local count = 0
+	for _ in streams do
+		count += 1
 	end
+	return count
+end
+
+-- Bir sahibin akışını bir kare ilerletir. Akış, kap yeterince eğilince açılır, dökme bitince söner.
+local function stepStream(owner: Instance, now: number, dt: number, camera: Camera)
+	local s = streams[owner]
+	local active = HeldItemController:IsPouring(owner) and HeldItemController:GetTilt(owner) >= 0.5
+	if not s then
+		if not active or countStreams() >= PCFG.MaxStreams then
+			return
+		end
+		s = createStream()
+		streams[owner] = s
+	end
+	local stream = s :: Stream
+	if active then
+		stream.Flow = math.min(1, stream.Flow + dt / PCFG.FadeIn)
+		stream.LastPour = now
+	else
+		stream.Flow = math.max(0, stream.Flow - dt / PCFG.FadeOut)
+	end
+	local flow = stream.Flow
 	if flow <= 0 then
-		setShown(s, false)
-		return flow
+		setShown(stream, false)
+		return
 	end
 	local spout = HeldItemController:GetSpout(owner)
 	local character = if owner:IsA("Player") then owner.Character else owner
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if not spout or not root or not root:IsA("BasePart") then
-		setShown(s, false)
-		return 0
+		setShown(stream, false)
+		return
 	end
 	local p0 = spout.WorldPosition
 	if (p0 - camera.CFrame.Position).Magnitude > PCFG.ShowDistance then
-		setShown(s, false)
-		return 0
+		setShown(stream, false)
+		return
 	end
 
-	local target, groundY = landingPoint(owner, s, camera, rayParams, root, character, p0)
+	local target, groundY = landingPoint(owner, root, p0)
 	local g = PCFG.Gravity
 	local h = p0.Y - groundY
 	local T = math.max(math.sqrt(2 * h / g), 0.12)
 	local toTarget = Vector3.new(target.X - p0.X, 0, target.Z - p0.Z)
 	local v0 = toTarget / T
 	local p1, cf0, cf1, c0, c1 = WaterArc.Solve(p0, v0, g, T)
-	s.Landing = Vector3.new(p1.X, groundY, p1.Z)
+	stream.Landing = Vector3.new(p1.X, groundY, p1.Z)
 
-	s.A0.WorldCFrame = cf0
-	s.A1.WorldCFrame = cf1
-	s.Beam.CurveSize0, s.Beam.CurveSize1 = c0, c1
-	local width = lerp(PCFG.BeamWidthMin, PCFG.BeamWidthMax, s.Scale) * flow
-	s.Beam.Width0, s.Beam.Width1 = width, width * 0.8
+	stream.A0.WorldCFrame = cf0
+	stream.A1.WorldCFrame = cf1
+	stream.Beam.CurveSize0, stream.Beam.CurveSize1 = c0, c1
+	local width = lerp(PCFG.BeamWidthMin, PCFG.BeamWidthMax, RATE_T) * flow
+	stream.Beam.Width0, stream.Beam.Width1 = width, width * 0.8
 
-	s.Drops.CFrame = if v0.Magnitude > 0.01 then CFrame.lookAt(p0, p0 + v0) else CFrame.new(p0)
-	s.Land.CFrame = CFrame.new(s.Landing)
-	local de = s.DropEm
+	stream.Drops.CFrame = if v0.Magnitude > 0.01 then CFrame.lookAt(p0, p0 + v0) else CFrame.new(p0)
+	stream.Land.CFrame = CFrame.new(stream.Landing)
+	local de = stream.DropEm
 	de.Speed = NumberRange.new(v0.Magnitude * 0.97, v0.Magnitude * 1.03)
 	de.Lifetime = NumberRange.new(T * 0.92, T)
-	local dsize = lerp(PCFG.DropSizeMin, PCFG.DropSizeMax, s.Scale)
+	local dsize = lerp(PCFG.DropSizeMin, PCFG.DropSizeMax, RATE_T)
 	de.Size = NumberSequence.new(dsize, dsize * 0.6)
-	de.Rate = lerp(PCFG.DropRateMin, PCFG.DropRateMax, s.Scale) * flow
-	local spread = lerp(2, 5, s.Scale)
+	de.Rate = lerp(PCFG.DropRateMin, PCFG.DropRateMax, RATE_T) * flow
+	local spread = lerp(2, 5, RATE_T)
 	de.SpreadAngle = Vector2.new(spread, spread)
 
-	setShown(s, true)
-	if now >= s.NextImpact then
-		s.NextImpact = now + PCFG.ImpactInterval
-		s.ImpactEm:Emit(math.floor(lerp(PCFG.ImpactMin, PCFG.ImpactMax, s.Scale) * flow + 0.5))
+	setShown(stream, true)
+	if now >= stream.NextImpact then
+		stream.NextImpact = now + PCFG.ImpactInterval
+		stream.ImpactEm:Emit(math.floor(lerp(PCFG.ImpactMin, PCFG.ImpactMax, RATE_T) * flow + 0.5))
 	end
-	return flow
 end
 
--- G12 sıçraması için: yakında yeni bir akış değdiyse onun yeri (akış ve sıçrama aynı noktada görünsün).
+-- G12 sıçraması için: yakında akan bir akış varsa onun değdiği yer (akış ve sıçrama aynı noktada görünsün).
 function WaterFxController.GetImpact(point: Vector3): Vector3?
 	local now = os.clock()
 	local best, bestDist = nil, PCFG.SnapRadius
@@ -515,13 +491,16 @@ local function renderStep(dt: number)
 	end
 	local t0 = os.clock()
 	local now = t0
-	for owner, s in streams do
-		local alive = owner.Parent ~= nil
-		if not alive then
+	for owner in streams do
+		if owner.Parent == nil then
 			destroyStream(owner)
-		else
-			stepStream(owner, s, now, camera, rayParams)
 		end
+	end
+	for _, p in Players:GetPlayers() do
+		stepStream(p, now, dt, camera)
+	end
+	for _, rig in CollectionService:GetTagged("HeldItemRig") do
+		stepStream(rig, now, dt, camera)
 	end
 	local t1 = os.clock()
 	Prof.Pour += t1 - t0
@@ -558,7 +537,6 @@ function WaterFxController:Init()
 end
 
 function WaterFxController:Start()
-	HeldItemController.OnPour:Connect(onPour)
 	Players.PlayerRemoving:Connect(function(p)
 		destroyStream(p)
 		playersInWater[p] = nil

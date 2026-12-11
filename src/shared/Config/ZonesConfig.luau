@@ -138,4 +138,25 @@ function ZonesConfig.GetTileCenter(def: Zone, index: number): (number, number)
 		def.Cell.Y * GameConfig.ZoneCellSize - half + (row + 0.5) * tile
 end
 
+-- G35b: nişanlı dökmenin lekesi. (x, z) noktasının düştüğü karo ve ona en yakın komşularından oluşan
+-- PourSpotTiles x PourSpotTiles karoluk blok (2x2 = 8x8 stud). Blok bölgenin içinde kalacak şekilde kısılır.
+-- Sunucu (su yazımı) ve istemci (nişan göstergesi) aynı hesabı kullanır. Dönüş: karo Index'leri.
+function ZonesConfig.GetSpotTiles(def: Zone, x: number, z: number): { number }
+	local g = ZonesConfig.GetGridSize()
+	local tile = GameConfig.ZoneTileSize
+	local size = math.clamp(GameConfig.PourSpotTiles, 1, g)
+	local half = GameConfig.ZoneCellSize / 2
+	local fx = (x - (def.Cell.X * GameConfig.ZoneCellSize - half)) / tile - size / 2
+	local fz = (z - (def.Cell.Y * GameConfig.ZoneCellSize - half)) / tile - size / 2
+	local col0 = math.clamp(math.floor(fx + 0.5), 0, g - size)
+	local row0 = math.clamp(math.floor(fz + 0.5), 0, g - size)
+	local list = table.create(size * size)
+	for r = row0, row0 + size - 1 do
+		for c = col0, col0 + size - 1 do
+			table.insert(list, r * g + c + 1)
+		end
+	end
+	return list
+end
+
 return ZonesConfig

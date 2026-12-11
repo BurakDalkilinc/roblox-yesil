@@ -345,10 +345,15 @@ type ZoneState = {
 	X: { number }, -- karo merkezi dünya X
 	Z: { number }, -- karo merkezi dünya Z
 	Count: number,
+	-- G35b: oyuncu dökümünün karolara yazılmış ama Progress'e henüz sayılmamış kesirli suyu (0 <= Frac < 1).
+	-- Karolar her zaman Σ fill × q = Progress + Frac tutar. Kesir 1'i geçince Progress'e tam sayı eklenir ve
+	-- o anda döken oyuncunun kabından düşülür. Kayıtta tutulmaz (yüklemede normalize en çok 1 suyu geri alır).
+	Frac: number,
 }
 local zoneStates: { [Model]: ZoneState } = {}
 
 local WATER_EPS = 1e-7
+local POUR_EPS = 1e-4 -- G35b: bundan az boş yer "dolu leke" sayılır
 
 local function getState(zone: Model): ZoneState?
 	local state = zoneStates[zone]
@@ -366,7 +371,7 @@ local function getState(zone: Model): ZoneState?
 	for index = 1, n do
 		xs[index], zs[index] = ZonesConfig.GetTileCenter(def, index)
 	end
-	state = { Fill = table.create(n, 0), X = xs, Z = zs, Count = n }
+	state = { Fill = table.create(n, 0), X = xs, Z = zs, Count = n, Frac = 0 }
 	zoneStates[zone] = state
 	return state
 end
@@ -411,19 +416,29 @@ end
 -- Suyu noktaya en yakın dolmamış karolardan başlayarak dağıtır. Eşit mesafede küçük Index önce.
 -- Sadece karo merkezi döküm noktasına radius içinde olan karolar aday olur (G14; oyuncu için PourRadius,
 -- yarıçapsız otomasyon için math.huge, G17). Dönüş: değişen karo Index'leri.
-local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number, radius: number): { number }
+-- G35b: spot verilirse (oyuncu dökümü) sadece bu karolar adaydır, yarıçap kullanılmaz.
+local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number, radius: number, spot: { number }?): { number }
 	local fill, xs, zs = state.Fill, state.X, state.Z
 	local r2 = radius * radius
-	local dist = table.create(state.Count, 0)
-	local cand = table.create(state.Count)
-	for i = 1, state.Count do
+	local dist: { [number]: number } = {}
+	local cand = {}
+	local function consider(i: number)
 		if fill[i] < 1 then
 			local dx, dz = xs[i] - px, zs[i] - pz
 			local d2 = dx * dx + dz * dz
-			if d2 <= r2 then
+			if spot or d2 <= r2 then
 				dist[i] = d2
 				table.insert(cand, i)
 			end
+		end
+	end
+	if spot then
+		for _, i in spot do
+			consider(i)
+		end
+	else
+		for i = 1, state.Count do
+			consider(i)
 		end
 	end
 	table.sort(cand, function(a, b)
@@ -457,6 +472,7 @@ end
 -- Eksik su: önce kısmi karolar (en dolu önce), sonra kuru karolar ıslak karolara ızgara mesafesine göre
 -- (hiç ıslak karo yoksa bölge merkezine uzaklığa göre) doldurulur, yani lekeler büyür.
 local function normalize(zone: Model, state: ZoneState, progress: number)
+	state.Frac = 0
 	local fill, n = state.Fill, state.Count
 	local q = tileNeed(zone, state)
 	local sum = 0
@@ -603,6 +619,7 @@ local function flushPending(zone: Model, pending: PendingPublish)
 end
 
 local function fillAll(state: ZoneState)
+	state.Frac = 0
 	for i = 1, state.Count do
 		state.Fill[i] = 1
 	end
@@ -730,10 +747,12 @@ end
 -- splash = true: oyuncu dökümü. PourAmount / PourSeq de yazılır (istemci sıçrama + ıslak disk oynatır),
 -- karolar bekleyen otomasyon parçalarıyla birlikte hemen yayınlanır.
 -- splash = false: otomasyon. Karo yayını ertelenir (G18b, AutoPublishInterval); tamamlanma yine hemen.
-local function applyWater(zone: Model, state: ZoneState, q: number, point: Vector3, accepted: number, radius: number, splash: boolean)
+-- G35b: water = karolara yazılan su (oyuncu dökümünde kesirli olabilir), accepted = Progress'e eklenen tam sayı.
+-- spot: oyuncu dökümünün lekesi (verilirse su sadece bu karolara gider).
+local function applyWater(zone: Model, state: ZoneState, q: number, point: Vector3, accepted: number, radius: number, splash: boolean, water: number?, spot: { number }?)
 	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
-	local changed = distribute(state, q, point.X, point.Z, accepted, radius)
+	local changed = distribute(state, q, point.X, point.Z, water or accepted, radius, spot)
 	progress += accepted
 	local completed = progress >= target
 
@@ -756,7 +775,7 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 		-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
 		zone:SetAttribute("PourPoint", point)
 		if splash then
-			zone:SetAttribute("PourAmount", accepted) -- G12: istemci efekt boyutu için
+			zone:SetAttribute("PourAmount", water or accepted) -- G12: istemci efekt boyutu için
 			zone:SetAttribute("PourSeq", (zone:GetAttribute("PourSeq") or 0) + 1) -- aynı noktaya tekrar dökümde de tetikler
 		end
 		local pending = pendingAuto[zone]
@@ -783,72 +802,80 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 		pending.Point = point
 	end
 	-- Progress hemen yazılır: sunucudaki tek doğru kaynaktır (AddWater/AddAutoWater okur), tabela ve HUD gösterir.
-	zone:SetAttribute("Progress", progress)
+	if accepted ~= 0 then
+		zone:SetAttribute("Progress", progress)
+	end
 	if completed then
 		completeZone(zone, true)
 	end
 end
 
--- G32: süren bir dökümde (basılı tutma) kuru yer kontrolünün yarıçapı. streamPoured: bu dökümde aynı yerde
--- o ana kadar dökülen su. Yarıçap DryCheckRadius + o suyun kapladığı diskin yarıçapıdır (en çok PourRadius).
--- Böylece yerinde durarak dökülen kap, eskiden tek seferde dökülen kap gibi bir diske yayılır; ıslak yere
--- yürüyen oyuncunun yeni dökümü (streamPoured = 0) yine DryCheckRadius ile reddedilir.
-function ZoneService:GetDryCheckRadius(zone: Model, streamPoured: number?): number
-	local base = GameConfig.DryCheckRadius
-	local state = zone and getState(zone)
-	if not state or type(streamPoured) ~= "number" or streamPoured ~= streamPoured or streamPoured <= 0 then
-		return base
+-- G35b: nişan noktasının lekesi (ZonesConfig.GetSpotTiles) ve lekede kalan boş su yeri.
+function ZoneService:GetSpot(zone: Model, point: Vector3): ({ number }?, number)
+	local id = zone and zone:GetAttribute("ZoneId")
+	local def = id and ZonesConfig.ById[id]
+	local state = def and getState(zone)
+	if not def or not state then
+		return nil, 0
 	end
+	local spot = ZonesConfig.GetSpotTiles(def, point.X, point.Z)
 	local q = tileNeed(zone, state)
-	local tileArea = GameConfig.ZoneTileSize * GameConfig.ZoneTileSize
-	local disc = math.sqrt(streamPoured / q * tileArea / math.pi)
-	return math.min(base + disc, GameConfig.PourRadius)
+	local free = 0
+	for _, i in spot do
+		free += (1 - state.Fill[i]) * q
+	end
+	return spot, math.max(free, 0)
 end
 
--- Bölgeye su ekler. position: döküm noktası (sunucudaki karakter konumu); bölge dışındaysa içine sıkıştırılır.
--- streamPoured (G32, isteğe bağlı): süren dökümde aynı yerde dökülmüş su, kuru yer yarıçapını büyütür.
--- Dönüş: kabul edilen su (tam sayı), kullanılan döküm noktası ve 0 kabulde ret nedeni:
--- "ZoneComplete" (bölge bitti / hedef doldu), "NoDrySand" (ayağın altında, DryCheckRadius'ta kuru karo yok
--- ya da PourRadius'ta boş yer yok, G25), "Invalid".
-function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?, streamPoured: number?): (number, Vector3?, string?)
+-- Oyuncu dökümü (G35b): su sadece nişan noktasının 8x8 lekesine (PourSpotTiles x PourSpotTiles karo) gider,
+-- yana yayılmaz. position: sunucuda doğrulanmış nişan noktası; bölge dışındaysa içine sıkıştırılır.
+-- flow: bu istekte akabilecek en çok su (kesirli, oyuncunun birikmiş hakkı).
+-- waterAvail: oyuncunun kabındaki tam sayı su (>= 1). Kaptan düşülecek tam sayı bunu geçmez.
+-- Lekeye flow'dan, lekedeki boş yerden ve hedeften fazlası yazılmaz. Yazılan su önce bölgenin kesirli
+-- birikimine (state.Frac) eklenir; 1'i geçen kısım Progress'e tam sayı olarak eklenir ve "charged" olarak
+-- döner (kaptan düşülecek su = verilecek Leaves). Böylece kesirden bedava su ya da Leaves çıkmaz.
+-- Dönüş: charged (tam sayı), poured (lekeye yazılan su), kullanılan nokta, 0 yazımda neden:
+-- "Full" (leke dolu ya da bölge bitti; uyarı yok), "Invalid".
+function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, player: Player, position: Vector3?): (number, number, Vector3?, string?)
 	if
-		type(amount) ~= "number"
-		or amount ~= amount
-		or amount < 1
-		or amount == math.huge
+		type(flow) ~= "number"
+		or flow ~= flow
+		or flow <= 0
+		or flow == math.huge
+		or type(waterAvail) ~= "number"
+		or waterAvail < 1
 		or not zone
 		or not zone.Parent
 	then
-		return 0, nil, "Invalid"
+		return 0, 0, nil, "Invalid"
 	end
+	local point = clampToZone(zone, position)
 	if zone:GetAttribute("Completed") then
-		return 0, nil, "ZoneComplete"
+		return 0, 0, point, "Full"
 	end
 	local state = getState(zone)
 	if not state then
-		return 0, nil, "Invalid"
+		return 0, 0, nil, "Invalid"
 	end
 	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
-	if target - progress <= 0 then
-		return 0, nil, "ZoneComplete"
+	local frac = state.Frac
+	local spot, free = ZoneService:GetSpot(zone, point)
+	if not spot then
+		return 0, 0, nil, "Invalid"
 	end
-
-	-- G25: sadece kuru yer ıslanır. Döküm noktasının DryCheckRadius'unda dolmamış karo yoksa döküm reddedilir.
-	-- Su sadece döküm noktasının PourRadius'undaki boş yere sığar; kalanı kapta kalır (G14).
-	local point = clampToZone(zone, position)
+	-- Yazılacak su: hak, lekedeki boş yer, hedefe kalan, kaptaki tam su (kesirle birlikte) ile sınırlı.
+	local poured = math.min(flow, free, target - progress - frac, math.floor(waterAvail) - frac)
+	if poured <= POUR_EPS then
+		return 0, 0, point, "Full"
+	end
+	frac += poured
+	local charged = math.floor(frac + 1e-6)
+	frac = math.max(frac - charged, 0)
+	state.Frac = frac
 	local q = tileNeed(zone, state)
-	if freeInRadius(state, q, point.X, point.Z, ZoneService:GetDryCheckRadius(zone, streamPoured)) <= WATER_EPS then
-		return 0, nil, "NoDrySand"
-	end
-	local room = math.floor(freeInRadius(state, q, point.X, point.Z, GameConfig.PourRadius) + 1e-6)
-	local accepted = math.min(math.floor(amount), target - progress, room)
-	if accepted <= 0 then
-		return 0, nil, "NoDrySand"
-	end
-
-	applyWater(zone, state, q, point, accepted, GameConfig.PourRadius, true)
-	return accepted, point
+	applyWater(zone, state, q, point, charged, 0, true, poured, spot)
+	return charged, poured, point
 end
 
 -- Otomasyon suyu (G17): pompa, fıskiye (useRadius = false) ve deve (useRadius = true).

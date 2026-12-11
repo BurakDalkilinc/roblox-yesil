@@ -26,9 +26,8 @@ local POP_INTERVAL = 1.2 -- Leaves sayacı pop'unun en sık tekrarı (pasif geli
 
 local TOAST_TEXT = {
 	Empty = "Your container is empty",
-	NotInZone = "Stand on a zone to pour",
+	NotInZone = "Aim at a zone to pour",
 	ZoneComplete = "This zone is already green",
-	NoDrySand = "Move to dry sand",
 	NotEnough = "Not enough Leaves",
 	PurchaseFailed = "Purchase failed",
 	MaxLevel = "Max level",

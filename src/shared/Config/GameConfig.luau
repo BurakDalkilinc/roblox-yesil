@@ -2,13 +2,14 @@
 -- Genel oyun sabitleri.
 
 local GameConfig = {
-	-- Su sadece döküm noktasına bu mesafedeki karolara gider (stud, G14). G24: en büyük tek döküm (Tank Cart + Carry 5 = 54 su,
-	-- karo başına 0.375 su ile 144 karo) bölge içinde tam daireye sığar (28 stud = ~154 karo).
+	-- G14/G24: ZoneService:AddAutoWater'ın yarıçaplı modu (useRadius = true). G35b'den beri oyuncu dökümü bunu kullanmaz.
 	PourRadius = 28,
-	-- G25: oyuncu dökümü sadece döküm noktasının bu mesafesinde (stud) dolmamış karo varsa kabul edilir, yoksa "NoDrySand".
-	-- Islak diskin boyu kadar: ıslak/yeşil yere dökünce uzaktaki kuru karolar yeşillenmez. Su yine PourRadius içinde dağılır.
-	DryCheckRadius = 6,
 	PourRange = 6, -- karakterin bölge sınırına mesafe toleransı (stud)
+	-- G35b: nişanlı dökme. Su, nişangâhın baktığı zemin noktasına düşer ve sadece oradaki lekeyi ıslatır.
+	PourReach = 14, -- stud (yatay); nişan noktası karakterden en çok bu kadar uzakta olabilir
+	PourReachSlack = 4, -- stud; sunucu ağ gecikmesi için bu kadar fazlasına izin verir, ötesini PourReach'e kısar
+	PourSpotTiles = 2, -- lekenin kenarı (karo): 2 x 4 stud = 8x8 stud
+	PourStopDelay = 0.4, -- sn; bu kadar süre geçerli istek gelmezse sunucu Pouring'i false yapar
 	CompletionBonusRatio = 0.4, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak (G24: 150 x 0.4 = 60)
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)
 	IncomeInterval = 1, -- pasif gelir ödeme aralığı (sn, G22)
@@ -16,7 +17,8 @@ local GameConfig = {
 	AutosaveInterval = 120, -- saniye
 	-- G32: Pour basılı tutuldukça su sabit hızla akar. Sunucu her istekte en çok birikmiş hakkı döker
 	-- (PourRate x geçen süre, en çok PourRate x PourTick x 2). İstemci basılıyken PourTick aralıkla istek yollar.
-	PourRate = 10, -- su/sn; dökme hızı (Tank Cart + Carry 5 = 54 su ~5.4 sn)
+	-- G35b: hak kesirli harcanır (lekeye kesirli su yazılır), kaptan tam sayı düşülür.
+	PourRate = 3, -- su/sn; dökme hızı (G35b: 10 -> 3; Bucket 11 su ~3.7 sn, Tank Cart + Carry 5 = 54 su ~18 sn)
 	PourTick = 0.25, -- sn; basılıyken istek aralığı (sunucu da bu adımla döker)
 	StartingContainer = "Spoon",
 	BaseWalkSpeed = 16, -- yürüyüş hızı geliştirmesinin tabanı (G11)
@@ -79,9 +81,7 @@ local GameConfig = {
 		SplashPerSqrtWater = 1.5, -- sqrt(dökülen su) başına ek parçacık
 		SplashMax = 30,
 		SplashColor = Color3.fromRGB(90, 205, 235),
-		RingMinRadius = 3, -- stud; tek karo değişse de görünür
-		RingPerSqrtWater = 0.6, -- sqrt(dökülen su) başına ek yarıçap
-		RingMaxRadius = 14,
+		RingRadius = 4.5, -- stud; G35b: ıslak disk lekeyle (8x8) aynı boyda
 		RingStartScale = 0.35, -- başlangıç boyutu (son yarıçapın oranı)
 		RingTime = 1.4, -- sn
 		RingColor = Color3.fromRGB(105, 78, 48),
@@ -327,7 +327,7 @@ local GameConfig = {
 		ShowDistance = 150, -- stud; kameraya bundan uzak karakterlerin kabı güncellenmez (gizlenir)
 		TiltAngle = 60, -- derece; dökerken kabın öne eğilmesi (kabın kendi TiltAngle'ı varsa o geçerli)
 		TiltIn = 0.12, -- sn; eğilme
-		TiltHold = 0.35, -- sn; eğik kalma (G32: PourTick + ağ dalgalanmasından uzun, basılıyken kap eğik kalır)
+		-- G35b: kap, Pouring sürdükçe eğik kalır (Water azalmasına değil, dökme durumuna bağlı).
 		TiltOut = 0.25, -- sn; düzelme
 		-- Yürürken sallanma G35'te Visuals.Held.Walk'a taşındı.
 		Containers = {
@@ -345,17 +345,15 @@ local GameConfig = {
 	-- Su görselleri (G29, istemci): sadece görsel taklit, oyun kuralına dokunmaz. Sayılar kulakla/gözle ayarlanır.
 	WaterFx = {
 		-- Dökerken akan su: kabın ağzından yere kavis çizen huzme (Beam) + damlalar (ParticleEmitter).
-		-- Kapasiteye göre ölçek: t = (sqrt(Capacity) - 1) / 5 (Spoon 0, Tank Cart 1), değerler Min..Max arası.
+		-- Ölçek (G35b): t = sqrt(PourRate / RateRef), değerler Min..Max arası.
 		Pour = {
 			MaxStreams = 6, -- aynı anda çizilen en çok akış (en yakınlar önce)
 			ShowDistance = 150, -- kameradan uzak oyuncunun akışı çizilmez (stud)
-			StartDelay = 0.04, -- sn; eğilme başladıktan sonra akış başlar
-			FlowFraction = 0.75, -- akış, toplam eğilme süresinin bu oranı kadar sürer
 			FadeIn = 0.06,
 			FadeOut = 0.12,
 			Gravity = 55, -- stud/sn²; huzmenin ve damlaların kavisi
-			LandingMin = 6, -- stud; kapasiteye göre karakterin önünde yere değdiği uzaklık
-			LandingMax = 10,
+			-- G35b: akış nişan noktasına (PourAim) düşer. Kalınlık akış hızına göre: t = sqrt(PourRate / RateRef).
+			RateRef = 12,
 			BeamWidthMin = 0.12,
 			BeamWidthMax = 1.2,
 			DropRateMin = 8, -- damla/sn
@@ -369,7 +367,6 @@ local GameConfig = {
 			ImpactMax = 9,
 			SnapRadius = 14, -- G12 sıçraması bu yarıçaptaki yeni bir akışın değdiği yerde oynar (stud)
 			SnapWindow = 1.0, -- sn
-			RayHeight = 12, -- zemin ışını bu kadar yukarıdan atılır
 		},
 		-- Canlı vaha: ayrı küçük EditableMesh yüzeyi (zeminin ortak mesh'ine dokunmaz). Sadece kamera yakınken güncellenir.
 		Oasis = {

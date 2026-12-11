@@ -126,7 +126,7 @@ local function playPourFx(point: Vector3, amount: number)
 	if r.Tween then
 		r.Tween:Cancel()
 	end
-	local radius = math.min(cfg.RingMaxRadius, cfg.RingMinRadius + cfg.RingPerSqrtWater * root)
+	local radius = cfg.RingRadius -- G35b: lekeyle aynı boyda
 	local d0, d1 = radius * 2 * cfg.RingStartScale, radius * 2
 	local cf = CFrame.new(ground + Vector3.new(0, cfg.RingLift, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	r.Part.CFrame = cf
@@ -1121,7 +1121,7 @@ local function setupZone(zone: Model)
 					lastFx = fxNow
 					local amount = fxAmount
 					fxAmount = 0
-					-- G29: OnPour (oyuncu attribute'u) aynı karede gelir; defer ile akışın değdiği yer bilinir
+					-- G29: defer ile akışın değdiği yer bilinir (G35b: akış nişan noktasına düşer)
 					task.defer(function()
 						playPourFx(WaterFxController.GetImpact(point) or point, amount)
 					end)
