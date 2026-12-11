@@ -151,6 +151,87 @@ local GameConfig = {
 			BoneColor = Color3.fromRGB(240, 232, 210),
 			RockSize = { Min = 0.5, Max = 1.4 },
 		},
+		-- G35: elde kap cilası (HeldItemController, sadece görünüş). Derece = derece, süre = sn, uzaklık = stud.
+		Held = {
+			Enabled = true,
+			DripDistance = 60, -- damla ve parıltı sadece kameraya bu kadar yakın kaplarda (kap gizleme sınırı HeldItem.ShowDistance)
+			DetailDistance = 60, -- kameraya bundan uzak kaplarda sallanma, daldırma, silkelenme ve su yüzeyi kapalı (sadece eğilme kalır)
+			-- Kabın içindeki su yüzeyi
+			Level = {
+				Smooth = 9, -- 1/sn; seviye hedefe bu hızla kayar
+				MinFraction = 0.02, -- bundan az doluluk: yüzey görünmez
+			},
+			-- Yürürken iniş-kalkış / yana sallanma. Dururken "nefes". Hız Humanoid kökünün yatay hızından gelir.
+			Walk = {
+				StepsPerStud = 0.115, -- hız (stud/sn) başına tam adım döngüsü/sn
+				RunSpeed = 20, -- bu hızın üstü "koşu"
+				RunScale = 1.35, -- koşuda genlik çarpanı
+				Smooth = 8, -- 1/sn; genlik geçişi
+				BusyScale = 0.3, -- dökerken / dolarken kalan sallanma oranı
+				MountedScale = 0.35, -- devedeyken sallanma oranı (deve yürüyüşü G38'de gelecek)
+				-- genlikler (stud, derece)
+				World = { X = 0.04, Y = 0.07, Roll = 3, Pitch = 2 },
+				View = { X = 0.03, Y = 0.04, Roll = 1, Pitch = 0.6 }, -- birinci şahıs: mide bulandırmasın diye az
+				Breath = { Y = 0.012, Pitch = 0.5, Hz = 0.32 },
+			},
+			-- Dökme: eğilme açısı doluluğa bağlı. Dolu kap en büyük açının MinScale'i kadar, boş kap tam açıyla eğilir.
+			PourTilt = { MinScale = 0.45, Smooth = 9 },
+			-- Boşalınca silkelenme
+			Shake = { Duration = 0.55, Cycles = 2.5, Pitch = 10, Roll = 3 },
+			-- Vahada / kanalda dolarken daldırma
+			Dip = {
+				GraceTime = 0.6, -- Water bu kadar süre artmazsa dolum bitti sayılır
+				Period = 1.5, -- bir daldırma döngüsü
+				DownFrac = 0.25, -- döngünün inen, bekleyen, çıkan kesirleri (kalanı dinlenme)
+				HoldFrac = 0.15,
+				UpFrac = 0.3,
+				Angle = 28, -- derece; öne eğilme
+				Drop = 0.3, -- stud; aşağı iniş
+				ViewAngle = 20, -- birinci şahısta daha az: kap ekrandan çıkmasın
+				ViewDrop = 0.08,
+				LiftDrops = 2, -- kaldırırken süzülen damla
+				FinishDrops = 3, -- dolum bitince süzülen damla
+				Smooth = 10,
+			},
+			-- Büyük kaplar (Fill = "Shake"): daldırma yerine hafif sallanır, ağzına su damlar
+			Pour = { Roll = 2, Bounce = 0.04, Hz = 5.5, MouthInterval = 0.12, MouthHeight = 0.9 },
+			Drips = {
+				WalkMinFraction = 0.5, -- doluluk bu orandan fazlaysa yürürken ara sıra damlar
+				WalkInterval = { Min = 5, Max = 11 }, -- sn
+				PourDrops = 3, -- döküm sonrası ağızdan süzülen damla
+				DropInterval = 0.2,
+				PoolSize = 6, -- paylaşılan damla yayıcı sayısı (kap başına yayıcı yok)
+				Color = Color3.fromRGB(70, 195, 235),
+				Size = 0.16,
+			},
+			-- Yeni kap ya da geliştirme parlaması. Kayıt yüklemesinde ve ilk girişte çalmaz.
+			Pop = {
+				Time = 0.45, -- ölçek "pop" süresi
+				StartScale = 0.35,
+				Overshoot = 1.9, -- easeOutBack aşımı
+				SparkCount = 10,
+				Glow = { Color = Color3.fromRGB(255, 245, 170), Time = 0.7, FillStart = 0.45 },
+			},
+			Upgrade = {
+				Time = 0.6,
+				Pulse = 0.12, -- ölçek vurgusu
+				SparkCount = 7,
+				Glow = { Color = Color3.fromRGB(150, 255, 215), Time = 0.7, FillStart = 0.4 },
+			},
+			ReadyDelay = 2, -- DataLoaded sonrası bu kadar sn efekt yok (kayıt yüklemesi)
+			-- Kap başına ayar. Fill: "Dip" (varsayılan) ya da "Shake". ViewLean: birinci şahısta açık kapların içi görünsün diye
+			-- kabın ağzını kameraya doğru yatırır (derece).
+			Containers = {
+				Spoon = { ViewLean = 14 },
+				Cup = { ViewLean = 22 },
+				Bottle = { ViewLean = 0 },
+				Bucket = { ViewLean = 18 },
+				WateringCan = { ViewLean = 16 },
+				Jerrycan = { ViewLean = 0 },
+				Barrel = { Fill = "Shake", ViewLean = 0 },
+				TankCart = { Fill = "Shake", ViewLean = 0 },
+			},
+		},
 	},
 
 	-- Tamamlanma kutlaması ve bitkilerin büyüyerek çıkışı (G12, istemci)
@@ -248,7 +329,7 @@ local GameConfig = {
 		TiltIn = 0.12, -- sn; eğilme
 		TiltHold = 0.35, -- sn; eğik kalma (G32: PourTick + ağ dalgalanmasından uzun, basılıyken kap eğik kalır)
 		TiltOut = 0.25, -- sn; düzelme
-		Sway = 0.04, -- birinci şahısta yürürken kabın hafif sallanması (stud)
+		-- Yürürken sallanma G35'te Visuals.Held.Walk'a taşındı.
 		Containers = {
 			Spoon = { Hold = "Hand", World = CFrame.new(0, -0.15, 0), View = CFrame.new(1.3, -0.9, -2.0) * CFrame.Angles(0, math.rad(20), 0) },
 			Cup = { Hold = "Hand", World = CFrame.new(0, -0.15, 0), View = CFrame.new(1.35, -1.1, -2.2) * CFrame.Angles(0, math.rad(20), 0) },

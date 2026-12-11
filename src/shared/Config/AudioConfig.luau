@@ -71,6 +71,26 @@ AudioConfig.Sounds = {
 		MinInterval = 0.12,
 		MaxVoices = 2,
 	},
+	-- G35: yeni kap geldi (3D, kabı tutanın yerinde). Yeni asset yok: "Pop" sesinin daha tiz hali.
+	ContainerNew = {
+		Id = 9112751536,
+		Source = "Bubble Bloop High Pitched Cute 1 (SFX), ProSoundEffects",
+		Volume = 0.55,
+		Speed = 1.25,
+		MinInterval = 0.3,
+		MaxVoices = 2,
+		Emitter = { [0] = 1, [30] = 0.5, [90] = 0 },
+	},
+	-- G35: Carry / Fill Speed geliştirmesi (3D). Yeni asset yok: "Complete" dinginin kısa, tiz hali.
+	UpgradeShine = {
+		Id = 9116163448,
+		Source = "Key Dings Metal Clinking 9 (SFX), ProSoundEffects",
+		Volume = 0.4,
+		Speed = 1.6,
+		MinInterval = 0.3,
+		MaxVoices = 2,
+		Emitter = { [0] = 1, [30] = 0.5, [90] = 0 },
+	},
 	-- Hata: yumuşak "tık" (2D). Sadece Notify "Error" bildiriminde.
 	Error = {
 		Id = 9118619557,
