@@ -471,6 +471,33 @@ Workspace
   - bilgisayarda Camel düğmesi sağdaki kabın üstüne biniyor;
   - imlecin gerçekten serbest kaldığı, telefon ve gamepad gerçek cihazda bakılacak (G31).
 
+### 5.5.26 Su görselleri (G29'da kuruldu)
+- `WaterFxController` (istemci) + `Util/WaterArc`. Sayılar `GameConfig.WaterFx`'te. Yeni remote yok, ortak zemin mesh'ine yazılmaz.
+- **Akan su:** `HeldItemController.OnPour`'a bağlı.
+  - Kabın `Spout`'undan yere parabol `Beam` + aynı yolu izleyen damlalar + yerde sıçrama.
+  - Kapasiteyle ölçekli (`t = (sqrt(kapasite) − 1) / 5`, huzme 0.12–1.2 stud, düşme 6–10 stud önde).
+  - Oyuncu başına tek, havuzlu akış (en çok 6). Kameradan 150 stud'dan uzakta çizilmez.
+  - Ön akış yok, eğilmeyle birlikte sunucu kabulünden sonra başlar.
+- **G12 uyumu:** `ZoneController` sıçrama/ıslak disk/ses noktasını akışın değdiği yere kaydırır (`WaterFxController.GetImpact`).
+- **Canlı vaha:**
+  - `Oasis/Water` istemcide saydam. Yerine ayrı bir `EditableMesh` yüzey (24x24 hücre) konur, dalga köşe yüksekliği ve rengiyle.
+  - 12 Hz, sadece kamera 140 stud'dan yakınken.
+  - Suya girince halka dalga (en çok 4) ve sıçrama. Vaha sesi kapalı kalıyor.
+- **Fıskiye ve pompa** (`StructureFxController`):
+  - Fıskiye namlu başına kavisli huzme + damla. Menzil yarıçap × 0.92, uç daire kenarına düşer, `Rotor`'la döner.
+  - Pompa kalın akış + dipte sıçrama.
+  - `Working` false iken kapalı, 220 stud kuralı korundu.
+- **Performans (Studio):**
+  - Döküm ve 20 yapıda kare süresi değişmedi (~22 ms bazda, Studio gürültülü).
+  - Vaha güncellemesi kare başına ~0.19 ms.
+  - 8 fıskiye + 12 pompada eşzamanlı ~600–700 parçacık, telefonda sıkı olabilir. İlk ayar: `WaterFx.Fountain.DropRate`, `SplashRate`, `Pump.DropRate`.
+- **Açık:**
+  - telefon ölçümü (G31);
+  - 8 kabın gerçek sunucu dökümüyle tek tek denenmesi;
+  - kanal havuzu canlandırması;
+  - huzmeye akış dokusu (yeni asset gerekir).
+- **Teşhis:** `workspace.WaterFx`'e `Profile = true` yazılınca `Prof_Pour` ve `Prof_Oasis` yayınlanır.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -524,8 +551,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ✅ bitti (gerçek telefon/gamepad G31'de) |
 | G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ✅ bitti |
 | G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ✅ bitti |
-| G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ⏳ sırada |
-| G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
+| G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ✅ bitti |
+| G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ⏳ sırada |
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
