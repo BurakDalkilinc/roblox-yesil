@@ -173,7 +173,7 @@ Workspace
 ### 5.2.1 Config modüllerinin yapısı (G01'de kuruldu)
 - `ContainersConfig.List` (sıralı dizi), `ContainersConfig.ById[id]`, `ContainersConfig.GetNext(id)` (son kapta `nil`). Kaşık'ın fiyatı 0.
 - `ZonesConfig.List`, `ZonesConfig.ById[id]`. G09'dan beri her bölge: `Id`, `DisplayName`, `Ring`, `Cell` (Vector2, X = dünya X, Y = dünya Z), `Required`. Yardımcılar: `GetCenter(def)` (= `Cell * ZoneCellSize`), `GetGridSize()` (kenar başına karo). `ZonesConfig`, `GameConfig`'i require eder.
-- `GameConfig`: `PourRange`, `CompletionBonusRatio`, `AutosaveInterval`, `PourCooldown`, `StartingContainer`.
+- `GameConfig`: `PourRange`, `CompletionBonusRatio`, `AutosaveInterval`, `PourRate`, `PourTick` (G32, eski `PourCooldown` kalktı), `StartingContainer`.
 - Harita parçaları normal Part'tır. **ProceduralModel kullanılmaz**, çünkü attribute değişince modeli yeniden kurar ve karo boyamayı (G04) bozar.
 - Karolar zeminden 0–0.6 stud yüksektir. Bölge içi kontrolü `Bounds` kutusuyla yapılır, karo yüksekliğine güvenilmez.
 
@@ -207,7 +207,7 @@ Workspace
 - Su durumunun tek kaynağı Player attribute'larıdır (`Water`, `Capacity`, `FillTime`). İstemci attribute yazamaz, bu yüzden güvenlidir. Dolum 0.2 sn'de bir yazılır.
 - `WaterService:EquipBest(player)` kaptaki suyu yeni kapasiteye göre kısar (yükseltmede su kaybı olmaz, düşürmede olabilir).
 - `ZoneService:GetZoneAt` toleranslar çakışırsa en yakın bölgeyi seçer. `ZoneService:AddWater` çöl verisine yazar. `DesertLoaded` olunca kayıtlı ilerleme bölge attribute'larına geri yüklenir.
-- Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca dökme `PourCooldown + 0.05` sn aralıkla tekrarlanır.
+- Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca su sabit hızla akar (G32, bkz. 5.5.28).
 - `Notify` yükü: `{ Type = "Poured", Amount, ZoneId, Position }` (Position G10'da eklendi) veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneComplete" | "NoDrySand" }` (`NoDrySand` G14'te eklendi).
 
 ### 5.5.2 Bölge görselleri (G04'te kuruldu)
@@ -272,7 +272,7 @@ Workspace
 - Gerçek 2 oyunculu testte (sonradan giren) öbek ve bitkilerin animasyonsuz kurulması tekrar kontrol edilmeli (G12'de `Start()` ikinci kez çağrılarak simüle edildi).
 
 ### 5.5.9 M2 dengesi (G13'te kuruldu)
-- Simülasyon (repo dışında, Config dosyalarından okur): tur = dolum + 0.1 + 2 × mesafe / hız + `PourCooldown` + 1.5 sn. Oyuncu bölgenin en yakın kenarı ile yeşil cephenin ortasında döker. Açgözlü satın alma (biriktirme süresi + fiyat / gelir artışı). Bölge sırası 1 → 12.
+- Simülasyon (repo dışında, Config dosyalarından okur): tur = dolum + 0.1 + 2 × mesafe / hız + dökme süresi (G32'den beri kap / `PourRate`) + 1.5 sn. Oyuncu bölgenin en yakın kenarı ile yeşil cephenin ortasında döker. Açgözlü satın alma (biriktirme süresi + fiyat / gelir artışı). Bölge sırası 1 → 12.
 - Ölçülen mesafeler (su kenarından, stud): halka 1 en yakın kenar 22 / orta 62; halka 2 köşegen 39 / 95; halka 2 düz (5, 7, 9, 11) 102 / 142.
 - Sonuç: Cup 1.3 dk, halka 1 28.8 dk (hedef ~25, Zone 5'i 12 dk altında tutmak için kabul edildi), 12 bölge 87.2 dk, en uzun bölge 11.6 dk (Zone 5), ortalama alım aralığı 2.2 dk, karo/döküm 2.7–22.
 - Kap alımları (dk): Cup 1.3, Bottle 8, Bucket 16, Watering Can 29, Jerrycan 48, Barrel 68. Tank Cart M3'e kalır.
@@ -520,6 +520,24 @@ Workspace
   - 2 oyunculu durumlar (host devri, başkasının pedini başlatamama, Party) sadece kod incelemesiyle kontrol edildi.
 - **Öneri:** `SessionStore` ve `SafeTeleport` ServerStorage'a taşınabilir (gizli bilgi yok).
 
+### 5.5.28 Kontroller: Tab mağaza, nokta, basılı dökme (G32'de kuruldu)
+- **Mağaza:** `Gameplay/Shop` aksiyonu: Tab, gamepad **R1**, telefonda `StarterGui/ShopButton` (Pour'un üstünde). Her yerden açılır/kapanır, tezgâh prompt'u da çalışır. Roblox `PlayerList` gizli. Başka menü veya yerleştirme açıkken Tab bir şey yapmaz.
+- **İmleç:** `CameraController` birinci şahısta `MouseIconEnabled = false`. Menü veya yerleştirme açıkken imleç görünür.
+- **Dökme:** `GameConfig.PourRate = 10` su/sn (kullanıcı onayladı), `PourTick = 0.25` sn.
+  - İstemci basılıyken her tikte istek yollar.
+  - Sunucu oyuncu başına birikmiş hak tutar (en çok 5 su, yeni basış 2.5 ile başlar), tam sayı döker. İstekler arası en az 0.1 sn. Hile testi: kare başına istekle fazla su yok.
+  - Süren dökümde kuru yer kontrolünün yarıçapı büyür: `DryCheckRadius` + o dökümde dökülen suyun diski (en çok `PourRadius`, `ZoneService:GetDryCheckRadius`, `AddWater`'ın `streamPoured` parametresi). Aynı döküm sayılması için aynı bölge, 0.6 sn içinde ve disk içinde olmak gerekir. Yerinde dökülen kap eskisi gibi bir diske yayılır.
+  - Hata uyarıları en çok 1.5 sn'de bir. Basılı tutuşta kap boşaldıysa "Empty" çıkmaz.
+- **Efekt:**
+  - `TiltHold` 0.35 sn, basılıyken kap eğik ve akış kesintisiz.
+  - Sıçrama, ıslak disk ve ses bölge başına en çok 0.5 sn'de bir (`PourFx.MinInterval`), aradaki su efekt boyuna eklenir.
+- **Ölçüm:** sunucu `AddWater` tik başına ~0.24 ms. İstemci boyama ~3.5 ms/sn. Birleştirme gerekmedi.
+- **Denge:** Zone 1 ~175 → ~189 sn. 60 bölge tahmini ~118 dk (simülasyon), gerçek oyunda ~127 dk. Hedef içinde.
+- **Açık (G34):** telefonda Shop düğmesi, gamepad'de R1 ve devedeyken dökme gerçek cihazda denenmedi.
+- **Not:**
+  - Studio testi gerçek kayıtla yapılır (bulut place). Testten önce yayındaki oyun kapalı olmalı, yoksa veri kilitli kalır.
+  - G32 testleri gerçek kayda biraz su ve ~200 Leaves ekledi.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -577,8 +595,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ✅ bitti |
 | G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ✅ bitti (yayın testi G31'de) |
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
-| G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ⏳ sırada |
-| G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | bekliyor |
+| G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
+| G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ⏳ sırada |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
