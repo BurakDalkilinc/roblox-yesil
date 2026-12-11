@@ -616,7 +616,11 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
-| G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı) |
+| G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı, cila turundan sonra) |
+| G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ⏳ sırada |
+| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | bekliyor |
+| G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | bekliyor |
+| G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -652,6 +656,36 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Herkese açma (kullanıcının kararı).
   - G33'ten: lobiye çölün ışık ayarlarını kopyalamak (istenirse); gerçek telefonda grafik maliyeti (`Visuals`); harita kenarı duvarı (istenirse).
 - Küçük: çöl place'inin adı "Green the desert" (küçük d).
+
+### 10.6 Kullanıcı istekleri: araç cilası (2026-12-12)
+- **Sıra:** G35 kaplar → G36 eller → G37 yapılar → G38 deve. G34 (herkese açmadan önce) bu turdan sonra.
+- **Genel kural:**
+  - Hepsi **herkeste görünür**: başkasının kabındaki su, sallanma, dolum, yapı hareketi, deve yürüyüşü.
+  - Görseller istemcide kurulur, mevcut attribute'lardan (`Container`, `Water`, `Capacity`, yapı `Level`/çalışma durumu) beslenir. Yeni remote ancak gerçekten gerekirse eklenir.
+  - Oyun kuralı ve denge sayıları değişmez.
+  - Low-poly stil korunur, telefonda hafif kalır (150 stud uzaklık sınırı, kare başına bütçe).
+- **G35 Kaplar (8 kap):**
+  - daha detaylı low-poly modeller (kulp, çember, tahta/metal);
+  - kabın içinde `Water / Capacity` oranında yükselen turkuaz su yüzeyi;
+  - yürürken ve koşarken iniş-kalkış ve yana sallanma, dururken hafif nefes;
+  - vahada ya da kanalda dolarken kap suya daldırılıp kaldırılır, damlalar düşer;
+  - dökerken kademeli eğilme (su azaldıkça daha çok), bitince kısa silkelenme;
+  - dolu kaptan ara sıra damla, döküm sonrası ağızdan süzülen damla;
+  - yeni kap alınınca ya da Carry/Fill geliştirilince kısa parlama ve ses.
+- **G36 Eller:**
+  - Birinci şahısta avatarın **kendi kolları** (ten rengi, kıyafet) kabı tutar.
+  - Başkaları da aynı tutuşu görür.
+  - Tutuş türleri: `Hand`, `Chest` (Barrel), `Push` (Tank Cart). Barrel ve Tank Cart'ta eller kaba değer (IKControl ya da rehberdeki güncel yol, 5.5.25 açık maddesi).
+- **G37 Yapılar:**
+  - pompa kolu ya da çarkı ve fıskiye başlığı sadece çalışırken hareket eder;
+  - seviyeye göre değişen model (Lv1 tahta → Lv5 metal, daha büyük);
+  - bağlı borularda akış yönünü gösteren hafif hareketli çizgi ya da ışık;
+  - konunca yerden yükselme, toz ve ses.
+- **G38 Deve:**
+  - yürüme animasyonu (bacak, baş, hörgüç), dururken kuyruk ve kulak;
+  - binen oyuncu sırtta düzgün oturur (M5'ten öne alındı);
+  - eyer, su tulumları, renkli örtü, taşıdığı su görünür;
+  - birinci şahısta devenin boynu ve başı görünür, yürüdükçe sallanır.
 
 ### 10.5 Kullanıcı istekleri: kontroller ve grafik (2026-12-11, yayın sonrası)
 - Sıra: G32 (kontroller) → G33 (grafik) → G34 (herkese açmadan önce kalanlar).
