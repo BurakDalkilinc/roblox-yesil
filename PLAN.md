@@ -557,6 +557,29 @@ Workspace
 - **Ölçüm (Studio):** vahada parça 1.722 → 1.897, kare ort. 16.8 → 18.2 ms (60 fps sınırında, fark çözülemiyor), rüzgâr 0.1–0.8 ms/tik. Emülatör kabul edilebilir. Gerçek telefon G34'te.
 - **Lobi:** ışık henüz kopyalanmadı (lobide ClockTime 14.5, eski Atmosphere, ColorCorrection ve Clouds yok).
 
+### 5.5.30 Kap cilası (G35'te kuruldu)
+- **Modeller:** `Assets/Containers` altında 8 yeni model (Spoon, Cup, Bottle, Bucket, WateringCan, Jerrycan, Barrel, TankCart).
+  - Sabit parçalar `UnionAsync` ile 1–2 parçaya birleştirildi, model başına 3–5 parça.
+  - Hepsinde `Grip` ve `Spout`, Barrel ve TankCart'ta ayrıca `GripL` / `GripR` var (G36).
+  - Barrel açık ağızlı yağmur fıçısı.
+  - WateringCan, Jerrycan ve TankCart'ta yan gösterge penceresi.
+  - Su parçalarında `LenAxis` attribute'u.
+- **`HeldItemController`:** hepsi istemcide, mevcut attribute'lardan, herkeste.
+  - **Su seviyesi:** `Water / Capacity`.
+  - **Hareket:** yürüme ve koşu sallanması, dururken nefes. Devedeyken sallanma 0.35 ölçekli.
+  - **Dolum:** daldırma, Barrel ve TankCart'ta `Shake`.
+  - **Dökme:** kademeli eğim (en çok 60°), boşalınca silkeleme.
+  - **Efektler:** damlalar, yeni kap pop ve ışıltı, geliştirme parlaması. Kayıt yüklemede oynamaz (`ReadyAt`).
+  - **Birinci şahıs:** `ViewLean` / `ViewAngle` / `ViewDrop`.
+- **Config ve ses:**
+  - `GameConfig.HeldItem.Sway` kalktı, yerine `GameConfig.Visuals.Held` geldi (Walk, Level, Dip, Shake, Drips, Pop, Upgrade, Containers).
+  - `AudioConfig`: `ContainerNew` ve `UpgradeShine` mevcut asset'leri kullanır, yeni ses yok.
+- **Teşhis:** `workspace.HeldItems` üzerinde `Profile = true` olunca `Prof_*` yazılır.
+- **Ölçüm:** Studio'da 4 sahiple ~0.26 ms/kare (hedef 0.2, Studio şişkin). Yetmezse `DetailDistance` düşürülür. Gerçek istemci ölçümü G34'te.
+- **Açık:**
+  - başka oyuncunun kabında daldırma/silkeleme ve kanaldan dolum gözle denenmedi;
+  - boş kap silkelemesi hafif (`Visuals.Held.Shake`).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -617,8 +640,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı, cila turundan sonra) |
-| G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ⏳ sırada |
-| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | bekliyor |
+| G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ⏳ sırada |
 | G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | bekliyor |
 | G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | bekliyor |
 
