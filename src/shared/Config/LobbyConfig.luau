@@ -4,8 +4,8 @@
 local LobbyConfig = {
 	-- Place Id'leri: yayından sonra doldurulur (0 = yayınlanmamış / Studio). Biri 0 iken ışınlama yapılmaz,
 	-- lobi "Teleport (Studio)" bilgisi verir, çöl "Lobby" düğmesinde "Not available here" gösterir.
-	DesertPlaceId = 0,
-	LobbyPlaceId = 0,
+	DesertPlaceId = 130480777741764,
+	LobbyPlaceId = 99070208938467,
 
 	-- Pedler
 	PadCount = 4,
