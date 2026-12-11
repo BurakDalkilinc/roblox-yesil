@@ -29,7 +29,7 @@ AudioConfig.Sounds = {
 		Source = "Mud Puddle Splash Shallow Water Impacts Hits 19 (SFX), ProSoundEffects",
 		Volume = 0.7,
 		Speed = 1,
-		MinInterval = 0.08,
+		MinInterval = 0.45, -- G32: basılı dökümde tik başına üst üste binmesin
 		MaxVoices = 4,
 		Emitter = { [0] = 1, [40] = 0.55, [110] = 0 },
 	},

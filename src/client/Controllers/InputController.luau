@@ -1,5 +1,6 @@
 -- InputController: "Pour" aksiyonunu (Input Action System) dinler ve sunucuya dökme isteği yollar.
--- Aksiyon basılı tutuldukça her PourCooldown saniyede bir istek gider. Sunucu her şeyi doğrular.
+-- G32: aksiyon basılı tutuldukça her PourTick saniyede bir istek gider, su sabit hızla akar (GameConfig.PourRate).
+-- Ne kadar suyun döküleceğine sunucu karar verir (birikmiş dökme hakkı), istemci sadece "dök" der.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7,9 +8,6 @@ local UserInputService = game:GetService("UserInputService")
 local GuiService = game:GetService("GuiService")
 
 local GameConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"):WaitForChild("GameConfig"))
-
--- Sunucudaki bekleme süresine takılmamak için küçük pay (ağ gecikmesi dalgalanması).
-local CLIENT_MARGIN = 0.05
 
 local InputController = {}
 
@@ -46,7 +44,7 @@ local function pourLoop()
 	loopRunning = true
 	while held do
 		pourRequest:FireServer()
-		task.wait(GameConfig.PourCooldown + CLIENT_MARGIN)
+		task.wait(GameConfig.PourTick)
 	end
 	loopRunning = false
 end

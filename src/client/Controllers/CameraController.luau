@@ -1,6 +1,8 @@
 -- CameraController (G28): oyun hep birinci şahıs (StarterPlayer.CameraMode = LockFirstPerson, Studio ayarı).
 --   * Menü (Menu InputContext) veya yerleştirme (Placement) açıkken fare serbest kalır: Crosshair/CursorRelease
 --     görünmez bir Modal düğmedir (GuiButton.Modal görünürken fare kilitlenmez). Nişangâh (Crosshair/Dot) gizlenir.
+--   * G32: fare kilitliyken Roblox'un fare imleci gizlenir (UserInputService.MouseIconEnabled = false), ortada
+--     sadece nişangâh noktası kalır. Menü veya yerleştirme açıkken imleç tekrar görünür.
 --   * Yerleştirme açılınca kamera kısa bir geçişle oyuncunun üstüne, aşağı bakan açıya çıkar ve oyuncuyu izler
 --     (oyuncu yürüyebilir). Tekerlek / iki parmak sınırlı yakınlaştırır. Mod kapanınca birinci şahsa döner.
 --   * Devedeyken (Mounted) Humanoid.CameraOffset biraz yukarı ve geri alınır: devenin başı ve boynu önde görünür.
@@ -178,6 +180,7 @@ local function refresh()
 	dot.Visible = not menuOpen and not placing
 	-- Modal düğme görünürken fare kilitlenmez (menü ve yerleştirmede imleç serbest)
 	cursorRelease.Visible = menuOpen or placing
+	UserInputService.MouseIconEnabled = menuOpen or placing
 	if placing then
 		enterOverhead()
 	else

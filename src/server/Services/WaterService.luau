@@ -1,6 +1,9 @@
 -- WaterService: kap kuşanma, vahada dolum ve dökme (PLAN.md 2, 5.3).
 -- Su, kap ve Yaprak hesapları sadece sunucuda. Anlık durum Player attribute'larındadır:
 -- Container, Capacity, FillTime, Water. İstemci yalnızca "dök" der, argüman göndermez.
+-- G32: Pour basılı tutuldukça istemci her PourTick'te bir istek yollar. Sunucu oyuncu başına bir "dökme hakkı"
+-- biriktirir (PourRate x geçen süre, en çok PourRate x PourTick x 2) ve her istekte en çok bu hakkın tam kısmını
+-- döker. İstek sıklığını artırmak fazla su döktürmez. Döküm noktası her istekte karakterin o anki konumudur.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,7 +20,9 @@ local Notify = Remotes:WaitForChild("Notify") :: RemoteEvent
 
 -- Teknik sabitler (denge sayısı değil)
 local FILL_STEP = 0.2 -- sn; dolum döngüsü aralığı, attribute en fazla 5 kez/sn yazılır
-local ERROR_NOTIFY_INTERVAL = 1 -- sn; hata bildirimi oyuncu başına
+local ERROR_NOTIFY_INTERVAL = 1.5 -- sn; hata bildirimi oyuncu başına (G32: basılı dökümde NoDrySand tekrarlanmasın)
+local MIN_REQUEST_GAP = 0.1 -- sn; bundan sık gelen dökme istekleri işlenmeden atılır (spam koruması, G32)
+local STREAM_GAP = 0.6 -- sn; bundan uzun süre kabul edilmiş döküm yoksa yeni döküm başlar (G32)
 local SPAM_WINDOW = 1 -- sn
 local SPAM_LIMIT = 20 -- bu penceredeki istek sayısı aşılırsa bir kez uyarı
 
@@ -28,7 +33,14 @@ local ZoneService
 local StructureService
 
 type PlayerState = {
-	LastPour: number,
+	LastPour: number, -- son işlenen istek
+	LastAccepted: number, -- son kabul edilen döküm
+	HoldPoured: boolean, -- bu basılı tutuşta (kesintisiz istekler) su döküldü mü (G32)
+	Credit: number, -- birikmiş dökme hakkı (su, kesirli)
+	CreditTime: number, -- hakkın son güncellendiği an
+	StreamZone: Model?, -- süren dökümün bölgesi (G32)
+	StreamAnchor: Vector3, -- süren dökümün başladığı nokta
+	StreamPoured: number, -- süren dökümde dökülen su (kuru yer yarıçapını büyütür)
 	LastError: number,
 	WindowStart: number,
 	WindowCount: number,
@@ -41,6 +53,13 @@ local function getState(player: Player): PlayerState
 	if not state then
 		state = {
 			LastPour = -math.huge,
+			LastAccepted = -math.huge,
+			HoldPoured = false,
+			Credit = 0,
+			CreditTime = -math.huge,
+			StreamZone = nil,
+			StreamAnchor = Vector3.zero,
+			StreamPoured = 0,
 			LastError = -math.huge,
 			WindowStart = 0,
 			WindowCount = 0,
@@ -218,11 +237,27 @@ local function onPourRequest(player: Player)
 	if not player:GetAttribute("DataLoaded") or not workspace:GetAttribute("DesertLoaded") then
 		return
 	end
-	-- 2. bekleme süresi (ilk yield'den önce alınır; bu handler hiç yield etmez)
-	if now - state.LastPour < GameConfig.PourCooldown then
+	-- 2. sıklık sınırı (ilk yield'den önce alınır; bu handler hiç yield etmez)
+	if now - state.LastPour < MIN_REQUEST_GAP then
 		return
 	end
+	-- İstekler PourTick aralıkla kesintisiz geliyorsa aynı basılı tutuştur, uzun aradan sonra yeni basış.
+	if now - state.LastPour > GameConfig.PourTick * 2 then
+		state.HoldPoured = false
+	end
 	state.LastPour = now
+
+	-- 2b. dökme hakkı (G32). Uzun aradan sonra (yeni basış) hak bir tiklik miktarla başlar: kısa basış da
+	-- hemen döker, art arda bas-bırak da PourRate'i geçemez.
+	local rate = GameConfig.PourRate
+	local tick = GameConfig.PourTick
+	local elapsed = now - state.CreditTime
+	if elapsed > tick * 2 then
+		state.Credit = math.max(state.Credit, rate * tick)
+	else
+		state.Credit = math.min(state.Credit + rate * elapsed, rate * tick * 2)
+	end
+	state.CreditTime = now
 
 	-- 3. karakter
 	local root = getRoot(player)
@@ -233,8 +268,15 @@ local function onPourRequest(player: Player)
 	-- 4. su var mı
 	local water = player:GetAttribute("Water")
 	if type(water) ~= "number" or water ~= water or math.floor(water) < 1 then
-		notifyError(player, state, "Empty")
+		-- Kap bu basılı tutuşta boşaldıysa uyarı yok, akış sessizce biter. Boş kapla yeni basışta uyarı çıkar.
+		if not state.HoldPoured then
+			notifyError(player, state, "Empty")
+		end
 		return
+	end
+	local amount = math.min(math.floor(state.Credit + 1e-6), math.floor(water))
+	if amount < 1 then
+		return -- hak henüz birikmedi (istek çok sık)
 	end
 
 	-- 5. bölge
@@ -244,14 +286,32 @@ local function onPourRequest(player: Player)
 		return
 	end
 
-	-- 6. su ekle
+	-- 6. süren döküm (G32): aynı bölgede, kısa aralıkla ve dökümün kapladığı diskin içinde kalan istekler
+	-- aynı dökümdür; kuru yer yarıçapı dökülen suyla büyür. Aksi halde yeni döküm başlar.
+	local position = root.Position
+	if
+		state.StreamZone ~= zone
+		or now - state.LastAccepted > STREAM_GAP
+		or (Vector3.new(position.X, 0, position.Z) - state.StreamAnchor).Magnitude
+			> ZoneService:GetDryCheckRadius(zone, state.StreamPoured)
+	then
+		state.StreamZone = zone
+		state.StreamAnchor = Vector3.new(position.X, 0, position.Z)
+		state.StreamPoured = 0
+	end
+
+	-- 7. su ekle
 	-- Döküm noktası sunucudaki karakterden alınır, istemciden gelen hiçbir değer kullanılmaz.
-	local accepted, point, reason = ZoneService:AddWater(zone, math.floor(water), player, root.Position)
+	local accepted, point, reason = ZoneService:AddWater(zone, amount, player, position, state.StreamPoured)
 	if accepted <= 0 then
 		notifyError(player, state, if reason == "NoDrySand" then "NoDrySand" else "ZoneComplete")
 		return
 	end
 
+	state.Credit = math.max(state.Credit - accepted, 0)
+	state.LastAccepted = now
+	state.HoldPoured = true
+	state.StreamPoured += accepted
 	player:SetAttribute("Water", water - accepted)
 	DataService:AwardLeaves(player, accepted)
 	DataService:AddPoured(player, accepted)

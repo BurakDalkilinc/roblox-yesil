@@ -1000,6 +1000,10 @@ local function setupZone(zone: Model)
 		end
 	end
 	local lastSeq = zone:GetAttribute("PourSeq") or 0
+	-- G32: basılı dökümde sunucu her PourTick'te yazar. Sıçrama, ıslak disk ve ses bölge başına en çok
+	-- PourFx.MinInterval'da bir oynar; aradaki dökümlerin suyu bir sonraki efektin boyutuna eklenir.
+	local lastFx = -math.huge
+	local fxAmount = 0
 	local wasCompleted = zone:GetAttribute("Completed") == true
 
 	zone.AttributeChanged:Connect(function(attr)
@@ -1009,8 +1013,12 @@ local function setupZone(zone: Model)
 				lastSeq = seq
 				playerPour = true
 				local point = zone:GetAttribute("PourPoint")
-				if typeof(point) == "Vector3" then
-					local amount = zone:GetAttribute("PourAmount") or 1
+				fxAmount += zone:GetAttribute("PourAmount") or 1
+				local fxNow = os.clock()
+				if typeof(point) == "Vector3" and fxNow - lastFx >= GameConfig.PourFx.MinInterval then
+					lastFx = fxNow
+					local amount = fxAmount
+					fxAmount = 0
 					-- G29: OnPour (oyuncu attribute'u) aynı karede gelir; defer ile akışın değdiği yer bilinir
 					task.defer(function()
 						playPourFx(WaterFxController.GetImpact(point) or point, amount)

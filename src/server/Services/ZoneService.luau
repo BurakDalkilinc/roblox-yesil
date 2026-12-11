@@ -730,11 +730,28 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 	end
 end
 
+-- G32: süren bir dökümde (basılı tutma) kuru yer kontrolünün yarıçapı. streamPoured: bu dökümde aynı yerde
+-- o ana kadar dökülen su. Yarıçap DryCheckRadius + o suyun kapladığı diskin yarıçapıdır (en çok PourRadius).
+-- Böylece yerinde durarak dökülen kap, eskiden tek seferde dökülen kap gibi bir diske yayılır; ıslak yere
+-- yürüyen oyuncunun yeni dökümü (streamPoured = 0) yine DryCheckRadius ile reddedilir.
+function ZoneService:GetDryCheckRadius(zone: Model, streamPoured: number?): number
+	local base = GameConfig.DryCheckRadius
+	local state = zone and getState(zone)
+	if not state or type(streamPoured) ~= "number" or streamPoured ~= streamPoured or streamPoured <= 0 then
+		return base
+	end
+	local q = tileNeed(zone, state)
+	local tileArea = GameConfig.ZoneTileSize * GameConfig.ZoneTileSize
+	local disc = math.sqrt(streamPoured / q * tileArea / math.pi)
+	return math.min(base + disc, GameConfig.PourRadius)
+end
+
 -- Bölgeye su ekler. position: döküm noktası (sunucudaki karakter konumu); bölge dışındaysa içine sıkıştırılır.
+-- streamPoured (G32, isteğe bağlı): süren dökümde aynı yerde dökülmüş su, kuru yer yarıçapını büyütür.
 -- Dönüş: kabul edilen su (tam sayı), kullanılan döküm noktası ve 0 kabulde ret nedeni:
 -- "ZoneComplete" (bölge bitti / hedef doldu), "NoDrySand" (ayağın altında, DryCheckRadius'ta kuru karo yok
 -- ya da PourRadius'ta boş yer yok, G25), "Invalid".
-function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?): (number, Vector3?, string?)
+function ZoneService:AddWater(zone: Model, amount: number, player: Player, position: Vector3?, streamPoured: number?): (number, Vector3?, string?)
 	if
 		type(amount) ~= "number"
 		or amount ~= amount
@@ -762,7 +779,7 @@ function ZoneService:AddWater(zone: Model, amount: number, player: Player, posit
 	-- Su sadece döküm noktasının PourRadius'undaki boş yere sığar; kalanı kapta kalır (G14).
 	local point = clampToZone(zone, position)
 	local q = tileNeed(zone, state)
-	if freeInRadius(state, q, point.X, point.Z, GameConfig.DryCheckRadius) <= WATER_EPS then
+	if freeInRadius(state, q, point.X, point.Z, ZoneService:GetDryCheckRadius(zone, streamPoured)) <= WATER_EPS then
 		return 0, nil, "NoDrySand"
 	end
 	local room = math.floor(freeInRadius(state, q, point.X, point.Z, GameConfig.PourRadius) + 1e-6)

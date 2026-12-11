@@ -14,7 +14,10 @@ local GameConfig = {
 	IncomeInterval = 1, -- pasif gelir ödeme aralığı (sn, G22)
 	ZoneIncome = 0.02, -- G24: tamamlanmış her bölgenin pasif geliri (Leaves/sn, her bölgede aynı ve küçük)
 	AutosaveInterval = 120, -- saniye
-	PourCooldown = 0.3, -- saniye, dökme isteği spam koruması
+	-- G32: Pour basılı tutuldukça su sabit hızla akar. Sunucu her istekte en çok birikmiş hakkı döker
+	-- (PourRate x geçen süre, en çok PourRate x PourTick x 2). İstemci basılıyken PourTick aralıkla istek yollar.
+	PourRate = 10, -- su/sn; dökme hızı (Tank Cart + Carry 5 = 54 su ~5.4 sn)
+	PourTick = 0.25, -- sn; basılıyken istek aralığı (sunucu da bu adımla döker)
 	StartingContainer = "Spoon",
 	BaseWalkSpeed = 16, -- yürüyüş hızı geliştirmesinin tabanı (G11)
 
@@ -71,6 +74,7 @@ local GameConfig = {
 	-- Döküm efekti (G12, istemci, havuzlu): sıçrama + zeminde genişleyen ıslak disk.
 	PourFx = {
 		PoolSize = 8, -- eşzamanlı efekt sayısı (döngüsel yeniden kullanım)
+		MinInterval = 0.5, -- G32: bölge başına sıçrama + ıslak disk en çok bu aralıkta (sn); basılı dökümde her tikte değil
 		SplashMin = 6, -- en az parçacık
 		SplashPerSqrtWater = 1.5, -- sqrt(dökülen su) başına ek parçacık
 		SplashMax = 30,
@@ -202,7 +206,7 @@ local GameConfig = {
 		ShowDistance = 150, -- stud; kameraya bundan uzak karakterlerin kabı güncellenmez (gizlenir)
 		TiltAngle = 60, -- derece; dökerken kabın öne eğilmesi (kabın kendi TiltAngle'ı varsa o geçerli)
 		TiltIn = 0.12, -- sn; eğilme
-		TiltHold = 0.18, -- sn; eğik kalma
+		TiltHold = 0.35, -- sn; eğik kalma (G32: PourTick + ağ dalgalanmasından uzun, basılıyken kap eğik kalır)
 		TiltOut = 0.25, -- sn; düzelme
 		Sway = 0.04, -- birinci şahısta yürürken kabın hafif sallanması (stud)
 		Containers = {

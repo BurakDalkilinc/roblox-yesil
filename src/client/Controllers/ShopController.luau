@@ -3,9 +3,13 @@
 -- OwnedContainers, Container ve Upgrade* attribute'ları değişince güncellenir.
 -- Üç sekme: Containers, Upgrades, Structures. Structures kartındaki "Place" mağazayı kapatır ve
 -- yerleştirme moduna girer (PlacementController); para yerleştirme onaylanınca düşer.
+-- G32: mağaza her yerden açılır: Gameplay/Shop aksiyonu (Tab, gamepad, telefonda HUD'daki ShopButton)
+-- açar/kapatır. Tezgâhın ProximityPrompt'u da açar. Roblox oyuncu listesi (PlayerList) gizlenir, Tab bizimdir.
+-- Başka bir menü (yapı paneli, Lobby paneli) veya yerleştirme açıkken Shop aksiyonu bir şey yapmaz.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
+local StarterGui = game:GetService("StarterGui")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -23,7 +27,6 @@ local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
 
 -- UI sabitleri (denge sayısı değildir)
-local CLOSE_DISTANCE = 20 -- stud; tezgâhtan bu kadar uzaklaşınca kapanır
 local OPEN_TIME = 0.18
 local CLOSE_TIME = 0.12
 local DIM = 0.5 -- soluk kart saydamlığı
@@ -51,7 +54,9 @@ local popScale: UIScale
 local menuContext: InputContext
 local closeAction: InputAction
 local prompt: ProximityPrompt
-local counter: BasePart
+local shopAction: InputAction -- G32: Gameplay/Shop
+local placementContext: InputContext
+local shopButtonGui: ScreenGui? -- G32: telefonda HUD'daki mağaza düğmesi
 
 local cards: { [string]: Frame } = {}
 local upgradeCards: { [string]: Frame } = {}
@@ -628,6 +633,27 @@ local function focusEntry()
 	end)
 end
 
+-- G32: Roblox oyuncu listesi gizlenir (Tab mağazayı açar, Leaves zaten HUD'da). CoreGui hazır olmadan
+-- çağrı hata verebilir, birkaç kez denenir.
+local function hidePlayerList()
+	task.spawn(function()
+		for _ = 1, 20 do
+			if pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.PlayerList, false) then
+				return
+			end
+			task.wait(0.5)
+		end
+	end)
+end
+
+-- G32: telefonda HUD'daki mağaza düğmesi; menü veya yerleştirme açıkken gizli.
+local function refreshShopButton()
+	if shopButtonGui then
+		local blocked = menuContext.Enabled or placementContext.Enabled
+		shopButtonGui.Enabled = UserInputService.PreferredInput == Enum.PreferredInput.Touch and not blocked
+	end
+end
+
 function ShopController:Open()
 	if isOpen then
 		return
@@ -686,8 +712,11 @@ function ShopController:Init()
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
 	closeAction = menuContext:WaitForChild("Close") :: InputAction
+	placementContext = contexts:WaitForChild("Placement") :: InputContext
+	shopAction = contexts:WaitForChild("Gameplay"):WaitForChild("Shop") :: InputAction
+	shopButtonGui = playerGui:WaitForChild("ShopButton", 10) :: ScreenGui?
 	local map = workspace:WaitForChild("Map")
-	counter = map:WaitForChild("Shop"):WaitForChild("Counter") :: BasePart
+	local counter = map:WaitForChild("Shop"):WaitForChild("Counter") :: BasePart
 	prompt = counter:WaitForChild("ProximityPrompt") :: ProximityPrompt
 end
 
@@ -737,22 +766,22 @@ function ShopController:Start()
 		end)
 	end
 
-	-- Tezgâhtan uzaklaşınca kapat
-	local acc = 0
-	RunService.Heartbeat:Connect(function(dt)
-		if not isOpen then
+	-- G32: Tab / gamepad / telefon düğmesi ile aç-kapat (mağaza her yerden açılır, tezgâha uzaklık kapatmaz)
+	shopAction.Pressed:Connect(function()
+		if UserInputService:GetFocusedTextBox() then
 			return
 		end
-		acc += dt
-		if acc < 0.2 then
-			return
-		end
-		acc = 0
-		local root3 = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		if not root3 or ((root3 :: BasePart).Position - counter.Position).Magnitude > CLOSE_DISTANCE then
+		if isOpen then
 			ShopController:Close()
+		elseif not menuContext.Enabled and not placementContext.Enabled then
+			ShopController:Open()
 		end
 	end)
+	menuContext:GetPropertyChangedSignal("Enabled"):Connect(refreshShopButton)
+	placementContext:GetPropertyChangedSignal("Enabled"):Connect(refreshShopButton)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshShopButton)
+	refreshShopButton()
+	hidePlayerList()
 
 	-- Gamepad'e geçilince odak ver
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(function()
