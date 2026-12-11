@@ -17,6 +17,7 @@
 
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -559,6 +560,8 @@ function PlacementController:BeginPipe()
 	info.Visible = true
 	context.Enabled = true
 	pourAction.Enabled = false
+	-- G28: kuşbakışında prompt'lara (mağaza vb.) tıklanıp açılmasın
+	ProximityPromptService.Enabled = false
 	updateInputUi()
 	renderConn = RunService.PreRender:Connect(step)
 	step(0)
@@ -688,6 +691,7 @@ function PlacementController:Cancel()
 	end
 	context.Enabled = false
 	pourAction.Enabled = true
+	ProximityPromptService.Enabled = true
 	info.Visible = false
 	buttons.Visible = false
 	GuiService.SelectedObject = nil
@@ -739,6 +743,8 @@ function PlacementController:Begin(kindId: string)
 	info.Visible = true
 	context.Enabled = true
 	pourAction.Enabled = false
+	-- G28: kuşbakışında prompt'lara (mağaza vb.) tıklanıp açılmasın
+	ProximityPromptService.Enabled = false
 	updateInputUi()
 	renderConn = RunService.PreRender:Connect(step)
 	step(0)

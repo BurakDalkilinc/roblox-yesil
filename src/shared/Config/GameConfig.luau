@@ -183,6 +183,39 @@ local GameConfig = {
 	FlowerBloomSize = 1.4, -- çiçek başı çapı (Ball şekli tek çap kullanır; G07'de 0.7 -> 1.4)
 	FlowerStemHeight = { Min = 2.2, Max = 3.4 },
 	FlowerStemWidth = 0.35,
+
+	-- G28: kamera (istemci). Oyun hep birinci şahıs (StarterPlayer.CameraMode = LockFirstPerson).
+	-- Yerleştirme modunda kamera oyuncunun üstüne, aşağı bakan açıya çıkar ve onu izler.
+	Camera = {
+		PlacementHeight = 46, -- stud; oyuncunun üstünde
+		PlacementBack = 26, -- stud; oyuncunun gerisinde (yatay), aşağı ~60° bakış
+		PlacementZoom = { Min = 0.6, Max = 1.6, Step = 0.1 }, -- tekerlek / iki parmak çarpanı (yükseklik ve geri)
+		TweenTime = 0.35, -- sn; kuşbakışına çıkış ve birinci şahsa dönüş
+		MountOffset = Vector3.new(0, 0.4, 0.6), -- devedeyken Humanoid.CameraOffset (stud): biraz yukarı ve geri, devenin başı görünsün
+	},
+
+	-- G28: elde kap modelleri (istemci). Modeller ReplicatedStorage/Assets/Containers/<ContainerId>.
+	-- Her modelde Handle parçası, Grip (tutma) ve Spout (ağız) attachment'ları var.
+	-- Hold: "Hand" sağ elde, "Chest" iki elle göğüs önünde, "Push" önde itilir (HumanoidRootPart'a göre).
+	-- World: üçüncü şahısta Grip'in eldeki / kökteki konumu. View: birinci şahısta Grip'in kameraya göre konumu.
+	HeldItem = {
+		ShowDistance = 150, -- stud; kameraya bundan uzak karakterlerin kabı güncellenmez (gizlenir)
+		TiltAngle = 60, -- derece; dökerken kabın öne eğilmesi (kabın kendi TiltAngle'ı varsa o geçerli)
+		TiltIn = 0.12, -- sn; eğilme
+		TiltHold = 0.18, -- sn; eğik kalma
+		TiltOut = 0.25, -- sn; düzelme
+		Sway = 0.04, -- birinci şahısta yürürken kabın hafif sallanması (stud)
+		Containers = {
+			Spoon = { Hold = "Hand", World = CFrame.new(0, -0.15, 0), View = CFrame.new(1.3, -0.9, -2.0) * CFrame.Angles(0, math.rad(20), 0) },
+			Cup = { Hold = "Hand", World = CFrame.new(0, -0.15, 0), View = CFrame.new(1.35, -1.1, -2.2) * CFrame.Angles(0, math.rad(20), 0) },
+			Bottle = { Hold = "Hand", World = CFrame.new(0, -0.2, 0), View = CFrame.new(1.35, -1.25, -2.3) * CFrame.Angles(0, math.rad(20), 0) },
+			Bucket = { Hold = "Hand", World = CFrame.new(0, -0.1, 0), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(25), 0), TiltAngle = 45 },
+			WateringCan = { Hold = "Hand", World = CFrame.new(0, -0.1, 0), View = CFrame.new(1.45, -0.6, -2.7) * CFrame.Angles(0, math.rad(70), 0), TiltAngle = 40 },
+			Jerrycan = { Hold = "Hand", World = CFrame.new(0, -0.1, 0), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(40), 0), TiltAngle = 45 },
+			Barrel = { Hold = "Chest", World = CFrame.new(0, 0.1, -0.7), View = CFrame.new(0.9, -0.95, -1.2), TiltAngle = 40 },
+			TankCart = { Hold = "Push", World = CFrame.new(0, -0.6, -1.1), View = CFrame.new(0, -0.55, -1.4), TiltAngle = 18 },
+		},
+	},
 }
 
 return table.freeze(GameConfig)

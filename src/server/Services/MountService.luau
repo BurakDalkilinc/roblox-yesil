@@ -78,8 +78,12 @@ local function buildCamel(root: BasePart, groundOffset: number): Model
 		end
 	end
 	add("Hump", Vector3.new(1.4, 0.6, 1.4), CFrame.new(0, 2.65, 1.3), SAND)
-	add("Neck", Vector3.new(0.7, 1.9, 0.7), CFrame.new(0, 2.7, -2.1) * CFrame.Angles(math.rad(-25), 0, 0), SAND)
-	add("Head", Vector3.new(0.8, 0.8, 1.4), CFrame.new(0, 3.6, -2.7), SAND)
+	-- G28: boyun yukarı uzanır, baş binicinin göz hizasının biraz altında: birinci şahısta ekranın alt ortasında görünür
+	add("Neck", Vector3.new(0.7, 3.3, 0.7), CFrame.new(0, 4.0, -2.35) * CFrame.Angles(math.rad(-15), 0, 0), SAND)
+	add("Head", Vector3.new(0.8, 0.8, 1.4), CFrame.new(0, 5.8, -3.05), SAND)
+	for _, x in { -0.25, 0.25 } do
+		add("Ear", Vector3.new(0.15, 0.3, 0.15), CFrame.new(x, 6.3, -2.6), DARK)
+	end
 	add("Tail", Vector3.new(0.25, 0.9, 0.25), CFrame.new(0, 2.0, 2.3) * CFrame.Angles(math.rad(20), 0, 0), DARK)
 	-- Gövde köke bir Weld ile bağlanır (istemci hafif sallanma için C0'ı oynatır)
 	local weld = Instance.new("Weld")
