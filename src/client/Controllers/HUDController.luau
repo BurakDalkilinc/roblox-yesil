@@ -56,6 +56,9 @@ local TOAST_TEXT = {
 	Connected = "Connected!",
 	-- G21: deve
 	NoMount = "Buy a camel in the shop",
+	-- G30: lobiye dönüş
+	NoLobby = "Not available here",
+	TeleportFailed = "Teleport failed. Try again.",
 }
 
 local HUDController = {}
