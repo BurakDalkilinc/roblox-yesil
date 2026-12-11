@@ -538,6 +538,25 @@ Workspace
   - Studio testi gerçek kayıtla yapılır (bulut place). Testten önce yayındaki oyun kapalı olmalı, yoksa veri kilitli kalır.
   - G32 testleri gerçek kayda biraz su ve ~200 Leaves ekledi.
 
+### 5.5.29 Grafik cilası (G33'te kuruldu)
+- **Işık (Studio nesneleri, çöl place'i):**
+  - `Lighting`: ClockTime 15.5, GeographicLatitude 25, Brightness 2.6, sıcak Ambient/OutdoorAmbient, ShadowSoftness 0.3.
+  - `Atmosphere`: Density 0.33, Haze 1.3, sıcak Color/Decay.
+  - `Bloom`: 0.35 / 20 / 1.5.
+  - `SunRays`: 0.05.
+  - `ColorCorrection`: Saturation 0.14, Contrast 0.06.
+  - `Terrain/Clouds`: Cover 0.32.
+  - `Sky` değişmedi.
+  - `Lighting.Technology` MCP'den okunamıyor. Kullanıcı Studio'da kontrol eder (öneri ShadowMap).
+- **Uzak manzara:** `Map/Scenery` (Persistent): `FarFloor` 6000x6000 (oynanabilir kumun altında), 44 kum tepesi ve 18 iki katlı mesa, toplam 81 parça. Hepsi Anchored, çarpışma/sorgu/dokunma/gölge kapalı. Kenarda duvar yok, oyuncu eskisi gibi kenardan düşebilir.
+- **Bitkiler:**
+  - `ZoneService`'te yeni türler `TallGrass`, `Shrub`, `Bloom`, tohumlu renk sapmasıyla (`GameConfig.Visuals.PlantTint`).
+  - `WindController` (istemci): kameraya 70 stud içindeki en yakın 30 bitki, 15 Hz, tek `BulkMoveTo`, ≤0.035 rad. `Growing` attribute'lu bitkileri atlar, zemin mesh'ine yazmaz.
+- **Kum detayı:** `ZoneController` kuru karoların %10'una taş, dal ya da kemik koyar (tohumlu, 130/165 stud histerezis, CanQuery=false). Karo ıslanınca kaybolur. Zemin köşe rengiyle rüzgâr izi yapılmadı (G18b riski).
+- **Ayar:** `GameConfig.Visuals` (`Wind.Enabled/MaxPlants`, `Rubble.TileFraction/ShowDistance`). Telefonda ağır gelirse buradan azaltılır.
+- **Ölçüm (Studio):** vahada parça 1.722 → 1.897, kare ort. 16.8 → 18.2 ms (60 fps sınırında, fark çözülemiyor), rüzgâr 0.1–0.8 ms/tik. Emülatör kabul edilebilir. Gerçek telefon G34'te.
+- **Lobi:** ışık henüz kopyalanmadı (lobide ClockTime 14.5, eski Atmosphere, ColorCorrection ve Clouds yok).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -596,7 +615,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ✅ bitti (yayın testi G31'de) |
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
-| G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ⏳ sırada |
+| G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
@@ -631,6 +650,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Arkadaşlarla test (G31 aşama 3 listesi), iki cihazla kilit testi.
   - Gerçek telefon ve gamepad (5.5.23–5.5.27 açık maddeleri, G29 parçacık bütçesi).
   - Herkese açma (kullanıcının kararı).
+  - G33'ten: lobiye çölün ışık ayarlarını kopyalamak (istenirse); gerçek telefonda grafik maliyeti (`Visuals`); harita kenarı duvarı (istenirse).
 - Küçük: çöl place'inin adı "Green the desert" (küçük d).
 
 ### 10.5 Kullanıcı istekleri: kontroller ve grafik (2026-12-11, yayın sonrası)
