@@ -1,6 +1,6 @@
 # Çölü Yeşillendir (Roblox) — Claude talimatları
 
-Low-poly bir Roblox timeslop oyunu: oyuncular vahadan su taşıyarak çölü bölge bölge yeşillendirir. Studio dosyaları `togreen.rbxl` (çöl, asıl oyun) ve `lobby.rbxl` (lobi, G30). Roblox Studio MCP ile çalışılır. Rojo: çöl `default.project.json` (port 34872), lobi `lobby.project.json` (port 34873).
+Low-poly bir Roblox timeslop oyunu: oyuncular vahadan su taşıyarak çölü bölge bölge yeşillendirir. Oyun Roblox'ta yayında (özel): deneyim "Green the Desert", iki bulut place'i (Team Create açık): **çöl** (asıl oyun, `130480777741764`) ve **lobi** (başlangıç, `99070208938467`). Studio'da bu place'ler deneyimden açılır; repo'daki `togreen.rbxl` / `lobby.rbxl` eski yerel kopyalardır (G30), kullanılmaz. Roblox Studio MCP ile çalışılır. Rojo: çöl `default.project.json` (port 34872), lobi `lobby.project.json` (port 34873).
 
 ## Dosyalar
 - `PLAN.md`: projenin tek doğru kaynağı (tasarım, mimari, kararlar, görev tablosu ve hangi modelle yapılacağı)

@@ -521,12 +521,12 @@ Workspace
 - **Öneri:** `SessionStore` ve `SafeTeleport` ServerStorage'a taşınabilir (gizli bilgi yok).
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
-- [ ] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G30)
-- [ ] Game Settings > Security > Enable Studio Access to API Services
-- [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
-- [ ] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl
-- [ ] **Enable Mesh / Image APIs** açık (Creator Dashboard > Configure > Settings veya Studio > Experience Settings > Security). Kapalıysa herkes düz yedek zemini görür (G15).
-- [ ] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `player_{UserId}`, `desert_{UserId}`
+- [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
+- [x] Game Settings > Security > Enable Studio Access to API Services
+- [x] (G31) Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
+- [~] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl (G31: tek cihazla hızlı çık-gir geçti, iki cihaz G32)
+- [x] **Enable Mesh / Image APIs** açık (Creator Dashboard > Configure > Settings veya Studio > Experience Settings > Security). Kapalıysa herkes düz yedek zemini görür (G15).
+- [x] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `PlayerData_v1/global/player_{UserId}`, `DesertData_v1/global/desert_{UserId}` (G31)
 
 ## 6. Kilometre taşları
 - **M1 — Oynanabilir çekirdek:** harita iskeleti, vaha, 3 bölge, doldur/dök, Yaprak, 3 kap, mağaza, kayıt.
@@ -576,7 +576,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ✅ bitti |
 | G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ✅ bitti |
 | G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ✅ bitti (yayın testi G31'de) |
-| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ⏳ sırada |
+| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G32) |
+| G32 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -599,6 +600,18 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Kuru yer ipucu (G25):** bölge `HintThreshold`'u (öneri %75) geçince kalan kuru karolar hafifçe belirginleşir (zemin rengi veya küçük işaret). Mesh'e her karede yazılmaz (G18b kuralı).
 - **Ses (G27):** sesler istemcide çalar, sunucu yeni remote eklemez. Mevcut attribute ve olaylar dinlenir (`Water`, `PourSeq`, `Completed`, satın alma sonucu). Ses Id'leri ve ses düzeyleri `AudioConfig`'te.
 - **Lobi (G30):** Rojo'da ikinci proje (`lobby.project.json`, `lobby.rbxl`), ortak kod `src/shared`'den. Çöl place'i teleport verisinden host'u okur, veri yoksa bugünkü gibi ilk giren host olur (Studio testi). Reserved server ışınlaması sadece yayınlanmış oyunda çalışır, bu yüzden G30'un son testi kullanıcının özel yayınıyla yapılır.
+
+### 10.4 M4 durumu (2026-12-11, G31 sonrası)
+- **Yayında (özel):** deneyim "Green the Desert" (universe 10784755177), erişim Playtest/Limited. Lobi (başlangıç) `99070208938467`, çöl `130480777741764` (`LobbyConfig`'te). API Services ve Mesh/Image APIs açık, RTBF şablonları girildi, açıklama girildi.
+- **Gerçek yayında geçti (tek kişi, PC):** lobi → ped → çöl, kayıt kalıcılığı (Lobby ile dönüş ve oyunu kapatıp girme), hızlı çık-gir kilit testi, mesh zemin. Gözlem: çölden lobiye dönüş yüklemesi biraz uzun (hata değil).
+- **Çalışma düzeni değişti:** place'ler artık bulutta, Team Create açık (bkz. KURALLAR 2a ve 8). Repo'daki `togreen.rbxl` / `lobby.rbxl` G30'daki eski kopyadır, artık kullanılmaz.
+- **G32'ye kalanlar (herkese açmadan önce, kullanıcıya bağlı):**
+  - Mağaza görselleri: Studio ve Creator Hub'da "Upload image failed". Kullanıcıya göre Türkiye'deki erişim kısıtlaması. Dosyalar kullanıcının `Downloads/GreenTheDesert_magaza/` klasöründe. Gemini görsellerinde oyunda olmayan kaktüsler ve üçüncü şahıs karakterler var, yanıltıcı sayılabilir: oyun içi ekran görüntüsü tercih edilmeli.
+  - Yaş/içerik anketi.
+  - Arkadaşlarla test (G31 aşama 3 listesi), iki cihazla kilit testi.
+  - Gerçek telefon ve gamepad (5.5.23–5.5.27 açık maddeleri, G29 parçacık bütçesi).
+  - Herkese açma (kullanıcının kararı).
+- Küçük: çöl place'inin adı "Green the desert" (küçük d).
 
 ### 10.3 Kullanıcı kararları: birinci şahıs, modeller, su (2026-12-11, G27 sırasında)
 - **Sıra:** lobiden önce, M4'e eklendi. G27 (ses) → **G28** (birinci şahıs + modeller) → **G29** (su görselleri) → G30 (lobi) → G31 (yayın).
