@@ -20,6 +20,7 @@ local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local TileCodec = require(Shared:WaitForChild("Util"):WaitForChild("TileCodec"))
 local AudioConfig = require(Shared:WaitForChild("Config"):WaitForChild("AudioConfig"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
+local WaterFxController = require(script.Parent:WaitForChild("WaterFxController")) -- G29: sıçrama akışın değdiği yerde
 
 local FULL = TileCodec.FULL_LEVEL
 local GROUND = GameConfig.ZoneGround
@@ -1009,7 +1010,11 @@ local function setupZone(zone: Model)
 				playerPour = true
 				local point = zone:GetAttribute("PourPoint")
 				if typeof(point) == "Vector3" then
-					playPourFx(point, zone:GetAttribute("PourAmount") or 1)
+					local amount = zone:GetAttribute("PourAmount") or 1
+					-- G29: OnPour (oyuncu attribute'u) aynı karede gelir; defer ile akışın değdiği yer bilinir
+					task.defer(function()
+						playPourFx(WaterFxController.GetImpact(point) or point, amount)
+					end)
 				end
 			end
 		elseif attr == "Completed" then

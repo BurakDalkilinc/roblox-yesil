@@ -4,7 +4,13 @@
 -- parçacık yayıcıları BİR KEZ eklenir, Working ve kameraya uzaklığa göre açılıp kapatılır. "Rotor" modelleri
 -- (pompa çarkı, fıskiye başı) çalışırken SpinSpeed derece/sn döner. Sunucuda efekt nesnesi yoktur.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local WaterArc = require(Shared:WaitForChild("Util"):WaitForChild("WaterArc"))
+local FCFG = GameConfig.WaterFx
 
 -- Görsel sabitler (denge sayısı değildir)
 local NEAR_DISTANCE = 220 -- kameradan bu kadar yakınsa efekt çalışır (stud)
@@ -15,6 +21,7 @@ type Entry = {
 	Structure: Model,
 	Visual: Model,
 	Emitters: { ParticleEmitter },
+	Beams: { Beam }, -- G29: kavisli su huzmeleri (Working iken açık)
 	Rotor: Model?,
 	RotorPivot: CFrame?,
 	Angle: number,
@@ -39,25 +46,107 @@ local function newEmitter(parent: Instance, props: { [string]: any }): ParticleE
 	return e
 end
 
+
+-- G29: Beam + iki ataşman. Ataşmanlar verilen parçalara bağlanır (dönen Rotor'un parçaları ile birlikte hareket eder).
+local function newArcBeam(partA: BasePart, partB: BasePart, p0: Vector3, v0: Vector3, g: number, T: number, width: number): (Beam, Vector3)
+	local p1, cf0, cf1, c0, c1 = WaterArc.Solve(p0, v0, g, T)
+	local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment")
+	a0.CFrame = partA.CFrame:ToObjectSpace(cf0)
+	a1.CFrame = partB.CFrame:ToObjectSpace(cf1)
+	a0.Name, a1.Name = "ArcA0", "ArcA1"
+	a0.Parent, a1.Parent = partA, partB
+	local beam = Instance.new("Beam")
+	beam.Name = "WorkArc"
+	beam.Attachment0, beam.Attachment1 = a0, a1
+	beam.CurveSize0, beam.CurveSize1 = c0, c1
+	beam.FaceCamera = true
+	beam.Segments = 12
+	beam.Width0, beam.Width1 = width, width * 0.85
+	beam.Color = WATER_COLOR
+	beam.LightEmission = 0.25
+	beam.Transparency = NumberSequence.new(0.15)
+	beam.Enabled = false
+	beam.Parent = partA
+	return beam, p1
+end
+
+-- Düştüğü yerde küçük bir sıçrama yayıcısı (görünmez, çarpışmasız tutamaç parçası).
+local function newLandMark(parent: Instance, pos: Vector3, splashRate: number, emitters: { ParticleEmitter }): Part
+	local land = Instance.new("Part")
+	land.Name = "FxLand"
+	land.Size = Vector3.one * 0.2
+	land.Transparency = 1
+	land.Anchored = true
+	land.CanCollide, land.CanQuery, land.CanTouch, land.CastShadow = false, false, false, false
+	land.CFrame = CFrame.new(pos)
+	land.Parent = parent
+	table.insert(emitters, newEmitter(land, {
+		Rate = splashRate,
+		Lifetime = NumberRange.new(0.3, 0.5),
+		Speed = NumberRange.new(4, 9),
+		EmissionDirection = Enum.NormalId.Top,
+		Acceleration = Vector3.new(0, -40, 0),
+		SpreadAngle = Vector2.new(40, 40),
+		Size = NumberSequence.new(0.5, 0),
+	}))
+	return land
+end
+
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function groundBelow(structure: Model, from: Vector3): number
+	groundParams.FilterDescendantsInstances = { structure }
+	local hit = workspace:Raycast(from, Vector3.new(0, -40, 0), groundParams)
+	return if hit then hit.Position.Y + 0.1 else from.Y - 1
+end
+
+-- Fıskiye namlusunun hızı: menzili (yarıçap * oran) bulacak şekilde ikiye bölme ile aranır.
+local function nozzleSpeed(height: number, elevation: number, range: number, g: number): number
+	local lo, hi = 5, 90
+	for _ = 1, 24 do
+		local v = (lo + hi) / 2
+		local T = WaterArc.FallTime(height, v * math.sin(elevation), g)
+		if v * math.cos(elevation) * T < range then
+			lo = v
+		else
+			hi = v
+		end
+	end
+	return (lo + hi) / 2
+end
+
 local function attach(structure: Model, visual: Instance)
 	if not visual:IsA("Model") or visual.Name ~= "Visual" or entries[visual] then
 		return
 	end
 	local kind = structure:GetAttribute("Kind")
 	local emitters = {}
+	local beams = {}
 	if kind == "Pump" then
 		local spout = visual:FindFirstChild("FxSpout")
-		if spout then
+		if spout and spout:IsA("BasePart") then
+			local P = FCFG.Pump
+			local origin = spout.Position
+			local gy = groundBelow(structure, origin)
+			local h = math.max(origin.Y - gy, 0.3)
+			local T = math.max(math.sqrt(2 * h / P.Gravity), 0.08)
+			local flat = Vector3.new(spout.CFrame.LookVector.X, 0, spout.CFrame.LookVector.Z)
+			flat = if flat.Magnitude > 0.01 then flat.Unit else Vector3.zAxis
+			local v0 = flat * (P.Reach / T)
+			local land = newLandMark(visual, Vector3.new(origin.X + v0.X * T, gy, origin.Z + v0.Z * T), P.SplashRate, emitters)
+			local beam = newArcBeam(spout, land, origin, v0, P.Gravity, T, P.BeamWidth)
+			table.insert(beams, beam)
 			table.insert(
 				emitters,
 				newEmitter(spout, {
-					Rate = 28,
-					Lifetime = NumberRange.new(0.5, 0.7),
-					Speed = NumberRange.new(1, 2),
-					EmissionDirection = Enum.NormalId.Bottom,
-					Acceleration = Vector3.new(0, -22, 0),
-					SpreadAngle = Vector2.new(6, 6),
-					Size = NumberSequence.new(0.9, 0.5),
+					Rate = P.DropRate,
+					Lifetime = NumberRange.new(T * 0.9, T),
+					Speed = NumberRange.new(v0.Magnitude * 0.97, v0.Magnitude * 1.03),
+					EmissionDirection = Enum.NormalId.Front,
+					Acceleration = Vector3.new(0, -P.Gravity, 0),
+					SpreadAngle = Vector2.new(4, 4),
+					Size = NumberSequence.new(0.7, 0.4),
 				})
 			)
 		end
@@ -66,16 +155,33 @@ local function attach(structure: Model, visual: Instance)
 		if rotor then
 			for _, part in rotor:GetChildren() do
 				if part:IsA("BasePart") and string.sub(part.Name, 1, 6) == "Nozzle" then
+					local S = FCFG.Fountain
+					local radius = structure:GetAttribute("Radius")
+					radius = if type(radius) == "number" then radius else 28
+					local origin = part.Position
+					local look = part.CFrame.LookVector
+					local elevation = math.asin(math.clamp(look.Y, 0.2, 0.95))
+					local gy = groundBelow(structure, origin)
+					local h = math.max(origin.Y - gy, 0.5)
+					-- menzil nozzle'dan ölçülür: yarıçap fıskiye merkezinden, nozzle merkezden ~2.4 stud dışarıda
+					local reach = math.max(radius * S.LandingFraction - 2.4, 6)
+					local speed = nozzleSpeed(h, elevation, reach, S.Gravity)
+					local v0 = look.Unit * speed
+					local T = WaterArc.FallTime(h, v0.Y, S.Gravity)
+					local landPos = origin + Vector3.new(v0.X * T, 0, v0.Z * T)
+					local land = newLandMark(rotor, Vector3.new(landPos.X, gy, landPos.Z), S.SplashRate, emitters)
+					local beam = newArcBeam(part, land, origin, v0, S.Gravity, T, S.BeamWidth)
+					table.insert(beams, beam)
 					table.insert(
 						emitters,
 						newEmitter(part, {
-							Rate = 28,
-							Lifetime = NumberRange.new(1.5, 1.9),
-							Speed = NumberRange.new(28, 33),
+							Rate = S.DropRate,
+							Lifetime = NumberRange.new(T * 0.92, T),
+							Speed = NumberRange.new(speed * 0.97, speed * 1.03),
 							EmissionDirection = Enum.NormalId.Front,
-							Acceleration = Vector3.new(0, -30, 0),
-							SpreadAngle = Vector2.new(5, 5),
-							Size = NumberSequence.new(0.9, 0.5),
+							Acceleration = Vector3.new(0, -S.Gravity, 0),
+							SpreadAngle = Vector2.new(3, 3),
+							Size = NumberSequence.new(0.8, 0.45),
 						})
 					)
 				end
@@ -89,6 +195,7 @@ local function attach(structure: Model, visual: Instance)
 		Structure = structure,
 		Visual = visual,
 		Emitters = emitters,
+		Beams = beams,
 		Rotor = if rotor and rotor:IsA("Model") then rotor else nil,
 		RotorPivot = if rotor and rotor:IsA("Model") then rotor:GetPivot() else nil,
 		Angle = 0,
@@ -145,6 +252,11 @@ function StructureFxController:Start()
 			for _, emitter in entry.Emitters do
 				if emitter.Enabled ~= active then
 					emitter.Enabled = active
+				end
+			end
+			for _, beam in entry.Beams do
+				if beam.Enabled ~= active then
+					beam.Enabled = active
 				end
 			end
 			local rotor, pivot = entry.Rotor, entry.RotorPivot

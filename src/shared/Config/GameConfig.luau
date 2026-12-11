@@ -216,6 +216,78 @@ local GameConfig = {
 			TankCart = { Hold = "Push", World = CFrame.new(0, -0.6, -1.1), View = CFrame.new(0, -0.55, -1.4), TiltAngle = 18 },
 		},
 	},
+
+	-- Su görselleri (G29, istemci): sadece görsel taklit, oyun kuralına dokunmaz. Sayılar kulakla/gözle ayarlanır.
+	WaterFx = {
+		-- Dökerken akan su: kabın ağzından yere kavis çizen huzme (Beam) + damlalar (ParticleEmitter).
+		-- Kapasiteye göre ölçek: t = (sqrt(Capacity) - 1) / 5 (Spoon 0, Tank Cart 1), değerler Min..Max arası.
+		Pour = {
+			MaxStreams = 6, -- aynı anda çizilen en çok akış (en yakınlar önce)
+			ShowDistance = 150, -- kameradan uzak oyuncunun akışı çizilmez (stud)
+			StartDelay = 0.04, -- sn; eğilme başladıktan sonra akış başlar
+			FlowFraction = 0.75, -- akış, toplam eğilme süresinin bu oranı kadar sürer
+			FadeIn = 0.06,
+			FadeOut = 0.12,
+			Gravity = 55, -- stud/sn²; huzmenin ve damlaların kavisi
+			LandingMin = 6, -- stud; kapasiteye göre karakterin önünde yere değdiği uzaklık
+			LandingMax = 10,
+			BeamWidthMin = 0.12,
+			BeamWidthMax = 1.2,
+			DropRateMin = 8, -- damla/sn
+			DropRateMax = 70,
+			DropSizeMin = 0.15,
+			DropSizeMax = 0.4,
+			Color = Color3.fromRGB(50, 165, 230),
+			BeamTransparency = 0.08,
+			ImpactInterval = 0.1, -- sn; yere değince sıçrama aralığı
+			ImpactMin = 2, -- parçacık
+			ImpactMax = 9,
+			SnapRadius = 14, -- G12 sıçraması bu yarıçaptaki yeni bir akışın değdiği yerde oynar (stud)
+			SnapWindow = 1.0, -- sn
+			RayHeight = 12, -- zemin ışını bu kadar yukarıdan atılır
+		},
+		-- Canlı vaha: ayrı küçük EditableMesh yüzeyi (zeminin ortak mesh'ine dokunmaz). Sadece kamera yakınken güncellenir.
+		Oasis = {
+			Enabled = true, -- false: eski düz su parçası kalır
+			Grid = 24, -- hücre sayısı (kenar başına); köşe = (Grid+1)²
+			UpdateHz = 12,
+			ActiveDistance = 140, -- kamera vaha merkezinden bundan uzaksa güncelleme yok (stud)
+			Lift = 0.03, -- yüzey eski su parçasının üstünden bu kadar yüksek
+			Transparency = 0.3,
+			BaseColor = Color3.fromRGB(28, 165, 190),
+			ShimmerColor = Color3.fromRGB(170, 240, 245), -- dalga tepesi bu renge kayar
+			ShimmerAmount = 0.7,
+			WaveHeight = 0.09, -- stud
+			WaveSpeed = 1.0,
+			-- Girişte ve suda yürürken halka dalga
+			RippleMax = 4, -- aynı anda en çok halka
+			RippleInterval = 0.4, -- sn; yürürken halka aralığı
+			RippleMinSpeed = 3, -- stud/sn
+			RippleLife = 1.8, -- sn
+			RippleSpeed = 6, -- stud/sn; halka büyüme hızı
+			RippleWidth = 2.0, -- stud; halka kalınlığı
+			RippleHeight = 0.3, -- stud
+			RippleBrighten = 1.0,
+			EnterSplash = 14, -- suya girişte sıçrama parçacığı
+			StepSplash = 4,
+		},
+		-- Fıskiye: dönen namlulardan yarıçapın kenarına düşen kavisli hüzmeler.
+		Fountain = {
+			LandingFraction = 0.92, -- hüzme ucu yarıçapın bu oranında yere düşer
+			Gravity = 30,
+			BeamWidth = 0.45,
+			DropRate = 14,
+			SplashRate = 8,
+		},
+		-- Pompa: ağızdan düşen kalın akış, dibinde sıçrama.
+		Pump = {
+			Gravity = 60,
+			Reach = 1.5, -- stud; akışın ileri düştüğü uzaklık
+			BeamWidth = 0.95,
+			DropRate = 22,
+			SplashRate = 16,
+		},
+	},
 }
 
 return table.freeze(GameConfig)
