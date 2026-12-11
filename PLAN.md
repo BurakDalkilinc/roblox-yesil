@@ -524,7 +524,7 @@ Workspace
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
 - [x] (G31) Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
-- [~] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl (G31: tek cihazla hızlı çık-gir geçti, iki cihaz G32)
+- [~] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl (G31: tek cihazla hızlı çık-gir geçti, iki cihaz G34)
 - [x] **Enable Mesh / Image APIs** açık (Creator Dashboard > Configure > Settings veya Studio > Experience Settings > Security). Kapalıysa herkes düz yedek zemini görür (G15).
 - [x] Creator Hub'da otomatik veri silme (RTBF) anahtar şablonları: `PlayerData_v1/global/player_{UserId}`, `DesertData_v1/global/desert_{UserId}` (G31)
 
@@ -576,8 +576,10 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ✅ bitti |
 | G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ✅ bitti |
 | G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ✅ bitti (yayın testi G31'de) |
-| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G32) |
-| G32 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı) |
+| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
+| G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ⏳ sırada |
+| G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | bekliyor |
+| G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -605,13 +607,28 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Yayında (özel):** deneyim "Green the Desert" (universe 10784755177), erişim Playtest/Limited. Lobi (başlangıç) `99070208938467`, çöl `130480777741764` (`LobbyConfig`'te). API Services ve Mesh/Image APIs açık, RTBF şablonları girildi, açıklama girildi.
 - **Gerçek yayında geçti (tek kişi, PC):** lobi → ped → çöl, kayıt kalıcılığı (Lobby ile dönüş ve oyunu kapatıp girme), hızlı çık-gir kilit testi, mesh zemin. Gözlem: çölden lobiye dönüş yüklemesi biraz uzun (hata değil).
 - **Çalışma düzeni değişti:** place'ler artık bulutta, Team Create açık (bkz. KURALLAR 2a ve 8). Repo'daki `togreen.rbxl` / `lobby.rbxl` G30'daki eski kopyadır, artık kullanılmaz.
-- **G32'ye kalanlar (herkese açmadan önce, kullanıcıya bağlı):**
+- **G34'e kalanlar (herkese açmadan önce, kullanıcıya bağlı):**
   - Mağaza görselleri: Studio ve Creator Hub'da "Upload image failed". Kullanıcıya göre Türkiye'deki erişim kısıtlaması. Dosyalar kullanıcının `Downloads/GreenTheDesert_magaza/` klasöründe. Gemini görsellerinde oyunda olmayan kaktüsler ve üçüncü şahıs karakterler var, yanıltıcı sayılabilir: oyun içi ekran görüntüsü tercih edilmeli.
   - Yaş/içerik anketi.
   - Arkadaşlarla test (G31 aşama 3 listesi), iki cihazla kilit testi.
   - Gerçek telefon ve gamepad (5.5.23–5.5.27 açık maddeleri, G29 parçacık bütçesi).
   - Herkese açma (kullanıcının kararı).
 - Küçük: çöl place'inin adı "Green the desert" (küçük d).
+
+### 10.5 Kullanıcı istekleri: kontroller ve grafik (2026-12-11, yayın sonrası)
+- Sıra: G32 (kontroller) → G33 (grafik) → G34 (herkese açmadan önce kalanlar).
+- **Mağaza Tab ile açılır:** Mağazaya yürümek gerekmez. Tab mağazayı açar/kapatır. Roblox'un oyuncu listesi (PlayerList core GUI) gizlenir, Leaves zaten HUD'da. Telefonda HUD'da bir mağaza düğmesi, gamepad'de bir tuş olur. Vahadaki mağaza tezgâhı ve prompt'u da çalışmaya devam eder.
+- **İmleç:** birinci şahısta ekranın ortasında fare imleci görünmez, sadece nişangâh noktası kalır (menü açıkken imleç görünür).
+- **Dökme:** sol tık (Pour) **basılı tutuldukça** su akar, bırakınca durur, kapta kalan su kalır.
+  - Hız **sabittir** (öneri `PourRate` ~10 su/sn). Büyük kap daha uzun sürer: Spoon anında, Tank Cart (Carry ile 54) ~5 sn.
+  - Sunucu otoriter kalır. Akan su `DryCheckRadius`/`PourRadius` kurallarıyla oyuncunun o anki konumuna gider, yürürken dökmek mümkün.
+  - Denge etkisi (tur başına ek süre) ölçülür. Toplam süre 2 saat hedefinden çok saparsa sadece raporlanır.
+- **Grafik cilası (G33):**
+  - ışık ve atmosfer: güneş, gölge, hafif pus, gökyüzü, renk düzeltme, hafif parlama;
+  - uzak manzara: harita kenarında uzak tepeler, dünyanın bittiği yer görünmez;
+  - yeşillik zenginliği: tamamlanan bölgelerde daha çeşitli ve rüzgârda hafif sallanan bitkiler;
+  - kum detayı: rüzgâr izleri, küçük taşlar, kuru dallar.
+  Telefonda hafif kalmalı.
 
 ### 10.3 Kullanıcı kararları: birinci şahıs, modeller, su (2026-12-11, G27 sırasında)
 - **Sıra:** lobiden önce, M4'e eklendi. G27 (ses) → **G28** (birinci şahıs + modeller) → **G29** (su görselleri) → G30 (lobi) → G31 (yayın).
