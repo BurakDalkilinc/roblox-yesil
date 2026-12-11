@@ -252,11 +252,11 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 	card.SpeedValue.Text = if stats.WaterPerSecond then Format.Rate(stats.WaterPerSecond) else "-"
 	if def.Id == "Canal" then
 		-- G21: dolum havuzu. Boruya bağlanınca kabı burada dolar; geliştirme dolumu hızlandırır.
-		local top = StructuresConfig.Stats(def.Id, def.MaxLevel) or {}
-		card.RadiusLabel.Text = "Refill pool"
+		-- G26: kart alınacak (1.) seviyenin bonusunu gösterir.
+		card.RadiusLabel.Text = "Refill"
 		card.RadiusValue.Text = ""
-		card.SpeedLabel.Text = "Max bonus"
-		card.SpeedValue.Text = "+" .. Format.Number(math.floor((top.FillBonus or 0) * 100 + 0.5)) .. "%"
+		card.SpeedLabel.Text = "Speed"
+		card.SpeedValue.Text = "+" .. Format.Number(math.floor((stats.FillBonus or 0) * 100 + 0.5)) .. "%"
 	end
 	card.CountValue.Text = tostring(count) .. " / " .. tostring(def.MaxCount)
 

@@ -82,7 +82,8 @@ local REMOVE_HINTS = {
 	[Enum.PreferredInput.Touch] = "Walk to your pipe. Press Place twice to remove it.",
 }
 
-local PlacementController = {}
+local PlacementController = { LastBuildClock = -1e9 }
+local beginClock = -1e9 -- G26: mod açıldığı an; dokunmatikte açan dokunuşun bırakılışı ilk düğmeyi tetiklemesin
 
 local player = Players.LocalPlayer
 local context: InputContext
@@ -517,6 +518,7 @@ function PlacementController:BeginPipe()
 		PlacementController:Cancel()
 	end
 	active = true
+	beginClock = os.clock()
 	mode = "Pipe"
 	pending = false
 	removing = false
@@ -563,6 +565,7 @@ end
 
 local function invokeAction(request: { [string]: any }): (boolean, any)
 	local remote = ReplicatedStorage.Remotes.StructureAction :: RemoteFunction
+	PlacementController.LastBuildClock = os.clock() -- G26: "Connected!" toast'u sadece oyuncunun kendi kurmasından sonra
 	return pcall(function()
 		return remote:InvokeServer(request)
 	end)
@@ -723,6 +726,7 @@ function PlacementController:Begin(kindId: string)
 		PlacementController:Cancel()
 	end
 	active = true
+	beginClock = os.clock()
 	mode = "Structure"
 	kind = kindId
 	yaw = 0
@@ -740,6 +744,9 @@ end
 
 local function onConfirm()
 	if not active or pending then
+		return
+	end
+	if os.clock() - beginClock < GameConfig.PlacementInputGrace then
 		return
 	end
 	if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse and isPointerOverButton() then
@@ -766,6 +773,7 @@ local function onConfirm()
 	pending = true
 	local placingKind = kind
 	local remote = ReplicatedStorage.Remotes.StructureAction :: RemoteFunction
+	PlacementController.LastBuildClock = os.clock()
 	local ok, result = pcall(function()
 		return remote:InvokeServer({ Action = "Place", Kind = placingKind, X = current.X, Z = current.Z, Yaw = yaw })
 	end)
@@ -824,6 +832,9 @@ function PlacementController:Start()
 		end
 	end)
 	cancelAction.Pressed:Connect(function()
+		if active and os.clock() - beginClock < GameConfig.PlacementInputGrace then
+			return
+		end
 		if mode == "Pipe" and removing then
 			setRemoving(false)
 			return

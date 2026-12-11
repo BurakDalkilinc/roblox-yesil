@@ -8,6 +8,7 @@
 -- oyun mantığı etkilenmez.
 
 local AssetService = game:GetService("AssetService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -442,6 +443,54 @@ end
 -- G23: bölge başına öbek açma/kapama kancası ve kameraya uzaklık döngüsü.
 local tuftHooks: { [number]: { Center: Vector3, IsOn: () -> boolean, Set: (boolean) -> () } } = {}
 
+-- G26: tabela seçimi. Yakındaki tabelalardan sadece en önemli ZoneSignMaxVisible tanesi açık kalır:
+-- önce oyuncunun içinde durduğu bölge, sonra tamamlanmamışlar, sonra en yakın olanlar.
+local signHooks: { [number]: { Billboard: BillboardGui, Bounds: BasePart, IsComplete: () -> boolean } } = {}
+
+local function updateSignVisibility()
+	local char = Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local cam = workspace.CurrentCamera
+	local origin = if root then root.Position elseif cam then cam.CFrame.Position else nil
+	if not origin then
+		return
+	end
+	local maxDist = GameConfig.ZoneSignMaxDistance
+	local candidates = {}
+	for zoneId, hook in signHooks do
+		local b = hook.Bounds
+		local rel = b.CFrame:PointToObjectSpace(origin)
+		local half = b.Size * 0.5
+		local dx, dz = math.max(math.abs(rel.X) - half.X, 0), math.max(math.abs(rel.Z) - half.Z, 0)
+		local dist = math.sqrt(dx * dx + dz * dz)
+		if dist <= maxDist then
+			table.insert(candidates, { Id = zoneId, Dist = dist, Inside = dist == 0, Done = hook.IsComplete() })
+		end
+	end
+	table.sort(candidates, function(a, b)
+		if a.Inside ~= b.Inside then
+			return a.Inside
+		end
+		if a.Done ~= b.Done then
+			return not a.Done
+		end
+		if a.Dist ~= b.Dist then
+			return a.Dist < b.Dist
+		end
+		return a.Id < b.Id
+	end)
+	local shown = {}
+	for i = 1, math.min(#candidates, GameConfig.ZoneSignMaxVisible) do
+		shown[candidates[i].Id] = true
+	end
+	for zoneId, hook in signHooks do
+		local on = shown[zoneId] == true
+		if hook.Billboard.Enabled ~= on then
+			hook.Billboard.Enabled = on
+		end
+	end
+end
+
 local function checkTuftVisibility()
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -477,6 +526,15 @@ local function setupZone(zone: Model)
 	local billboard = zone:WaitForChild("BillboardGui")
 	local panel = billboard:WaitForChild("Panel")
 	billboard.MaxDistance = GameConfig.ZoneSignMaxDistance
+	billboard.Enabled = false -- G26: updateSignVisibility açar
+	local signBounds = zone:WaitForChild("Bounds") :: BasePart
+	signHooks[zoneId] = {
+		Billboard = billboard :: BillboardGui,
+		Bounds = signBounds,
+		IsComplete = function()
+			return zone:GetAttribute("Completed") == true
+		end,
+	}
 	local n = TileCodec.TileCount
 
 	-- Zemin: ortak yüzeydeki karo renkleri, yüzey yoksa yedek parça.
@@ -1002,6 +1060,12 @@ function ZoneController:Start()
 			while true do
 				task.wait(GameConfig.Tufts.VisibilityInterval)
 				checkTuftVisibility()
+			end
+		end)
+		task.spawn(function()
+			while true do
+				task.wait(GameConfig.ZoneSignInterval)
+				updateSignVisibility()
 			end
 		end)
 		local zones = workspace:WaitForChild("Map"):WaitForChild("Zones")

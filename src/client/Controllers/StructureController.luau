@@ -21,6 +21,7 @@ local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("Struct
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
+local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
 
 -- UI sabitleri (denge sayısı değildir)
 local CLOSE_SLACK = 6 -- stud; yapıdan PromptDistance + bu kadar uzaklaşınca panel kapanır
@@ -368,6 +369,10 @@ local function setupStructure(model: Instance)
 	end)
 	model:GetAttributeChangedSignal("Connected"):Connect(function()
 		if model:GetAttribute("Connected") ~= true then
+			return
+		end
+		-- G26: kayıt yüklenirken bağlantı kendiliğinden hesaplanır, toast sadece oyuncunun az önce kurmasından sonra.
+		if os.clock() - PlacementController.LastBuildClock > GameConfig.ConnectedToastWindow then
 			return
 		end
 		local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?

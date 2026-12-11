@@ -22,6 +22,10 @@ local GameConfig = {
 	ZoneCellSize = 80, -- bir bölge hücresinin kenarı (stud)
 	ZoneTileSize = 4, -- karo kenarı (stud); hücre / karo = kenar başına karo sayısı
 	ZoneSignMaxDistance = 90, -- bölge tabelasının görünme mesafesi (stud)
+	ZoneSignMaxVisible = 2, -- G26: aynı anda görünen en çok tabela (içinde durulan bölge, sonra tamamlanmamış, sonra yakın)
+	ZoneSignInterval = 0.4, -- G26: tabela seçimi kontrol sıklığı (sn)
+	ConnectedToastWindow = 15, -- G26: "Connected!" toast'u oyuncunun son kurma isteğinden en çok bu kadar sn sonra çıkar
+	PlacementInputGrace = 0.4, -- G26: yerleştirme modu açılınca bu kadar sn Place/Cancel girdisi yok sayılır (telefonda ilk dokunuş iptali)
 	ZoneTileChunkSize = 5, -- karo durumu bu kenarlıktaki parçalarla yayınlanır (teknik, G10)
 
 	-- Karo yeşillenmesi (G04, G10; istemcide çizilir)
