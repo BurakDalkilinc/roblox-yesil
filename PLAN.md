@@ -423,7 +423,7 @@ Workspace
   - `ToastHolder` genişliği 0.3 (Mount düğmesine taşmasın).
   - Placement açılışında `PlacementInputGrace` (0.4 sn) girdi yok sayılır. Bu, "ilk Place iptal" hatasına karşı **tahmine dayalı** bir önlem, gerçek telefonda doğrulanmadı.
 - 4 ekran boyutunda (iPhone 7, iPhone 16 Pro Max, iPad, 1080p) çakışma yok.
-- **Açık (G29, gerçek cihaz):**
+- **Açık (G31, gerçek cihaz):**
   - telefonda ilk Place;
   - gamepad gezintisi (B ile kapatma, L1 Done);
   - `PipeLabel`'a gözle bakmak;
@@ -480,10 +480,12 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ✅ bitti |
 | **M4** | (bölüm 10) | | |
 | G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ✅ bitti |
-| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ✅ bitti (gerçek telefon/gamepad G29'da) |
+| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ✅ bitti (gerçek telefon/gamepad G31'de) |
 | G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ⏳ sırada |
-| G28 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
-| G29 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
+| G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | bekliyor (G27'den sonra) |
+| G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | bekliyor |
+| G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
+| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -499,13 +501,24 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Lobi:** ayrı lobi place'i (bölüm 3'teki tasarım). Parti pedleri, birlikte reserved sunucuya ışınlanma.
 - **Cila (M4'te):** sadece kuru yer ıslanır (9.3), kalan kuru yer ipucu ve fıskiye köşeleri (5.5.21), tabela ve UI cilası. **M4 dışında (M5'e):** deve oturma pozu, borunun yapının üstünden geçmesi.
 - **Ses:** temel set. Doldurma, dökme, yeşillenme, bölge tamamlama, satın alma, çöl rüzgârı ve vaha ambiyansı. Müzik yok. Roblox'un ücretsiz ses kütüphanesinden, Audio API ile (5.1).
-- **Yayın:** M4 sonunda herkese açık yayın. Arkadaşlarla (çok oyunculu) test yayından hemen önce (G29, 9.6 kararı).
+- **Yayın:** M4 sonunda herkese açık yayın. Arkadaşlarla (çok oyunculu) test yayından hemen önce (G31, 9.6 kararı).
 
 ### 10.2 Tasarım kararları
 - **Sadece kuru yer (G25):** oyuncu dökümünde ayağın altı (döküm noktasının `DryCheckRadius` içindeki karolar) tamamen doluysa döküm reddedilir ("Move to dry sand"). Kuru yerdeyse su yine en yakın kuru karolara, `PourRadius` içinde gider (büyük kaplar sığsın diye). Böylece ıslak yere dökünce uzaktaki kuru karolar yeşillenmez. Otomasyon (`AddAreaWater`) değişmez.
 - **Kuru yer ipucu (G25):** bölge `HintThreshold`'u (öneri %75) geçince kalan kuru karolar hafifçe belirginleşir (zemin rengi veya küçük işaret). Mesh'e her karede yazılmaz (G18b kuralı).
 - **Ses (G27):** sesler istemcide çalar, sunucu yeni remote eklemez. Mevcut attribute ve olaylar dinlenir (`Water`, `PourSeq`, `Completed`, satın alma sonucu). Ses Id'leri ve ses düzeyleri `AudioConfig`'te.
-- **Lobi (G28):** Rojo'da ikinci proje (`lobby.project.json`, `lobby.rbxl`), ortak kod `src/shared`'den. Çöl place'i teleport verisinden host'u okur, veri yoksa bugünkü gibi ilk giren host olur (Studio testi). Reserved server ışınlaması sadece yayınlanmış oyunda çalışır, bu yüzden G28'in son testi kullanıcının özel yayınıyla yapılır.
+- **Lobi (G30):** Rojo'da ikinci proje (`lobby.project.json`, `lobby.rbxl`), ortak kod `src/shared`'den. Çöl place'i teleport verisinden host'u okur, veri yoksa bugünkü gibi ilk giren host olur (Studio testi). Reserved server ışınlaması sadece yayınlanmış oyunda çalışır, bu yüzden G30'un son testi kullanıcının özel yayınıyla yapılır.
+
+### 10.3 Kullanıcı kararları: birinci şahıs, modeller, su (2026-12-11, G27 sırasında)
+- **Sıra:** lobiden önce, M4'e eklendi. G27 (ses) → **G28** (birinci şahıs + modeller) → **G29** (su görselleri) → G30 (lobi) → G31 (yayın).
+- **Kamera:** oyun **hep birinci şahıs**. Sadece yapı ve boru yerleştirirken kamera geçici olarak kuşbakışına çıkar, yerleştirme bitince birinci şahsa döner. Telefonda ve gamepad'de de aynı.
+- **Elde modeller:** 8 kabın her biri low-poly bir model. Birinci şahısta elde görünür, dökerken eğilir. Diğer oyuncular kabı karakterin elinde görür. Büyük kaplar (Barrel, Tank Cart) iki elle veya itilerek taşınıyormuş gibi durabilir. Kap içinde su seviyesi **yok** (kullanıcı seçmedi).
+- **Deve:** devedeyken birinci şahısta devenin kafası ve boynu önde görünür.
+- **Su görselleri (G29):** gerçek akışkan simülasyonu yok, görsel taklit yapılır:
+  - **Dökerken akan su:** kap eğilir, ağzından yere kavis çizen bir huzme ve damlalar akar, yerde sıçrar. Büyük kapta akış kalın ve uzun.
+  - **Canlı vaha suyu:** yüzey dalgalanır, oyuncu girince halka dalga ve sıçrama olur.
+  - **Fıskiye ve pompa suyu:** fıskiye dönerek fışkırtır, pompa akıtır. Mevcut `StructureFxController` geliştirilir.
+- **Performans:** su görselleri telefonda hafif kalmalı. G18b kuralı geçerli: ortak zemin mesh'ine her karede yazılmaz. Vaha yüzeyi için ayrı, küçük bir mesh veya doku animasyonu kullanılır.
 
 ## 8. M2 planı (2026-12-10)
 
