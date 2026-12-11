@@ -208,7 +208,7 @@ Workspace
 - `WaterService:EquipBest(player)` kaptaki suyu yeni kapasiteye göre kısar (yükseltmede su kaybı olmaz, düşürmede olabilir).
 - `ZoneService:GetZoneAt` toleranslar çakışırsa en yakın bölgeyi seçer. `ZoneService:AddWater` çöl verisine yazar. `DesertLoaded` olunca kayıtlı ilerleme bölge attribute'larına geri yüklenir.
 - Girdi: `ReplicatedStorage/InputContexts/Gameplay` > `Pour` (fare, E, R2, dokunmatik `PourButton`). Basılı tutunca su sabit hızla akar (G32, bkz. 5.5.28).
-- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId, Position }` (Position G10'da eklendi) veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneComplete" | "NoDrySand" }` (`NoDrySand` G14'te eklendi).
+- `Notify` yükü: `{ Type = "Poured", Amount, ZoneId, Position }` (Position G10'da eklendi) veya `{ Type = "Error", Key = "Empty" | "NotInZone" | "ZoneComplete" }` (G35b: `NoDrySand` kalktı, "NotInZone" metni "Aim at a zone to pour").
 
 ### 5.5.2 Bölge görselleri (G04'te kuruldu)
 - Karo renkleri **istemcide** (`ZoneController`) çizilir. Sunucu sadece bölge attribute'larını günceller. İstemci, karoların replike olmasını bekler. (Rastgele karo sırası G10'da kalktı, bkz. 5.5.6.)
@@ -245,7 +245,7 @@ Workspace
 - **Karo durumu:** sunucuda karo başına doluluk oranı (0..1). Karo ihtiyacı `q = Required / karoSayısı`. `Progress` tam sayı ve tek doğru kaynaktır, karolar her zaman `Σ oran × q = Progress` olacak şekilde tutulur. Ortak kod: `Shared/Util/TileCodec`.
 - **Dağıtım:** su, döküm noktasına uzaklığın karesine göre en yakın dolmamış karolara dağılır (G14'ten beri sadece `PourRadius` içindekilere, bkz. 5.5.10), eşitlikte küçük `Index` önce. Döküm noktası sunucudaki `HumanoidRootPart` konumunun `Bounds`'a sıkıştırılmış halidir. İstemciden konum alınmaz.
 - **Tamamlanma:** hedef `ZonesConfig.GetTarget(Required)` = `ceil(Required × CompletionThreshold)` (kayan nokta payıyla). Kabul edilen su hedefi aşamaz. Tamamlanınca tüm karolar dolu sayılır, `TilesK` attribute'ları silinir, kayıttaki `Tiles` boşalır. Tabela ve HUD `Progress / hedef` gösterir.
-- **`AddWater(zone, amount, player, position)`** → `(accepted, point, reason?)` (`reason` G14'te eklendi, bkz. 5.5.10).
+- **`AddWater(zone, flow, waterAvail, player, position)`** → `(charged, poured, point, reason)` (G35b; eski imza ve 5.5.10 tarihçedir, bkz. 5.5.31).
 - **Yayın:** bölge 5x5'lik 16 parçaya bölünür (`ZoneTileChunkSize`). Her parça bir string attribute'tur (`Tiles1..16`), karo başına 1 karakter, 64 seviye (0 kuru, 1–62 kısmi, 63 dolu). Kuru parça nil. Sıra: `PourPoint` → değişen parçalar → `Progress`. Döküm başına ~70–600 B. Yeni Remote yok.
 - **Kayıt:** `Zones[id] = { Progress, Completed, Tiles }`. `Tiles` karo başına 2 karakter base64url (4.096 seviye, 800 karakter), tamamlanmış veya boş bölgede `""`. En kötü durumda çöl kaydı ~10 KB.
 - **Normalize** (yükleme, göç, `Required` değişimi): fazla su en az dolu karolardan geri alınır (leke kenardan küçülür). Eksik su önce kısmi karolara, sonra ıslak karolara en yakın kuru karolara gider (leke büyür). Hiç ıslak karo yoksa bölge merkezinden dışa doğru (v1 göçü). `Progress` hedefe kısılır, hedefe ulaşan bölge **bonussuz** tamamlanır. Bu yüzden `Required` değerleri yayından önce sabitlenmelidir (G13).
@@ -283,7 +283,7 @@ Workspace
 ### 5.5.10 Döküm yarıçapı (G14'te kuruldu)
 - `GameConfig.PourRadius = 16` (stud; **G24'te 28**, en büyük tek döküm 54 su bölge içinde sığar). `ZoneService` sadece karo merkezi döküm noktasına bu mesafedeki karoları aday alır (sıralama ve eşitlik kuralı aynı). Döküm noktası hâlâ sunucudaki karakterden alınıp `Bounds`'a sıkıştırılır, bölge dışında duran oyuncu için yarıçap sıkıştırılmış noktadan ölçülür.
 - Kabul edilen su = `min(floor(amount), hedef - Progress, floor(yarıçaptaki boş yer))`. Sığmayan su kapta kalır, Leaves sadece kabul edilen su için verilir. Kısmi kabulde toast yoktur.
-- `AddWater` dönüşü: `(accepted, point, reason)`. Kabul 0 ise `reason` = `"ZoneComplete"` (bölge bitti / hedef doldu), `"NoDrySand"` (yarıçapta boş yer yok) veya `"Invalid"`. `WaterService` `NoDrySand`'i bildirir, diğerlerini `ZoneComplete` diye. Toast: `"Move to dry sand"`.
+- `AddWater` dönüşü: `(accepted, point, reason)`. Kabul 0 ise `reason` = `"ZoneComplete"` (bölge bitti / hedef doldu), `"NoDrySand"` (yarıçapta boş yer yok) veya `"Invalid"`. `WaterService` `NoDrySand`'i bildirir, diğerlerini `ZoneComplete` diye. Toast: `"Move to dry sand"`. **(G35b'de kalktı, bkz. 5.5.31.)**
 - Yarıçap kapsamı: tam daire ~50 karo, bölge kenarında ~25, köşede ~12. Zone 12'de Barrel + Carry 10 (4.000 su) ortada tamamen sığar, köşede ~3.000 sığar. Tank Cart (M3, 8.000 su, Carry ile 16.000) Zone 12'de ~67 karo ister: M3'te büyük dökümler birkaç dökümde bitecek veya yarıçap büyütülecek.
 - `normalize`, kayıt biçimi ve `Version` değişmedi. Islak disk en çok 14 stud (`RingMaxRadius`), yarıçapın içinde.
 - **Denge:** model, oyuncunun cepheye en fazla `PourRadius` uzakta durmasını varsayar (duruş = max(kenar, cephe − K×16), temel K = 0.5). Sonuç: toplam 94.4 dk (K 0–1 için 90–99), halka 1 ~32 dk, en uzun bölge 11.9 dk (Zone 5). Tek Config değişikliği: Zone 5 `Required` 6.400 → 6.000.
@@ -409,7 +409,7 @@ Workspace
   - Gerçek oyuncu testinde bakılacaklar: tur ek süresi, son kuru karoları bulmak, oyuncunun kanalı fark edip kullanması, boru döşeme süresi.
 
 ### 5.5.22 Sadece kuru yer ve kuru yer ipucu (G25'te kuruldu)
-- `GameConfig.DryCheckRadius = 6`: oyuncu dökümünde (`AddWater`) döküm noktasının 6 stud içinde dolmamış karo yoksa `NoDrySand` ("Move to dry sand"). Kuru karo varsa su eskisi gibi `PourRadius` (28) içindeki en yakın kuru karolara gider. Otomasyon (`AddAreaWater`) değişmedi.
+- **(G35b'de değişti, bkz. 5.5.31; `DryCheckRadius` kalktı.)** `GameConfig.DryCheckRadius = 6`: oyuncu dökümünde (`AddWater`) döküm noktasının 6 stud içinde dolmamış karo yoksa `NoDrySand` ("Move to dry sand"). Kuru karo varsa su eskisi gibi `PourRadius` (28) içindeki en yakın kuru karolara gider. Otomasyon (`AddAreaWater`) değişmedi.
 - Deve binektir, binen oyuncu `PourRequest` → `AddWater` yolundan döker, kural ona da uygulanır. `ZoneService:AddAutoWater` hiçbir yerden çağrılmıyor (G17 kalıntısı, ileride temizlenebilir).
 - **Kuru yer ipucu:** bölge ilerlemesi `GameConfig.DryHint.Threshold` (0.75) oranını geçince seviyesi 0 olan karolar `DryHint.Color`'a (250,170,80, turuncu kum) boyanır. Islanınca kendi rengine geçer. Eşik anında tek `BatchSetValues`, kare başına maliyet yok. Kullanıcı rengi onayladı. Fıskiye köşeleri bu ipucuyla çözülür.
 - Ölçüm: Zone 1 elle eski kuralla 212 sn (15 tur), yeni kuralla 175 sn (11 tur). Yeni kural oyunu uzatmadı, her tur tam kap dökülüyor. Denge sayıları değişmedi.
@@ -463,7 +463,7 @@ Workspace
   - Test için `HeldItemRig` etiketli modeller de kap tutabilir.
 - **Dökme eğilmesi:** `Water` (kap değişmeden) azalınca kap eğilir (0.12 + 0.18 + 0.25 sn). Açı 60°, asılı kaplarda daha az (Tank Cart 18°). Başka oyuncularınki de eğilir.
 - **G29 kancası:**
-  - `HeldItemController.OnPour(owner, spout, tiltTime, amount)`: sunucu dökümü kabul edince ateşlenir, ağ gecikmesi kadar geç.
+  - ~~`HeldItemController.OnPour`~~ G35b'de kalktı: akış ve eğilme `Pouring` / `PourAim` attribute'larına bağlı (5.5.31).
   - `HeldItemController:GetSpout(owner)`.
 - Deve modeli: boyun uzadı, baş göz hizasının altına (5.8 stud) kalktı, kulak eklendi.
 - Performans: 60 fps, kare başına < 0.1 ms.
@@ -474,7 +474,7 @@ Workspace
 
 ### 5.5.26 Su görselleri (G29'da kuruldu)
 - `WaterFxController` (istemci) + `Util/WaterArc`. Sayılar `GameConfig.WaterFx`'te. Yeni remote yok, ortak zemin mesh'ine yazılmaz.
-- **Akan su:** `HeldItemController.OnPour`'a bağlı.
+- **Akan su:** G35b'den beri `Pouring` / `PourAim`'e bağlı (5.5.31).
   - Kabın `Spout`'undan yere parabol `Beam` + aynı yolu izleyen damlalar + yerde sıçrama.
   - Kapasiteyle ölçekli (`t = (sqrt(kapasite) − 1) / 5`, huzme 0.12–1.2 stud, düşme 6–10 stud önde).
   - Oyuncu başına tek, havuzlu akış (en çok 6). Kameradan 150 stud'dan uzakta çizilmez.
@@ -526,10 +526,10 @@ Workspace
 - **Dökme:** `GameConfig.PourRate = 10` su/sn (kullanıcı onayladı), `PourTick = 0.25` sn.
   - İstemci basılıyken her tikte istek yollar.
   - Sunucu oyuncu başına birikmiş hak tutar (en çok 5 su, yeni basış 2.5 ile başlar), tam sayı döker. İstekler arası en az 0.1 sn. Hile testi: kare başına istekle fazla su yok.
-  - Süren dökümde kuru yer kontrolünün yarıçapı büyür: `DryCheckRadius` + o dökümde dökülen suyun diski (en çok `PourRadius`, `ZoneService:GetDryCheckRadius`, `AddWater`'ın `streamPoured` parametresi). Aynı döküm sayılması için aynı bölge, 0.6 sn içinde ve disk içinde olmak gerekir. Yerinde dökülen kap eskisi gibi bir diske yayılır.
+  - (G35b'de kalktı, 5.5.31.) Süren dökümde kuru yer kontrolünün yarıçapı büyür: `DryCheckRadius` + o dökümde dökülen suyun diski (en çok `PourRadius`, `ZoneService:GetDryCheckRadius`, `AddWater`'ın `streamPoured` parametresi). Aynı döküm sayılması için aynı bölge, 0.6 sn içinde ve disk içinde olmak gerekir. Yerinde dökülen kap eskisi gibi bir diske yayılır.
   - Hata uyarıları en çok 1.5 sn'de bir. Basılı tutuşta kap boşaldıysa "Empty" çıkmaz.
 - **Efekt:**
-  - `TiltHold` 0.35 sn, basılıyken kap eğik ve akış kesintisiz.
+  - `TiltHold` 0.35 sn (G35b'de kalktı, eğilme `Pouring`'e bağlı).
   - Sıçrama, ıslak disk ve ses bölge başına en çok 0.5 sn'de bir (`PourFx.MinInterval`), aradaki su efekt boyuna eklenir.
 - **Ölçüm:** sunucu `AddWater` tik başına ~0.24 ms. İstemci boyama ~3.5 ms/sn. Birleştirme gerekmedi.
 - **Denge:** Zone 1 ~175 → ~189 sn. 60 bölge tahmini ~118 dk (simülasyon), gerçek oyunda ~127 dk. Hedef içinde.
@@ -579,6 +579,39 @@ Workspace
 - **Açık:**
   - başka oyuncunun kabında daldırma/silkeleme ve kanaldan dolum gözle denenmedi;
   - boş kap silkelemesi hafif (`Visuals.Held.Shake`).
+
+### 5.5.31 Nişanlı dökme (G35b'de kuruldu)
+- **İstemci (`InputController`):** nişangâhtan ışın atar, zemin noktasını `PourRequest` ile yollar. Erişim `GameConfig.PourReach = 14`. Daha uzağa ya da gökyüzüne bakınca bakış yönünde 14 stud'daki nokta kullanılır. `GetAim` / `IsPouring`.
+- **Sunucu (`WaterService`):**
+  - noktayı doğrular (tip, NaN, sonsuz);
+  - erişimin ötesindekini `PourReach + PourReachSlack`'e kısar;
+  - Y'yi kendisi belirler;
+  - G32 birikmiş hakkı korunur, `PourRate = 3`, `PourTick = 0.25`.
+- **Leke:** `GameConfig.PourSpotTiles` 2x2 karo (8x8 stud), `ZonesConfig.GetSpotTiles` sunucu ve istemcide ortak, `ZoneService:GetSpot`.
+- **Su:**
+  - `AddWater(zone, flow, waterAvail, player, position) -> (charged, poured, point, reason)`.
+  - Sadece lekeye sığan su harcanır. Dolu lekede hiçbir şey harcanmaz ve uyarı çıkmaz.
+  - Kesir **bölge başına** birikir: toplam düşülen su = toplam `Progress` artışı.
+  - Çok oyunculu durumda kesri 1'e tamamlayan oyuncu 1 suyu öder (en çok 1 su fark).
+- **Çoğaltma:** sunucu `Pouring` (bool) ve `PourAim` (Vector3) Player attribute'larını yazar (`PourStopDelay`), su harcanmasa da.
+  - Kap eğilmesi `Pouring`'e bağlı (`HeldItemController:IsPouring` / `GetTilt`, G36 kolları `GetTilt`'i izleyebilir).
+  - Akış ağızdan `PourAim`'e (`WaterFx.Pour.RateRef`), ıslak disk leke boyunda (`PourFx.RingRadius`).
+- **Kaldırılanlar:**
+  - `DryCheckRadius`, `GetDryCheckRadius`, `streamPoured`;
+  - `NoDrySand` ve "Move to dry sand";
+  - `HeldItemController.OnPour`, `HeldItem.TiltHold`;
+  - eski akış ve disk ayarları.
+  `PourRadius` sadece hiçbir yerden çağrılmayan `AddAutoWater`'da kaldı.
+- **Nişan göstergesi:** yapıldı, kullanıcı istemedi, silindi.
+- **Ölçüm:**
+  - sunucu döküm isteği ~0.17 ms;
+  - istemci boyama ~1.7 ms/sn;
+  - efektif hız nişan gezdirmeye bağlı, 2.0–2.5 su/sn.
+- **Denge:** Zone 1 ~229–243 sn, 60 bölge ~168–181 dk (gerçek oyun tahmini). Kullanıcı kararı: değişiklik yok, hedef ~3 saat (9.7).
+- **Açık (G34):**
+  - gerçek 2 istemciyle başkasının akışını görme;
+  - telefon ve gamepad'de nişanla dökme.
+- **Değişmeyenler:** otomasyon, kayıt biçimi, `DryHint`, tamamlanma eşiği (%90).
 
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
@@ -641,8 +674,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı, cila turundan sonra) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ⏳ sırada |
-| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | bekliyor (G35b'den sonra) |
+| G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ⏳ sırada |
 | G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | bekliyor |
 | G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | bekliyor |
 
@@ -705,7 +738,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Herkeste görünür:** dökme durumu ve nişan noktası sunucudan yayınlanır (ör. Player attribute `Pouring`, `PourAim`). Başkası yeşil yere döktüğünde de akış görünür.
 - **Denge riski:**
   - Elle dökülen su (~7.470) 3 su/sn ile ~41 dk eder, bugün ~12.5 dk.
-  - Tahmini toplam ~150+ dk, hedef 2 saat (140 dk üst sınır).
+  - Tahmini toplam ~150+ dk, hedef 2 saat (140 dk üst sınır). **Karar (G35b sonrası): hedef ~3 saate çekildi, sayılar değişmedi (9.7).**
   - G35b ölçer ve öneri yazar (ör. `Required` düşürme ya da kap başına hız). Denge sayısı değişikliği planlamada kullanıcıyla karar verilir.
 
 ### 10.6 Kullanıcı istekleri: araç cilası (2026-12-12)
@@ -838,7 +871,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - Kodda ve bu planda "geçici, G22" yazan sayıların hepsi artık G23'ün işidir.
 
 ### 9.7 Denge kararları (2026-12-11, kullanıcı)
-- **Hedef:** yeni bir oyuncu bütün bölgeleri tek başına **~2 saatte** bitirir.
+- **Hedef:** yeni bir oyuncu bütün bölgeleri tek başına **~2 saatte** bitirir. **Güncelleme (2026-12-12, G35b sonrası, kullanıcı):** nişanlı ve yavaş dökmeyle tahmin ~170–180 dk. Kullanıcı süreyi kısaltacak değişiklikleri (kap boyuna göre leke/hız, %80 eşik) istemedi: hedef **~3 saat**, her kap 2x2 leke ve 3 su/sn.
 - **Bölge sayısı: 60** (5 halka: 4 + 8 + 12 + 16 + 20). Bölge boyu aynı (80x80, 400 karo). Halka 4–5 **G23**'te eklenir. Bir bölge ortalama ~2 dakika.
 - **Her bölge 150 su** ister ve **her yer aynıdır:** 1 su = 1 Leaves her bölgede, halka çarpanı yok. Bütün fiyatlar bu ekonomiye göre baştan kurulur (G24).
 - **Kapların kapasitesi küçülür:** en büyük kap bir bölgenin ~1/4'ünü doldurur. Her bölgeye birkaç sefer gerekir.
