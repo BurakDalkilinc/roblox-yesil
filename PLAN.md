@@ -30,7 +30,7 @@ Deneyim (experience) **2 place**'ten oluşur:
 | **Lobi** (başlangıç place'i) | Oyuncular "parti pedleri"ne girer. Ped 1–4 kişilik. Geri sayım biter veya "Başla"ya basılır → pedin üstündekiler **birlikte** oyun place'ine ışınlanır. |
 | **Çöl** (oyun place'i) | Asıl oyun. Her grup kendi **özel (reserved) sunucusuna** gider. |
 
-- Işınlama: `TeleportService:ReserveServer` + tek bir `TeleportAsync` çağrısında tüm grup (`TeleportOptions.ReservedServerId`). Roblox Party özelliğiyle gelenler (`Player.PartyId`) aynı pede yönlendirilebilir (M4).
+- Işınlama: tek bir `TeleportAsync` çağrısında tüm grup, `TeleportOptions.ReservedServerId` (GUID) ile (G30: güncel rehber `ReserveServer` yerine bunu öneriyor; çölde `game.PrivateServerId` bu kimliktir). Roblox Party özelliğiyle gelenler (`Player.PartyId`) aynı pede yönlendirilebilir (M4).
 - Teleport verisinde **ev sahibi (host) UserId** gönderilir = pedi ilk başlatan oyuncu.
 - **Kaydetme kuralı:**
   - **Çölün durumu** (bölgelerin ilerlemesi, otomasyon yapıları) → **host'a aittir**. Arkadaşlar host'un çölüne yardım eder.
@@ -168,6 +168,7 @@ Workspace
 - Her düğümde ve her alt klasörün `init.meta.json`'unda `ignoreUnknownInstances: true` vardır. Rojo bu ayarı miras bırakmaz, yeni klasörde de eklenmelidir.
 - `.gitattributes` kod dosyalarını LF'ye sabitler (`core.autocrlf=true` yüzünden). Script'ler için `.meta.json` yoktur.
 - Harita ve UI `togreen.rbxl`'de kalır. Çalışma kuralları `KURALLAR.md` 2a'dadır.
+- **İki place (G30):** lobi `lobby.project.json` + `lobby.rbxl`, kodu `src/lobby/server` ve `src/lobby/client`, ortak kod yine `src/shared`. Çöl `rojo serve` **34872**, lobi `rojo serve lobby.project.json --port 34873`. Her Studio penceresi kendi portuna bağlanır.
 
 ### 5.2.1 Config modüllerinin yapısı (G01'de kuruldu)
 - `ContainersConfig.List` (sıralı dizi), `ContainersConfig.ById[id]`, `ContainersConfig.GetNext(id)` (son kapta `nil`). Kaşık'ın fiyatı 0.
@@ -498,8 +499,30 @@ Workspace
   - huzmeye akış dokusu (yeni asset gerekir).
 - **Teşhis:** `workspace.WaterFx`'e `Profile = true` yazılınca `Prof_Pour` ve `Prof_Oasis` yayınlanır.
 
+### 5.5.27 Lobi (G30'da kuruldu)
+- **Lobi place'i:** `lobby.rbxl`. Küçük vaha meydanı, 4 ped, başlık "Green the Desert" (öneri) ve "How to play" tabelası. Varsayılan kamera.
+  - Servisler: `PadService`, `LobbyTeleportService`. Kontrolcüler: `PadController`, `FriendsController`, `LobbyHUDController`.
+  - Remote'lar: `PadAction`, `JoinFriend` (RemoteFunction, "List"/"Join"), `Notify`. InputContext `Lobby` (X/B/Y).
+- **Pedler:** `LobbyConfig`'te 4 ped, her biri en çok 4 kişi, geri sayım 15 sn (sonradan gelen sıfırlamaz). Start sadece pedin host'unda. Host pedden inince sıradaki ilk basan host olur. Sunucu doğrular, sıklık sınırı var.
+- **Güvenli host:**
+  - `Shared/Util/SessionStore` MemoryStore'da `ReservedServerId` → host + davetliler tutar (TTL, çöl açıkken yenilenir, kapanınca silinir). `SessionService` reserved sunucuda (`PrivateServerId ~= ""` ve `PrivateServerOwnerId == 0`) host'u buradan okur. Kayıt yoksa ilk giren host olur ve kaydedilir.
+  - TeleportData host için kullanılmaz. Reserved olmayan sunucuda (Studio) bugünkü gibi ilk giren host.
+- **Diğer:**
+  - "Join friend": aktif çöldeki arkadaşa katılma.
+  - Dolu çöl (4) → "Full", lobiye geri.
+  - Aynı host'un aktif çölü varsa oraya gidilir (oturum kilidi).
+  - Party: sadece partisinden birinin geri saydığı pedde yer varsa oraya konur.
+  - `Shared/Util/SafeTeleport`: `TeleportInitFailed`'da yeniden dener.
+- **Çöl:** HUD'da "Lobby" düğmesi, onay paneli ve L / Select kısayolu (`LobbyController`, remote `ReturnToLobby`). Fare kilitli olduğu için panel var.
+- **Studio:** `DesertPlaceId` boşken lobi sahte ışınlanma yapar ("Teleport (Studio)"). MemoryStore mock'la denendi.
+- **Açık (G31):**
+  - gerçek ışınlama, MemoryStore, Join friend, Full ve oturum kilidi yayında denenecek;
+  - 2 oyunculu durumlar (host devri, başkasının pedini başlatamama, Party) sadece kod incelemesiyle kontrol edildi.
+- **Öneri:** `SessionStore` ve `SafeTeleport` ServerStorage'a taşınabilir (gizli bilgi yok).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
-- [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
+- [ ] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G30)
+- [ ] Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
 - [ ] Kilit testi: iki sunucuda aynı oyuncu ve aynı çöl
 - [ ] **Enable Mesh / Image APIs** açık (Creator Dashboard > Configure > Settings veya Studio > Experience Settings > Security). Kapalıysa herkes düz yedek zemini görür (G15).
@@ -552,8 +575,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ✅ bitti |
 | G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ✅ bitti |
 | G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | ✅ bitti |
-| G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ⏳ sırada |
-| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
+| G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | ✅ bitti (yayın testi G31'de) |
+| G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ⏳ sırada |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 

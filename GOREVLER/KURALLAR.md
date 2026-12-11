@@ -3,7 +3,7 @@
 1. Önce `PLAN.md`'yi, sonra görev dosyasını oku.
 2. Roblox Studio MCP: `list_roblox_studios` ile `togreen.rbxl` instance'ını seç. Kod yazmadan önce `get_best_practices` çağır. Görev dosyasında adı geçen skill'leri yükle. Skill ile resmi Roblox rehberi çelişirse **resmi rehber geçerlidir**.
 2a. **Rojo (G08'den itibaren):** Kodun tek kaynağı repo'daki `src/` klasörüdür. Rojo dosyaları tek yönlü olarak Studio'ya taşır (dosya → Studio).
-    - Oturum başında repo kökünde `rojo serve`'ü arka planda başlat. Studio'da Plugins > Rojo > **Connect**'e kullanıcı bassın (gerekirse iste). Bağlanınca bir script'in `.Source`'unun dosyayla aynı olduğunu kontrol et.
+    - Oturum başında repo kökünde `rojo serve`'ü arka planda başlat. Lobide çalışılacaksa ayrıca `rojo serve lobby.project.json --port 34873`. Her Studio penceresi kendi portuna bağlanmalı (çöl 34872, lobi 34873); yanlış porta bağlanan pencereye öbür place'in script'leri gelir (G30). Studio'da Plugins > Rojo > **Connect**'e kullanıcı bassın (gerekirse iste). Bağlanınca bir script'in `.Source`'unun dosyayla aynı olduğunu kontrol et.
     - Script içeriği **sadece** `src/` altındaki `.luau` dosyalarında değiştirilir. Studio'da elle, `multi_edit` ile veya `execute_luau` ile `.Source` yazmak, Studio'da script oluşturmak veya silmek **yasaktır** (dosyaya yansımaz, sonraki senkronda ezilir). MCP ile script'ler sadece okunur ve test edilir.
     - Yeni script = yeni dosya: `Name.luau` (ModuleScript), `Name.server.luau` (Script), `Name.client.luau` (LocalScript). Yeni klasöre `{"ignoreUnknownInstances": true}` içeren bir `init.meta.json` konur.
     - Harita, UI nesneleri, Remotes, InputContexts ve `HUDStyle` Studio'da düzenlenmeye devam eder (`execute_luau` ile de olur) ve place dosyasıyla commit'lenir.

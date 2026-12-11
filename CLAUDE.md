@@ -1,6 +1,6 @@
 # Çölü Yeşillendir (Roblox) — Claude talimatları
 
-Low-poly bir Roblox timeslop oyunu: oyuncular vahadan su taşıyarak çölü bölge bölge yeşillendirir. Studio dosyası `togreen.rbxl`, Roblox Studio MCP ile çalışılır.
+Low-poly bir Roblox timeslop oyunu: oyuncular vahadan su taşıyarak çölü bölge bölge yeşillendirir. Studio dosyaları `togreen.rbxl` (çöl, asıl oyun) ve `lobby.rbxl` (lobi, G30). Roblox Studio MCP ile çalışılır. Rojo: çöl `default.project.json` (port 34872), lobi `lobby.project.json` (port 34873).
 
 ## Dosyalar
 - `PLAN.md`: projenin tek doğru kaynağı (tasarım, mimari, kararlar, görev tablosu ve hangi modelle yapılacağı)
