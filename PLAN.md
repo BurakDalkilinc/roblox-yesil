@@ -407,6 +407,13 @@ Workspace
   - Mağazadaki kanal kartı en üst seviyenin bonusunu (+100%) gösteriyor.
   - Gerçek oyuncu testinde bakılacaklar: tur ek süresi, son kuru karoları bulmak, oyuncunun kanalı fark edip kullanması, boru döşeme süresi.
 
+### 5.5.22 Sadece kuru yer ve kuru yer ipucu (G25'te kuruldu)
+- `GameConfig.DryCheckRadius = 6`: oyuncu dökümünde (`AddWater`) döküm noktasının 6 stud içinde dolmamış karo yoksa `NoDrySand` ("Move to dry sand"). Kuru karo varsa su eskisi gibi `PourRadius` (28) içindeki en yakın kuru karolara gider. Otomasyon (`AddAreaWater`) değişmedi.
+- Deve binektir, binen oyuncu `PourRequest` → `AddWater` yolundan döker, kural ona da uygulanır. `ZoneService:AddAutoWater` hiçbir yerden çağrılmıyor (G17 kalıntısı, ileride temizlenebilir).
+- **Kuru yer ipucu:** bölge ilerlemesi `GameConfig.DryHint.Threshold` (0.75) oranını geçince seviyesi 0 olan karolar `DryHint.Color`'a (250,170,80, turuncu kum) boyanır. Islanınca kendi rengine geçer. Eşik anında tek `BatchSetValues`, kare başına maliyet yok. Kullanıcı rengi onayladı. Fıskiye köşeleri bu ipucuyla çözülür.
+- Ölçüm: Zone 1 elle eski kuralla 212 sn (15 tur), yeni kuralla 175 sn (11 tur). Yeni kural oyunu uzatmadı, her tur tam kap dökülüyor. Denge sayıları değişmedi.
+- Açık: gerçek oyuncuda "Move to dry sand" sık çıkarsa `DryCheckRadius` 8'e çıkarılabilir. Tepeden güneşte ipucu rengi biraz soluk.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -456,8 +463,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G23b | Hata: çimen çıkıyor ama zemin yeşile dönmüyor / geç dönüyor (9.8) | Opus 5.5 | ✅ bitti |
 | G24 | Denge (9.7): bütün bölgeler 150 su, kap kapasiteleri, bütün fiyatlar ve sayılar (kodda "GEÇİCİ, G22" yazan her şey), ~2 saat | Opus 5.5 | ✅ bitti |
 | **M4** | (bölüm 10) | | |
-| G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ⏳ sırada |
-| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | bekliyor |
+| G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ✅ bitti |
+| G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ⏳ sırada |
 | G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | bekliyor |
 | G28 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
 | G29 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
@@ -583,6 +590,6 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - **Cila listesi (M4):** deve üstünde oturma pozu, boru yapının üstünden geçebiliyor, "Connected!" toast'u kayıt yüklenince bir kez çıkabiliyor, tabela uzaklığı, "sadece kuru yer ıslansın" gözlemi (9.3).
 
 ### 9.3 Açık işler (M2'den)
-- **Kullanıcı gözlemi (2026-12-10, oyun denendi):** zaten yeşil olan yere dökünce su 16 stud yarıçaptaki başka kuru karolara gidiyor ve oyuncunun döktüğü yerde olmayan alanlar yeşilleniyor. İstenen: **sadece ayağın altındaki kuru yer ıslanır.** Öneri: ayağın altındaki karo doluysa döküm reddedilir (`NoDrySand`), su sadece ayağın hemen çevresine (ıslak disk boyutu, ~6–8 stud) yayılır, `PourRadius` buna göre küçülür. Tank Cart gibi büyük dökümler sığmazsa kapta kalır. Kullanıcı kararı: şimdilik böyle kalır, son cila aşamasında tekrar düşünülür.
+- **Çözüldü (G25, 5.5.22).** Kullanıcı gözlemi (2026-12-10, oyun denendi): zaten yeşil olan yere dökünce su 16 stud yarıçaptaki başka kuru karolara gidiyor ve oyuncunun döktüğü yerde olmayan alanlar yeşilleniyor. İstenen: **sadece ayağın altındaki kuru yer ıslanır.** Öneri: ayağın altındaki karo doluysa döküm reddedilir (`NoDrySand`), su sadece ayağın hemen çevresine (ıslak disk boyutu, ~6–8 stud) yayılır, `PourRadius` buna göre küçülür. Tank Cart gibi büyük dökümler sığmazsa kapta kalır. Kullanıcı kararı: şimdilik böyle kalır, son cila aşamasında tekrar düşünülür.
 - Kullanıcı testleri (7. bölümdeki liste): efektlere gözle bakmak, %90'daki son kuru karoları bulmak, telefonda FPS, 2 oyunculu test.
 - Halka 1 ~32 dk (hedef ~25), gerçek oynanıştan sonra tekrar bakılır.
