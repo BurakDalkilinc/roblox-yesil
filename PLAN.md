@@ -430,6 +430,19 @@ Workspace
   - tabelada "+0.02/s".
 - **Öneri:** telefonda mağaza başlığını küçültmek (tek seferde ~1.5 kart görünüyor).
 
+### 5.5.24 Ses (G27'de kuruldu)
+- `AudioController` (istemci) + `AudioConfig`. Kullanılan Audio API nesneleri: `AudioPlayer`, `Wire`, `AudioDeviceOutput`, `AudioEmitter`. Eski `Sound` yok, yeni remote yok. Sesler başta yüklenir. Ses başına art arda sıklık ve eş zamanlı sayı sınırlı.
+- **Çalan sesler:**
+  - **doldurma:** `Water` artarken;
+  - **dökme, yeşillenme pop'u, bölge tamamlama:** G12 efektleriyle aynı çağrıda (`ZoneController`). Tamamlama yakında 3D, uzakta sessiz 2D;
+  - **satın alma:** mağaza, yerleştirme, yükseltme;
+  - **hata:** `Notify` hata bildiriminde. `AudioController` `Notify`'ın ikinci dinleyicisidir. Mağaza/yerleştirme toast'ları sessiz;
+  - **fıskiye/pompa döngüleri:** yakındaki en çok 3'er çalışan yapı.
+- **Kapalı (kullanıcı beğenmedi, `Enabled = false`):** çöl rüzgârı, vaha şelalesi, kuşlar. Id'ler `AudioConfig`'te duruyor. Vahada şu an döngü sesi yok. G29'un canlı vaha suyu için daha yumuşak bir ses aranabilir.
+- **Kaynak:** sesler Creator Store'da ProSoundEffects yüklemesi. Liste `RAPORLAR/G27.md`'de.
+- **Parçacık:** satın almada karakterden 8 yaprak çıkar (`GameConfig.PurchaseFx`).
+- **Açık (G31):** telefonda ses ve performans, 2 oyunculu 3D ses.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [ ] File > Publish to Roblox, Game Settings > Security > Enable Studio Access to API Services
 - [ ] Kalıcılık testi: bakiye, geliştirme seviyeleri, `LeafFraction` ve çöldeki yapılar oyundan çıkıp girince geri geliyor mu (G02 test 5, G11, G17)
@@ -481,8 +494,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | **M4** | (bölüm 10) | | |
 | G25 | Sadece kuru yer ıslanır + kalan kuru yer ipucu (fıskiye köşeleri) | Opus 5.5 | ✅ bitti |
 | G26 | Tabela ve UI cilası (tabela çakışması, mağaza/HUD, telefon düzeni, kanal kartı) | Sonnet 5.5 | ✅ bitti (gerçek telefon/gamepad G31'de) |
-| G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ⏳ sırada |
-| G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | bekliyor (G27'den sonra) |
+| G27 | Temel ses seti (Audio API) ve parçacık cilası | Sonnet 5.5 | ✅ bitti |
+| G28 | Birinci şahıs kamera (yerleştirmede kuşbakışı), 8 kabın elde modeli, deve üstünde birinci şahıs (10.3) | Opus 5.5 | ⏳ sırada |
 | G29 | Su görselleri: dökerken akan su, canlı vaha suyu, fıskiye/pompa suyu (10.3) | Sonnet 5.5 | bekliyor |
 | G30 | Lobi place'i: parti pedleri, reserved server ışınlama, host verisi, Party | Opus 5.5 | bekliyor |
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | bekliyor |
