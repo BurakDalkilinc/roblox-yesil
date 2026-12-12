@@ -197,6 +197,51 @@ local GameConfig = {
 			FlowInterval = 0.3, -- sn; yakınlık kontrolü
 		},
 		-- G35: elde kap cilası (HeldItemController, sadece görünüş). Derece = derece, süre = sn, uzaklık = stud.
+		-- G38: deve cilası (sadece görünüş). Model sunucuda kurulur (MountService), hareket istemcide (MountController).
+		Camel = {
+			SeatTop = 3.13, -- eyer oturağının üstü (devenin zemininden, stud); binicinin kalçası buraya oturur
+			HipLift = 0.12, -- kalça eklemi oturağın bu kadar üstünde
+			Colors = {
+				Body = Color3.fromRGB(205, 170, 115),
+				Dark = Color3.fromRGB(150, 115, 75),
+				Hoof = Color3.fromRGB(70, 55, 42),
+				Blanket = Color3.fromRGB(176, 58, 46),
+				Stripe = Color3.fromRGB(240, 205, 120),
+				Leather = Color3.fromRGB(110, 72, 44),
+				Bag = Color3.fromRGB(150, 100, 60),
+				Tassel = Color3.fromRGB(235, 190, 70),
+				Eye = Color3.fromRGB(30, 25, 22),
+				Water = Color3.fromRGB(70, 200, 220),
+			},
+			-- Hareket (istemci)
+			NearDistance = 25, -- bu içinde (ve kendi devem) her karede, ötesinde seyrek (her 3. kare)
+			FarDistance = 150, -- bundan uzakta hareket yok
+			StrideLength = 6.5, -- stud; bir bacak döngüsünün (iki adım) yeri
+			MaxSpeedFactor = 1.5, -- genlik hız/16 oranının üst sınırı
+			Smooth = 8, -- 1/sn; hareket genliği yumuşatma
+			LegSwing = 0.55, -- radyan; üst bacak
+			KneeBend = 0.6, -- radyan; diz
+			BodyBob = 0.09, -- stud
+			BodyRoll = 0.035, -- radyan
+			NeckBob = 0.07, -- radyan
+			NeckYaw = 0.05, -- radyan
+			HumpSway = 0.05,
+			BagSway = 0.12,
+			TailSwing = 0.3,
+			Breath = { Pitch = 0.015, Hz = 0.28 },
+			TailWag = { Min = 2.5, Max = 6, Duration = 1.3, Swing = 0.55 },
+			EarFlick = { Min = 2, Max = 5, Duration = 0.3, Angle = 0.45 },
+			BagFull = 1, -- dolu tulum ölçeği; boşken BagEmpty
+			BagEmpty = 0.55,
+			-- Binici pozu (radyan): kalça açılması, öne bükülme, diz
+			Rider = {
+				HipSpread = 0.85,
+				HipFlex = 0.35,
+				Knee = 0.5,
+				ShoulderFlex = 0.45,
+				Elbow = 0.5,
+			},
+		},
 		Held = {
 			Enabled = true,
 			DripDistance = 60, -- damla ve parıltı sadece kameraya bu kadar yakın kaplarda (kap gizleme sınırı HeldItem.ShowDistance)
@@ -361,7 +406,7 @@ local GameConfig = {
 		PlacementBack = 26, -- stud; oyuncunun gerisinde (yatay), aşağı ~60° bakış
 		PlacementZoom = { Min = 0.6, Max = 1.6, Step = 0.1 }, -- tekerlek / iki parmak çarpanı (yükseklik ve geri)
 		TweenTime = 0.35, -- sn; kuşbakışına çıkış ve birinci şahsa dönüş
-		MountOffset = Vector3.new(0, 0.4, 0.6), -- devedeyken Humanoid.CameraOffset (stud): biraz yukarı ve geri, devenin başı görünsün
+		MountOffset = Vector3.new(0, 0.9, 0.3), -- devedeyken Humanoid.CameraOffset (stud): G38: biraz yukarı, devenin başı nişangâhın altında kalsın
 	},
 
 	-- G28: elde kap modelleri (istemci). Modeller ReplicatedStorage/Assets/Containers/<ContainerId>.

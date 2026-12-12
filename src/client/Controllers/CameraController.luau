@@ -199,8 +199,11 @@ end
 
 -- Deve modeli (CamelMount) karakterin içinde olduğu için varsayılan saydamlık denetleyicisi onu birinci şahısta
 -- karakterle birlikte gizler. Devenin parçaları her karede (kameradan sonra) görünür tutulur. 10 parça, ucuz.
+local camelParts: { BasePart } = {}
+local camelCached: Instance? = nil
 local function keepMountVisible()
 	if player:GetAttribute("Mounted") ~= true then
+		camelCached = nil
 		return
 	end
 	local character = player.Character
@@ -208,8 +211,21 @@ local function keepMountVisible()
 	if not camel then
 		return
 	end
-	for _, d in camel:GetDescendants() do
-		if d:IsA("BasePart") and d.LocalTransparencyModifier ~= 0 then
+	if camel ~= camelCached then
+		-- parça listesi bir kez çıkarılır (model akışla geç gelirse sayı değişince yenilenir)
+		camelCached = camel
+		table.clear(camelParts)
+		for _, d in camel:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(camelParts, d)
+			end
+		end
+		camel.DescendantAdded:Once(function()
+			camelCached = nil
+		end)
+	end
+	for _, d in camelParts do
+		if d.LocalTransparencyModifier ~= 0 then
 			d.LocalTransparencyModifier = 0
 		end
 	end
