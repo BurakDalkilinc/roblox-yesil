@@ -631,6 +631,29 @@ Workspace
   - devedeyken kol pozu (G38);
   - telefonda maliyet (G34).
 
+### 5.5.33 Yapı cilası (G37'de kuruldu)
+- **Seviye modelleri (`StructureModels`):** üç kademe. Lv1–2 tahta ve ip, Lv3 taş ve demir çember, Lv4–5 bakır ve çelik. Lv5'te yapı başına ~30 parça.
+  - Hayalet ve sunucu aynı kurucuyu kullanır.
+  - Pompa çarkı (eskisi gibi) ve Lv4–5 yan depo taban alanın ~1 stud dışına taşar, çarpışma kuralı değişmedi.
+- **Hareket (`StructureFxController`):**
+  - pompa kolu ve çark, depodan sıçrama;
+  - fıskiye başı seviyeyle hızlanır;
+  - kanalda dalga ve giriş akışı;
+  - boşta yavaşça durur.
+  - `BulkMoveTo` ile güncellenir: ≤60 stud her 3. karede, 60–150 stud her 6. karede, 150'den uzakta hareket yok. Parçacık ve huzme 220'ye kadar.
+- **Boru akışı (`PipeFxController`, yeni):** bağlı ve yakın borularda vahadan yapıya `Beam` ile kayan doku (motorun `smoke_main.dds`'i, ince). Yön, sunucunun BFS'ten yazdığı `FlowFrom` ("A"/"B") attribute'undan.
+- **Animasyonlar:**
+  - yapı kurulma, kaldırma (kayıtlı tür, seviye ve konumdan kurulan geçici kopya), geliştirme;
+  - boru döşeme;
+  - `Shared/Util/BuildFx` (toz, eğriler).
+  - Sunucu yeni modele `BornAt`, geliştirmede `UpgradedAt` yazar. Kayıt yüklemede yazılmaz, sonradan girende animasyon yok.
+- **Ayar ve ses:**
+  - `GameConfig.Visuals.Structures`.
+  - `AudioConfig`: `StructureBuild`, `StructureRemove`, `PipeLay`. Mevcut sesler farklı perdede, geçici. Öneri: gerçek inşa sesi.
+- **Teşhis:** `Map.Structures` / `Map.Pipes` üzerinde `Profile = true` olunca `Prof_Fx`, `Prof_FxBulk`, `Prof_Pipe`.
+- **Ölçüm:** 20 Lv5 yapı ve 150 boruda ek ~0.3 ms/kare. Telefon G34'te.
+- **Not:** Lobi Rojo'ya bağlanınca `src/shared`'deki yeni modüller (`BuildFx` vb.) oraya da gelir, zararsız.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -694,8 +717,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | ⏳ sırada |
-| G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | bekliyor |
+| G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | ⏳ sırada |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
