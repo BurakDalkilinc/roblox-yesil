@@ -613,6 +613,24 @@ Workspace
   - telefon ve gamepad'de nişanla dökme.
 - **Değişmeyenler:** otomasyon, kayıt biçimi, `DryHint`, tamamlanma eşiği (%90).
 
+### 5.5.32 Eller (G36'da kuruldu)
+- **Yaklaşım B:** birinci şahısta kameraya bağlı **görünüm kolları**, avatarın ten rengi, klasik tişörtü ve sert kol aksesuarlarıyla. A (gerçek kol) denendi: omuz kameraya çok yakın, ekranın köşesini dev bir kol kaplıyor.
+  - Tek elli kaplarda sağ kol, Barrel ve TankCart'ta iki kol.
+  - Dökme, daldırma ve sallanmayı takip eder.
+  - Kuşbakışında gizlenir.
+- **Başkalarında ve kuşbakışında kendinde:**
+  - `IKControl`, Position + Pole tipi (Transform tipi R15 bilek sınırı yüzünden 0.35 stud boşluk bırakıyordu).
+  - El ve tutma noktası arası en çok 0.04 stud (3 avatar, 8 kap).
+- **Kap artık gövdeye bağlı, ele değil.** Kol IK ile kaba uzanır, yetişmezse kap omza doğru çekilir. `GameConfig.HeldItem` içindeki `World` değerlerinin anlamı değişti. Yeni `HeldItem.Arms`, kap başına `HandR` / `HandL`.
+- Yeni remote ve sunucu değişikliği yok.
+- **Ölçüm:** 4 oyuncuda `HeldItemController` ~0.25 ms/kare, kolların payı 0.01 ms.
+- **Açık:**
+  - katmanlı giysi birinci şahıs kollarında görünmüyor;
+  - TankCart'ta öne eğilme yok;
+  - birinci şahısta Barrel ve TankCart HUD paneliyle biraz çakışıyor;
+  - devedeyken kol pozu (G38);
+  - telefonda maliyet (G34).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -675,8 +693,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı, cila turundan sonra) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ⏳ sırada |
-| G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | bekliyor |
+| G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | ⏳ sırada |
 | G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | bekliyor |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
