@@ -727,6 +727,24 @@ Workspace
 - **Ölçüm:** sunucu döküm başına ~0.004 ms. Ağ, döken oyuncu başına en çok ~400 B/sn.
 - **Açık (G34):** telefonda görev düğmelerine dokunma gerçek cihazda denenmeli (emülatörde tıklama çalışmadı).
 
+### 5.5.37 Gün-gece ve yağmur (G41'de kuruldu)
+- `WeatherService` (sunucu), `WeatherController` (istemci), `BoostService` (çarpanlar). Yeni remote yok, durum workspace attribute'larıyla gider.
+- **Gün:**
+  - 18 dk, sunucu saatinden hesaplanır, herkeste aynı.
+  - Gece ışık, sis, renk ve bulutlar yumuşak geçer.
+  - Gece vahada 6 fener ve kamp ateşi yanar. Ateş böcekleri vahada ve yakındaki tamamlanmış bölgelerde çıkar.
+  - Gece yeşil, kum, `DryHint` ve ıslak kenar ayırt edilir.
+  - Dokunmatikte parçacık ve ışık azalır.
+- **Yağmur:**
+  - Nadir, rastgele sunucu olayı. 20 sn uyarı ("Rain is coming!"), sonra 2–3 dk yağmur.
+  - Kap kapasitesi ve Leaves 2x. Görev ödülleri ve iadeler 1x.
+  - Bölgeler kendiliğinden yeşillenmez. Yağmur bitince kapta kalan fazla su korunur.
+  - HUD rozeti: `StarterGui/HUD/LeavesCounter/RainBadge` (Studio nesnesi).
+  - Ses `AudioConfig.Sounds.Rain` (Creator Store 6657181480, düzeyi kulakla ayarlanmalı).
+- **`BoostService` (G46 buraya eklenir):** kaynaklar birbiriyle çarpılır. Kapasite çarpımının üst sınırı 16, Carry geliştirmesi bu sınırın dışında. Leaves çarpanı `AwardLeaves`'te LeafBonus ile çarpılır.
+- **Test kancası:** `GameConfig.Debug.Enabled` (yayında `false`). Açıkken workspace `DebugHour` ve `DebugRain` attribute'ları saati ve yağmuru tetikler.
+- **Ölçüm:** Studio'da gündüz, gece ve yağmur farkı ölçülemeyecek kadar küçük (16.7 ms, 60 fps sınırı). Telefon G34'te.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -788,8 +806,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı, kayıt v4) |
 | G40 | Görevler: hikaye/ilerleme görevleri + günlük görevler (11.2) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | ⏳ sırada |
-| G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | bekliyor |
+| G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ⏳ sırada |
 | G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | bekliyor |
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5) | Opus 5.5 | bekliyor |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
