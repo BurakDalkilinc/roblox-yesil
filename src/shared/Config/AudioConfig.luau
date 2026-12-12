@@ -91,6 +91,36 @@ AudioConfig.Sounds = {
 		MaxVoices = 2,
 		Emitter = { [0] = 1, [30] = 0.5, [90] = 0 },
 	},
+	-- G37: yapı kurulurken yerden yükselme (3D). Yeni asset yok: "Error" taş sesinin alçak, ağır hali. Öneri: gerçek bir "toprak gümbürtüsü".
+	StructureBuild = {
+		Id = 9118619557,
+		Source = "Rock Impacts 18 (SFX), ProSoundEffects",
+		Volume = 0.8,
+		Speed = 0.55,
+		MinInterval = 0.2,
+		MaxVoices = 3,
+		Emitter = { [0] = 1, [50] = 0.5, [150] = 0 },
+	},
+	-- G37: yapı kaldırılırken batma (3D): aynı ses, biraz daha tiz ve kısık.
+	StructureRemove = {
+		Id = 9118619557,
+		Source = "Rock Impacts 18 (SFX), ProSoundEffects",
+		Volume = 0.5,
+		Speed = 0.8,
+		MinInterval = 0.2,
+		MaxVoices = 2,
+		Emitter = { [0] = 1, [40] = 0.5, [120] = 0 },
+	},
+	-- G37: boru döşenirken metal "tink" (3D). Yeni asset yok: "Complete" sesinin çok tiz hali.
+	PipeLay = {
+		Id = 9116163448,
+		Source = "Key Dings Metal Clinking 9 (SFX), ProSoundEffects",
+		Volume = 0.35,
+		Speed = 1.9,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+		Emitter = { [0] = 1, [40] = 0.5, [110] = 0 },
+	},
 	-- Hata: yumuşak "tık" (2D). Sadece Notify "Error" bildiriminde.
 	Error = {
 		Id = 9118619557,

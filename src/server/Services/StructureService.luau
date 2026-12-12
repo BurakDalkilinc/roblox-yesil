@@ -315,6 +315,7 @@ local function doPlace(player: Player, request: any, root: BasePart)
 		local def = StructuresConfig.ById[kind]
 		ZoneService:ClearPlantsAround(x, z, def.Footprint + StructuresConfig.PlantClearance)
 		local structure = createStructure(id, kind, 1, x, z, nyaw, player.UserId)
+		structure.Model:SetAttribute("BornAt", workspace:GetServerTimeNow()) -- G37: istemci kurulma animasyonu (kayıt yüklemede yok)
 		setLevel(structure, 1)
 		notifyHandler(structure)
 		return { Ok = true, Id = id, Level = 1 }
@@ -362,6 +363,7 @@ local function doUpgrade(player: Player, request: any, root: BasePart)
 		record.Spent = (if StructuresConfig.IsFinite(record.Spent) then record.Spent else 0) + cost
 		DataService:MarkDesertDirty()
 	end
+	structure.Model:SetAttribute("UpgradedAt", workspace:GetServerTimeNow()) -- G37: istemci dönüşüm animasyonu
 	setLevel(structure, level + 1)
 	notifyHandler(structure)
 	return { Ok = true, Id = id, Level = level + 1 }

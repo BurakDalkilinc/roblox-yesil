@@ -69,7 +69,7 @@ local function pipeColor(connected: boolean): Color3
 	return if connected then P.ConnectedColor else P.DisconnectedColor
 end
 
-local function createPipe(id: string, ax: number, az: number, bx: number, bz: number, owner: number): Pipe
+local function createPipe(id: string, ax: number, az: number, bx: number, bz: number, owner: number, fresh: boolean?): Pipe
 	local model = Instance.new("Model")
 	model.Name = id
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- istemci uçları görmeli (başlangıç seçimi)
@@ -82,6 +82,9 @@ local function createPipe(id: string, ax: number, az: number, bx: number, bz: nu
 	model:SetAttribute("BX", bx)
 	model:SetAttribute("BZ", bz)
 	model:SetAttribute("Connected", false)
+	if fresh then
+		model:SetAttribute("BornAt", workspace:GetServerTimeNow()) -- G37: istemci döşenme animasyonu (kayıt yüklemede yok)
+	end
 	model.Parent = getFolder()
 	local pipe: Pipe = { Id = id, AX = ax, AZ = az, BX = bx, BZ = bz, OwnerUserId = owner, Model = model, Connected = false }
 	pipes[id] = pipe
@@ -142,11 +145,11 @@ local function recompute()
 	end
 
 	-- BFS: kaynaktaki düğümlerden borular boyunca
-	local reached: { [any]: boolean } = {}
+	local reached: { [any]: number } = {}
 	local queue = {}
 	for _, n in nodes do
 		if n.Source then
-			reached[n] = true
+			reached[n] = 0 -- G37: değer = vahadan uzaklık (düğüm sayısı), boru akış yönü için
 			table.insert(queue, n)
 		end
 	end
@@ -156,8 +159,8 @@ local function recompute()
 		head += 1
 		for _, p in n.Pipes do
 			for _, other in pipeNodes[p] do
-				if not reached[other] then
-					reached[other] = true
+				if reached[other] == nil then
+					reached[other] = reached[n] + 1
 					table.insert(queue, other)
 				end
 			end
@@ -165,7 +168,12 @@ local function recompute()
 	end
 
 	for p, ns in pipeNodes do
-		local connected = reached[ns[1]] == true
+		local connected = reached[ns[1]] ~= nil
+		-- G37 (sadece görünüş): akış yönü. Vahaya daha yakın uç "FlowFrom" ("A" ya da "B"); bağlı değilse kaldırılır.
+		local flowFrom = if connected then (if reached[ns[1]] <= reached[ns[2]] then "A" else "B") else nil
+		if p.Model:GetAttribute("FlowFrom") ~= flowFrom then
+			p.Model:SetAttribute("FlowFrom", flowFrom)
+		end
 		if p.Connected ~= connected then
 			p.Connected = connected
 			p.Model:SetAttribute("Connected", connected)
@@ -260,7 +268,7 @@ function PipeService:PlacePipe(player: Player, request: any, root: BasePart)
 	local id = StructureService:NewId()
 	DataService:GetDesert().Pipes[id] = { AX = ax, AZ = az, BX = bx, BZ = bz, OwnerUserId = player.UserId, Spent = cost }
 	DataService:MarkDesertDirty()
-	createPipe(id, ax, az, bx, bz, player.UserId)
+	createPipe(id, ax, az, bx, bz, player.UserId, true)
 	queueRecompute()
 	return { Ok = true, Id = id, AX = ax, AZ = az, BX = bx, BZ = bz, Cost = cost }
 end

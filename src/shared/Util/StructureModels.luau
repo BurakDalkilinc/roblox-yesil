@@ -3,8 +3,11 @@
 -- Build(kind, parent, base, level): parent'a parçaları ekler. base: zeminde, yapının ön yüzü (-Z) yönünde CFrame.
 -- Pompa "FxSpout" noktası ve "Rotor" modeli, fıskiye "Rotor/Nozzle*" kurar; efektleri istemci ekler
 -- (StructureFxController). Parçalar çarpışmasız ve sorgulanamaz.
+-- G37: seviyeye göre üç kademe (tahta, taş+metal, metal+bakır), hareketli gruplar "Mover" attribute'u taşır
+-- (Rotor, Piston, Swirl). Parça bütçesi Lv5'te yapı başına ~30.
 
 local StructuresConfig = require(script.Parent.Parent:WaitForChild("Config"):WaitForChild("StructuresConfig"))
+local GameConfig = require(script.Parent.Parent:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local StructureModels = {}
 
@@ -34,76 +37,177 @@ local function newFxPoint(parent: Instance, name: string, cf: CFrame): Part
 	return p
 end
 
--- Dönen grup: Hub'ın yerel Y ekseni etrafında (istemci, Working iken) SpinSpeed derece/sn döner.
-local function newRotor(parent: Instance, name: string, hubCF: CFrame, spinSpeed: number): Model
-	local rotor = Instance.new("Model")
-	rotor.Name = name
-	local hub = newPart(rotor, "Hub", Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), hubCF, Color3.new(1, 1, 1))
+-- Hareketli grup (G18, G37): Hub'ın yerel Y ekseni etrafında hareket eder. İstemci (StructureFxController) Working
+-- iken attribute'lara göre günceller: SpinSpeed (derece/sn, sürekli dönüş), RockAngle + RockHz (sallanma),
+-- BobAmp + BobHz (hubun yerel Y'sinde inip kalkma, stud). Hepsi isteğe bağlı, birlikte kullanılabilir.
+local function newMover(parent: Instance, name: string, hubCF: CFrame, attrs: { [string]: number }): Model
+	local mover = Instance.new("Model")
+	mover.Name = name
+	local hub = newPart(mover, "Hub", Enum.PartType.Block, Vector3.new(0.2, 0.2, 0.2), hubCF, Color3.new(1, 1, 1))
 	hub.Transparency = 1
 	hub.CastShadow = false
-	rotor.PrimaryPart = hub
-	rotor:SetAttribute("SpinSpeed", spinSpeed)
-	rotor.Parent = parent
-	return rotor
+	mover.PrimaryPart = hub
+	mover:SetAttribute("Mover", true)
+	for key, value in attrs do
+		mover:SetAttribute(key, value)
+	end
+	mover.Parent = parent
+	return mover
 end
 
 local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- silindir eksenini dikey yapar
+
+-- G37 renk ve malzeme paleti (Lv1-2 tahta ve ip, Lv3 taş + tahta + metal çember, Lv4-5 metal ve bakır)
 local STONE = Color3.fromRGB(150, 140, 125)
 local WOOD = Color3.fromRGB(139, 94, 60)
-local METAL = Color3.fromRGB(95, 110, 125)
+local WOOD_DARK = Color3.fromRGB(104, 70, 44)
+local ROPE = Color3.fromRGB(205, 178, 120)
+local IRON = Color3.fromRGB(95, 110, 125)
+local STEEL = Color3.fromRGB(160, 175, 190)
+local COPPER = Color3.fromRGB(200, 122, 64)
+local GOLD = Color3.fromRGB(245, 195, 70)
 local WATER = Color3.fromRGB(70, 190, 225)
+local SAND = Color3.fromRGB(190, 165, 120)
+local WOODM = Enum.Material.Wood
+local METALM = Enum.Material.Metal
+local SLATE = Enum.Material.Slate
+local FABRIC = Enum.Material.Fabric
 
--- s: boyut çarpanı. flag: seviye rengi.
+-- Kademeye göre (1 = tahta, 2 = taş + metal çember, 3 = metal ve bakır) seçim.
+local function pick(tier: number, a: any, b: any, c: any): any
+	return if tier == 1 then a elseif tier == 2 then b else c
+end
+
+local function levelTier(level: number): number
+	local list = GameConfig.Visuals.Structures.TierOfLevel
+	return list[math.clamp(level, 1, #list)]
+end
+
+-- s: boyut çarpanı. flag: seviye rengi. lv: seviye. tier: model kademesi.
 local builders = {
-	Pump = function(m: Instance, base: CFrame, s: number, flag: Color3)
-		-- Taş kaide, ahşap su deposu, yandan su çarkı (çalışırken döner), -Z'ye uzanan borunun ucunda su akar.
-		newPart(m, "Base", Enum.PartType.Block, Vector3.new(4.6, 0.6, 4.6) * s, base * CFrame.new(0, 0.3 * s, 0), STONE)
-		newPart(m, "Tank", Enum.PartType.Cylinder, Vector3.new(2.6, 3.2, 3.2) * s, base * CFrame.new(-0.4 * s, 2.2 * s, 0.4 * s) * UPRIGHT, WOOD)
-		newPart(m, "TankBand", Enum.PartType.Cylinder, Vector3.new(0.4, 3.4, 3.4) * s, base * CFrame.new(-0.4 * s, 2.7 * s, 0.4 * s) * UPRIGHT, METAL, Enum.Material.Metal)
+	Pump = function(m: Instance, base: CFrame, s: number, flag: Color3, lv: number, tier: number)
+		local V = GameConfig.Visuals.Structures
+		local body = pick(tier, WOOD, WOOD, COPPER)
+		local bodyMat = pick(tier, WOODM, WOODM, METALM)
+		local trim = pick(tier, ROPE, IRON, STEEL)
+		local trimMat = pick(tier, FABRIC, METALM, METALM)
+		-- Kaide
+		newPart(m, "Base", Enum.PartType.Block, Vector3.new(4.6, 0.6, 4.6) * s, base * CFrame.new(0, 0.3 * s, 0), pick(tier, WOOD_DARK, STONE, IRON), pick(tier, WOODM, SLATE, METALM))
+		if tier == 3 then
+			newPart(m, "BaseTrim", Enum.PartType.Block, Vector3.new(4.9, 0.2, 4.9) * s, base * CFrame.new(0, 0.68 * s, 0), COPPER, METALM)
+		end
+		-- Depo, çemberler (Lv1-2 ip, Lv3 demir, Lv4-5 çelik), su kapağı
+		newPart(m, "Tank", Enum.PartType.Cylinder, Vector3.new(2.6, 3.2, 3.2) * s, base * CFrame.new(-0.4 * s, 2.2 * s, 0.4 * s) * UPRIGHT, body, bodyMat)
+		newPart(m, "TankBand", Enum.PartType.Cylinder, Vector3.new(0.4, 3.4, 3.4) * s, base * CFrame.new(-0.4 * s, 2.7 * s, 0.4 * s) * UPRIGHT, trim, trimMat)
+		newPart(m, "TankBand2", Enum.PartType.Cylinder, Vector3.new(0.4, 3.4, 3.4) * s, base * CFrame.new(-0.4 * s, 1.7 * s, 0.4 * s) * UPRIGHT, trim, trimMat)
 		newPart(m, "TankCap", Enum.PartType.Cylinder, Vector3.new(0.3, 2.6, 2.6) * s, base * CFrame.new(-0.4 * s, 3.9 * s, 0.4 * s) * UPRIGHT, WATER, Enum.Material.Glass)
-		newPart(m, "Pipe", Enum.PartType.Block, Vector3.new(0.6, 0.6, 2.6) * s, base * CFrame.new(-0.4 * s, 1.1 * s, -1.6 * s), METAL, Enum.Material.Metal)
-		newPart(m, "Spout", Enum.PartType.Block, Vector3.new(0.9, 0.3, 0.9) * s, base * CFrame.new(-0.4 * s, 0.9 * s, -3 * s), METAL, Enum.Material.Metal)
+		if tier == 3 then -- Lv4-5: yan depo
+			newPart(m, "Tank2", Enum.PartType.Cylinder, Vector3.new(2.2, 1.5, 1.5) * s, base * CFrame.new(-2.4 * s, 1.4 * s, 0.4 * s) * UPRIGHT, COPPER, METALM)
+			newPart(m, "Tank2Band", Enum.PartType.Cylinder, Vector3.new(0.3, 1.65, 1.65) * s, base * CFrame.new(-2.4 * s, 1.9 * s, 0.4 * s) * UPRIGHT, STEEL, METALM)
+		end
+		-- Boru ve çıkış
+		newPart(m, "Pipe", Enum.PartType.Block, Vector3.new(0.6, 0.6, 2.6) * s, base * CFrame.new(-0.4 * s, 1.1 * s, -1.6 * s), pick(tier, WOOD_DARK, IRON, COPPER), pick(tier, WOODM, METALM, METALM))
+		newPart(m, "Spout", Enum.PartType.Block, Vector3.new(0.9, 0.3, 0.9) * s, base * CFrame.new(-0.4 * s, 0.9 * s, -3 * s), IRON, METALM)
 		newPart(m, "Puddle", Enum.PartType.Cylinder, Vector3.new(0.12, 2.2, 2.2) * s, base * CFrame.new(-0.4 * s, 0.66 * s, -3 * s) * UPRIGHT, WATER, Enum.Material.Glass).Transparency = 0.25
-		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.3, 4.6, 0.3) * s, base * CFrame.new(1.7 * s, 2.9 * s, 1.7 * s), WOOD)
+		-- Bayrak direği (Lv5: altın süs)
+		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.3, 4.6, 0.3) * s, base * CFrame.new(1.7 * s, 2.9 * s, 1.7 * s), pick(tier, WOOD, WOOD, IRON), pick(tier, WOODM, WOODM, METALM))
 		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(1.1, 0.7, 0.1) * s, base * CFrame.new(2.25 * s, 4.9 * s, 1.7 * s), flag)
-		local rotor = newRotor(m, "Rotor", base * CFrame.new(2.2 * s, 2.2 * s, 0) * CFrame.Angles(0, 0, math.rad(90)), 70)
-		newPart(rotor, "Wheel", Enum.PartType.Cylinder, Vector3.new(0.3, 3.4, 3.4) * s, base * CFrame.new(2.2 * s, 2.2 * s, 0), WOOD)
-		newPart(rotor, "Axle", Enum.PartType.Cylinder, Vector3.new(0.9, 0.6, 0.6) * s, base * CFrame.new(2.2 * s, 2.2 * s, 0), METAL, Enum.Material.Metal)
+		if lv >= 5 then
+			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.6, 0.6, 0.6) * s, base * CFrame.new(1.7 * s, 5.4 * s, 1.7 * s), GOLD, METALM)
+		end
+		-- Su çarkı (Lv4-5 daha büyük). Çalışırken döner.
+		local wk = pick(tier, 1, 1, 1.12)
+		local wheelCF = base * CFrame.new(2.2 * s, 2.2 * s, 0)
+		local rotor = newMover(m, "Rotor", wheelCF * CFrame.Angles(0, 0, math.rad(90)), { SpinSpeed = V.WheelSpin + V.WheelSpinPerLevel * (lv - 1) })
+		newPart(rotor, "Wheel", Enum.PartType.Cylinder, Vector3.new(0.3, 3.4 * wk, 3.4 * wk) * s, wheelCF, pick(tier, WOOD, WOOD, COPPER), pick(tier, WOODM, WOODM, METALM))
+		if tier >= 2 then -- metal çember
+			newPart(rotor, "Rim", Enum.PartType.Cylinder, Vector3.new(0.2, 3.75 * wk, 3.75 * wk) * s, wheelCF, pick(tier, IRON, IRON, STEEL), METALM)
+		end
+		newPart(rotor, "Axle", Enum.PartType.Cylinder, Vector3.new(0.9, 0.6, 0.6) * s, wheelCF, IRON, METALM)
 		for k = 0, 5 do
 			local a = CFrame.Angles(math.rad(60 * k), 0, 0)
-			newPart(rotor, "Paddle" .. k, Enum.PartType.Block, Vector3.new(0.35, 1, 1.1) * s, base * CFrame.new(2.2 * s, 2.2 * s, 0) * a * CFrame.new(0, 1.75 * s, 0), WATER, Enum.Material.Glass)
+			newPart(rotor, "Paddle" .. k, Enum.PartType.Block, Vector3.new(0.35, 1, 1.1) * s, wheelCF * a * CFrame.new(0, 1.75 * wk * s, 0), pick(tier, WOOD_DARK, WOOD_DARK, COPPER), pick(tier, WOODM, WOODM, METALM))
 		end
+		-- Pompa kolu: depo kapağının üstünde sallanır
+		newPart(m, "Fulcrum", Enum.PartType.Block, Vector3.new(0.5, 1, 0.5) * s, base * CFrame.new(-0.4 * s, 4.55 * s, 0.4 * s), pick(tier, WOOD, IRON, STEEL), pick(tier, WOODM, METALM, METALM))
+		local pistonCF = base * CFrame.new(-0.4 * s, 5.05 * s, 0.4 * s)
+		local piston = newMover(m, "Piston", pistonCF * CFrame.Angles(math.rad(90), 0, 0), { RockAngle = V.PistonAngle, RockHz = V.PistonHz + V.PistonHzPerLevel * (lv - 1) })
+		newPart(piston, "Beam", Enum.PartType.Block, Vector3.new(4, 0.3, 0.45) * s, pistonCF, pick(tier, WOOD, WOOD, COPPER), pick(tier, WOODM, WOODM, METALM))
+		newPart(piston, "Weight", Enum.PartType.Ball, Vector3.new(0.9, 0.9, 0.9) * s * pick(tier, 1, 1, 1.2), pistonCF * CFrame.new(1.9 * s, 0, 0), pick(tier, STONE, IRON, STEEL), pick(tier, SLATE, METALM, METALM))
+		newPart(piston, "Rod", Enum.PartType.Block, Vector3.new(0.2, 1.9, 0.2) * s, pistonCF * CFrame.new(-1.85 * s, -0.95 * s, 0), pick(tier, ROPE, IRON, STEEL), pick(tier, FABRIC, METALM, METALM))
+		-- Efekt noktaları (parçacıkları istemci ekler)
 		newFxPoint(m, "FxSpout", base * CFrame.new(-0.4 * s, 0.85 * s, -3 * s))
+		newFxPoint(m, "FxTank", base * CFrame.new(0.4 * s, 4.15 * s, 1.0 * s))
 	end,
-	Sprinkler = function(m: Instance, base: CFrame, s: number, flag: Color3)
-		-- Geniş taş kaide, ince direk, dönen dört kollu baş. Namlular dışa ve yukarı bakar.
-		newPart(m, "Base", Enum.PartType.Cylinder, Vector3.new(0.6, 3.6, 3.6) * s, base * CFrame.new(0, 0.3 * s, 0) * UPRIGHT, STONE)
+	Sprinkler = function(m: Instance, base: CFrame, s: number, flag: Color3, lv: number, tier: number)
+		local V = GameConfig.Visuals.Structures
+		-- Kaide, direk, halat sargısı (Lv1-2), yan boru ve depo (Lv4-5)
+		newPart(m, "Base", Enum.PartType.Cylinder, Vector3.new(0.6, 3.6, 3.6) * s, base * CFrame.new(0, 0.3 * s, 0) * UPRIGHT, pick(tier, WOOD_DARK, STONE, STONE), pick(tier, WOODM, SLATE, SLATE))
+		if tier == 3 then
+			newPart(m, "BaseRing", Enum.PartType.Cylinder, Vector3.new(0.25, 3.85, 3.85) * s, base * CFrame.new(0, 0.62 * s, 0) * UPRIGHT, COPPER, METALM)
+			newPart(m, "SidePipe", Enum.PartType.Cylinder, Vector3.new(1.5, 0.4, 0.4) * s, base * CFrame.new(1.1 * s, 1.05 * s, 0), IRON, METALM)
+		end
 		newPart(m, "BaseTop", Enum.PartType.Cylinder, Vector3.new(0.4, 2.4, 2.4) * s, base * CFrame.new(0, 0.8 * s, 0) * UPRIGHT, WATER, Enum.Material.Glass)
-		newPart(m, "Pole", Enum.PartType.Cylinder, Vector3.new(3.4, 0.5, 0.5) * s, base * CFrame.new(0, 2.5 * s, 0) * UPRIGHT, METAL, Enum.Material.Metal)
+		newPart(m, "Pole", Enum.PartType.Cylinder, Vector3.new(3.4, 0.5, 0.5) * s, base * CFrame.new(0, 2.5 * s, 0) * UPRIGHT, pick(tier, WOOD, IRON, COPPER), pick(tier, WOODM, METALM, METALM))
 		newPart(m, "Collar", Enum.PartType.Cylinder, Vector3.new(0.5, 1.2, 1.2) * s, base * CFrame.new(0, 1.2 * s, 0) * UPRIGHT, flag)
+		if tier == 1 then
+			newPart(m, "RopeWrap", Enum.PartType.Cylinder, Vector3.new(0.7, 0.62, 0.62) * s, base * CFrame.new(0, 3.1 * s, 0) * UPRIGHT, ROPE, FABRIC)
+		elseif tier == 2 then
+			newPart(m, "PoleBand", Enum.PartType.Cylinder, Vector3.new(0.35, 0.7, 0.7) * s, base * CFrame.new(0, 3.1 * s, 0) * UPRIGHT, STEEL, METALM)
+		else
+			newPart(m, "Reservoir", Enum.PartType.Cylinder, Vector3.new(1.5, 1.6, 1.6) * s, base * CFrame.new(0, 2.3 * s, 0) * UPRIGHT, COPPER, METALM)
+			newPart(m, "ReservoirBand", Enum.PartType.Cylinder, Vector3.new(0.25, 1.75, 1.75) * s, base * CFrame.new(0, 2.3 * s, 0) * UPRIGHT, STEEL, METALM)
+		end
+		if lv >= 5 then
+			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.65, 0.65, 0.65) * s, base * CFrame.new(0, 5.25 * s, 0), GOLD, METALM)
+		end
+		-- Dönen baş: 4 kollu. Lv4-5 daha büyük baş ve uzun kollar. Namlular dışa ve yukarı bakar.
+		local hk = pick(tier, 1, 1, 1.15)
 		local top = base * CFrame.new(0, 4.5 * s, 0)
-		local rotor = newRotor(m, "Rotor", top, 90)
-		newPart(rotor, "Head", Enum.PartType.Cylinder, Vector3.new(0.7, 1.6, 1.6) * s, top * UPRIGHT, flag)
+		local rotor = newMover(m, "Rotor", top, { SpinSpeed = V.SprinklerSpin + V.SprinklerSpinPerLevel * (lv - 1) })
+		newPart(rotor, "Head", Enum.PartType.Cylinder, Vector3.new(0.7, 1.6 * hk, 1.6 * hk) * s, top * UPRIGHT, pick(tier, WOOD, flag, COPPER), pick(tier, WOODM, Enum.Material.SmoothPlastic, METALM))
 		for k = 1, 4 do
 			local yaw = top * CFrame.Angles(0, math.rad(90 * k), 0)
-			newPart(rotor, "Arm" .. k, Enum.PartType.Block, Vector3.new(0.3, 0.3, 2) * s, yaw * CFrame.new(0, 0, -1.3 * s), METAL, Enum.Material.Metal)
-			newPart(rotor, "Nozzle" .. k, Enum.PartType.Ball, Vector3.new(0.6, 0.6, 0.6) * s, yaw * CFrame.new(0, 0, -2.4 * s) * CFrame.Angles(math.rad(35), 0, 0), WATER, Enum.Material.Glass)
+			newPart(rotor, "Arm" .. k, Enum.PartType.Block, Vector3.new(0.3, 0.3, 2 * hk) * s, yaw * CFrame.new(0, 0, -1.3 * hk * s), pick(tier, WOOD_DARK, IRON, STEEL), pick(tier, WOODM, METALM, METALM))
+			newPart(rotor, "Nozzle" .. k, Enum.PartType.Ball, Vector3.new(0.6, 0.6, 0.6) * s, yaw * CFrame.new(0, 0, -2.4 * hk * s) * CFrame.Angles(math.rad(35), 0, 0), pick(tier, WATER, WATER, COPPER), pick(tier, Enum.Material.Glass, Enum.Material.Glass, METALM))
 		end
 	end,
-	Canal = function(m: Instance, base: CFrame, s: number, flag: Color3)
-		-- G21: dolum havuzu. Taş kenarlı sekizgen havuz, ortada su yüzeyi. Bağlı değilken sunucu "Water"ı gizler (kuru havuz).
+	Canal = function(m: Instance, base: CFrame, s: number, flag: Color3, lv: number, tier: number)
+		local V = GameConfig.Visuals.Structures
+		-- G21: dolum havuzu. Sekizgen havuz (Lv1-2 tahta, Lv3 taş + metal kayış, Lv4-5 demir + bakır kenar), ortada su yüzeyi.
+		-- Bağlı değilken sunucu "Water"ı gizler (kuru havuz), istemci dalga çizgisini de gizler.
 		-- "FillArea": görünmez, çarpışmasız dolum alanı (oyuncunun gövdesi girer). Sunucu WaterService bunu kullanır.
-		newPart(m, "Bed", Enum.PartType.Cylinder, Vector3.new(0.3, 7.4, 7.4) * s, base * CFrame.new(0, 0.15 * s, 0) * UPRIGHT, Color3.fromRGB(190, 165, 120))
+		newPart(m, "Bed", Enum.PartType.Cylinder, Vector3.new(0.3, 7.4, 7.4) * s, base * CFrame.new(0, 0.15 * s, 0) * UPRIGHT, SAND)
 		for k = 0, 7 do
 			local a = CFrame.Angles(0, math.rad(45 * k), 0)
-			newPart(m, "Wall" .. k, Enum.PartType.Block, Vector3.new(3.0, 0.9, 0.6) * s, base * a * CFrame.new(0, 0.45 * s, -3.3 * s), STONE)
+			local wallCF = base * a * CFrame.new(0, 0.45 * s, -3.3 * s)
+			newPart(m, "Wall" .. k, Enum.PartType.Block, Vector3.new(3.0, 0.9, 0.6) * s, wallCF, pick(tier, WOOD, STONE, IRON), pick(tier, WOODM, SLATE, METALM))
+			if tier == 2 then
+				newPart(m, "Strap" .. k, Enum.PartType.Block, Vector3.new(0.3, 0.95, 0.66) * s, wallCF, IRON, METALM)
+			elseif tier == 3 then
+				newPart(m, "Cap" .. k, Enum.PartType.Block, Vector3.new(3.05, 0.14, 0.72) * s, base * a * CFrame.new(0, 0.97 * s, -3.3 * s), COPPER, METALM)
+			end
 		end
 		newPart(m, "Water", Enum.PartType.Cylinder, Vector3.new(0.15, 6, 6) * s, base * CFrame.new(0, 0.5 * s, 0) * UPRIGHT, WATER, Enum.Material.Glass).Transparency = 0.2
+		-- Dalga çizgileri: su yüzeyinde yavaş döner ve hafif inip kalkar
+		local swirlCF = base * CFrame.new(0, 0.62 * s, 0)
+		local swirl = newMover(m, "Swirl", swirlCF, { SpinSpeed = V.CanalSwirlSpin, BobAmp = V.CanalBob * s, BobHz = V.CanalBobHz })
+		for k = 0, 2 do
+			local bar = newPart(swirl, "Wave" .. k, Enum.PartType.Block, Vector3.new(4.4, 0.03, 0.22) * s, swirlCF * CFrame.Angles(0, math.rad(60 * k), 0), Color3.fromRGB(215, 245, 255))
+			bar.Transparency = 0.55
+			bar.CastShadow = false
+		end
+		-- Giriş oluğu: duvarın üstünden havuza su akar
+		newPart(m, "Inlet", Enum.PartType.Block, Vector3.new(0.8, 0.3, 1.5) * s, base * CFrame.new(0, 1.05 * s, -3.0 * s), pick(tier, WOOD_DARK, STONE, COPPER), pick(tier, WOODM, SLATE, METALM))
+		newFxPoint(m, "FxInlet", base * CFrame.new(0, 1.0 * s, -2.3 * s) * CFrame.Angles(0, math.pi, 0))
 		local fill = newPart(m, "FillArea", Enum.PartType.Block, Vector3.new(6, 3.4, 6) * s, base * CFrame.new(0, 1.7 * s, 0), WATER)
 		fill.Transparency = 1
 		fill.CastShadow = false
-		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.4, 2.4, 0.4) * s, base * CFrame.new(3.6 * s, 1.2 * s, 3.6 * s), WOOD)
+		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.4, 2.4, 0.4) * s, base * CFrame.new(3.6 * s, 1.2 * s, 3.6 * s), pick(tier, WOOD, WOOD, IRON), pick(tier, WOODM, WOODM, METALM))
 		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(0.9, 0.6, 0.1) * s, base * CFrame.new(4.1 * s, 2.2 * s, 3.6 * s), flag)
+		if lv >= 5 then
+			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.55, 0.55, 0.55) * s, base * CFrame.new(3.6 * s, 2.55 * s, 3.6 * s), GOLD, METALM)
+		end
 	end,
 }
 
@@ -117,13 +221,14 @@ function StructureModels.Build(kind: string, parent: Instance, base: CFrame, lev
 	local lv = math.max(level, 1)
 	local s = 1 + visual.LevelScaleStep * (lv - 1)
 	local flag = visual.LevelColors[math.clamp(lv, 1, #visual.LevelColors)]
-	build(parent, base, s, flag)
+	build(parent, base, s, flag, lv, levelTier(lv))
 	return true
 end
 
 -- Boru parçası (G20): tek silindir "Body" + iki uçta küçük bağlantı halkası ("JointA", "JointB").
 -- Yoksa kurar, varsa yerini günceller (hayalet her karede çağırır). Parçalar çarpışmasız, sorgusuz.
-function StructureModels.SetPipe(parent: Instance, ax: number, az: number, bx: number, bz: number, color: Color3)
+-- G37: borunun gövde çerçevesi ve uzunluğu (istemci animasyonu ve akış çizgisi de aynı hesabı kullanır).
+function StructureModels.PipeFrame(ax: number, az: number, bx: number, bz: number): (CFrame, number, Vector3, Vector3)
 	local P = StructuresConfig.Pipe
 	local a = Vector3.new(ax, P.Height, az)
 	local b = Vector3.new(bx, P.Height, bz)
@@ -131,6 +236,12 @@ function StructureModels.SetPipe(parent: Instance, ax: number, az: number, bx: n
 	local mid = (a + b) / 2
 	-- Silindirin ekseni X: CFrame.lookAt -Z'yi hatta çevirir, 90° Y dönüşüyle X hatta gelir.
 	local cf = (if (b - a).Magnitude > 1e-3 then CFrame.lookAt(mid, b) else CFrame.new(mid)) * CFrame.Angles(0, math.rad(90), 0)
+	return cf, len, a, b
+end
+
+function StructureModels.SetPipe(parent: Instance, ax: number, az: number, bx: number, bz: number, color: Color3)
+	local P = StructuresConfig.Pipe
+	local cf, len, a, b = StructureModels.PipeFrame(ax, az, bx, bz)
 	local body = parent:FindFirstChild("Body") :: Part?
 	if not body then
 		body = newPart(parent, "Body", Enum.PartType.Cylinder, Vector3.one, CFrame.identity, color, Enum.Material.SmoothPlastic)

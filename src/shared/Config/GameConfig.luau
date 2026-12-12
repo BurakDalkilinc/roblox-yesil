@@ -151,6 +151,51 @@ local GameConfig = {
 			BoneColor = Color3.fromRGB(240, 232, 210),
 			RockSize = { Min = 0.5, Max = 1.4 },
 		},
+		-- G37: yapı cilası (StructureModels + StructureFxController + PipeFxController, sadece görünüş).
+		-- Derece = derece, süre = sn, uzaklık = stud. Oyun kuralına ve denge sayılarına dokunmaz.
+		Structures = {
+			Enabled = true,
+			NearDistance = 220, -- yapı hareketi ve efektleri kameraya bu kadar yakınken (G18'den beri)
+			FreshWindow = 5, -- sn; sunucunun yazdığı BornAt / UpgradedAt bundan eskiyse animasyon yok (kayıt yükleme, sonradan giren)
+			-- Model kademeleri: Lv1-2 tahta ve ip, Lv3 taş + tahta + metal çember, Lv4-5 metal ve bakır
+			TierOfLevel = { 1, 1, 2, 3, 3 },
+			-- Hareket (hepsi sadece Working iken, kameraya yakınken)
+			MoveNearDistance = 60, -- bundan yakın yapılar MovePeriodNear karede bir, uzaktakiler MovePeriodFar karede bir güncellenir
+			MovePeriodNear = 3,
+			MovePeriodFar = 6,
+			MoveDistance = 150, -- parça hareketi (çark, kol, dalga) sadece kameraya bu kadar yakınken; efektler NearDistance'a kadar
+			Ease = 1.6, -- 1/sn; hareket hızı hedefe bu hızla kayar (boşta yavaşça durur)
+			WheelSpin = 55, -- pompa çarkı derece/sn, seviyede +WheelSpinPerLevel
+			WheelSpinPerLevel = 12,
+			SprinklerSpin = 70, -- fıskiye başı derece/sn, seviyede +SprinklerSpinPerLevel
+			SprinklerSpinPerLevel = 28,
+			PistonAngle = 15, -- pompa kolu genliği (derece)
+			PistonHz = 1.1, -- pompa kolu iner kalkar/sn, seviyede +PistonHzPerLevel
+			PistonHzPerLevel = 0.22,
+			CanalSwirlSpin = 22, -- kanal suyundaki dönen dalga çizgisi derece/sn
+			CanalBob = 0.035, -- kanal su yüzeyi inip kalkma (stud)
+			CanalBobHz = 0.7,
+			TankSplashRate = 9, -- pompa deposundan sıçrayan damla/sn
+			InletRate = 14, -- kanal girişinden akan damla/sn
+			-- Kurulma / kaldırma / geliştirme
+			BuildTime = 0.5, -- yapı yerden yükselir
+			BuildDust = 16, -- toz parçacık sayısı
+			RemoveTime = 0.3, -- yapı batar
+			UpgradeTime = 0.45, -- geliştirmede yeni model küçükten büyür
+			UpgradeFromScale = 0.8,
+			UpgradeGlow = 0.35, -- parlama saydamlığı başlangıcı (0 = tam beyaz)
+			DustColor = Color3.fromRGB(226, 205, 160),
+			-- Borular
+			PipeLayTime = 0.28, -- boru uçtan uca döşenir
+			PipeRemoveTime = 0.22,
+			FlowDistance = 150, -- akış çizgisi sadece kameraya bu kadar yakın bağlı borularda
+			FlowSpeed = 1.6, -- doku kayma hızı (doku boyu/sn)
+			FlowTextureLength = 1.8,
+			FlowWidth = 0.7,
+			FlowColor = Color3.fromRGB(200, 240, 255),
+			FlowTransparency = 0.1,
+			FlowInterval = 0.3, -- sn; yakınlık kontrolü
+		},
 		-- G35: elde kap cilası (HeldItemController, sadece görünüş). Derece = derece, süre = sn, uzaklık = stud.
 		Held = {
 			Enabled = true,

@@ -3,6 +3,10 @@
 -- "Visual" yükseltmede yeniden kurulur. Visual'daki "FxSpout" (pompa) ve "Rotor/Nozzle*" (fıskiye) noktalarına
 -- parçacık yayıcıları BİR KEZ eklenir, Working ve kameraya uzaklığa göre açılıp kapatılır. "Rotor" modelleri
 -- (pompa çarkı, fıskiye başı) çalışırken SpinSpeed derece/sn döner. Sunucuda efekt nesnesi yoktur.
+-- G37: "Mover" attribute'lu gruplar (Rotor, Piston, Swirl) çalışırken tek döngüde BulkMoveTo ile hareket eder ve boşta
+-- yavaşça durur. Kanal girişinden ve pompa deposundan damla akar. Sunucunun yazdığı BornAt / UpgradedAt (sn, sunucu
+-- saati) yeniyse yapı yerden yükselir (kurulma) ya da küçükten büyür (geliştirme). Kayıt yüklemede ve sonradan giren
+-- oyuncuda bu attribute'lar eski olduğu için animasyon yoktur. Kaldırılan yapı için geçici bir kopya batar.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -10,22 +14,49 @@ local RunService = game:GetService("RunService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local WaterArc = require(Shared:WaitForChild("Util"):WaitForChild("WaterArc"))
+local BuildFx = require(Shared:WaitForChild("Util"):WaitForChild("BuildFx"))
+local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("StructureModels"))
+local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local FCFG = GameConfig.WaterFx
+local V = GameConfig.Visuals.Structures
 
 -- Görsel sabitler (denge sayısı değildir)
-local NEAR_DISTANCE = 220 -- kameradan bu kadar yakınsa efekt çalışır (stud)
+local NEAR_DISTANCE = V.NearDistance -- kameradan bu kadar yakınsa efekt çalışır (stud)
 local NEAR_INTERVAL = 0.25 -- sn; uzaklık kontrol aralığı
 local WATER_COLOR = ColorSequence.new(Color3.fromRGB(150, 225, 255), Color3.fromRGB(70, 180, 230))
+
+type Mover = {
+	Model: Model,
+	Pivot: CFrame,
+	Parts: { BasePart },
+	Rel: { CFrame }, -- parçanın Hub'a göre konumu
+	Spin: number,
+	RockAngle: number,
+	RockHz: number,
+	BobAmp: number,
+	BobHz: number,
+	Angle: number,
+	Phase: number,
+}
+
+type Anim = { Kind: string, Start: number, Duration: number, Depth: number?, Highlight: Highlight? }
 
 type Entry = {
 	Structure: Model,
 	Visual: Model,
+	Kind: string,
+	Base: CFrame,
 	Emitters: { ParticleEmitter },
 	Beams: { Beam }, -- G29: kavisli su huzmeleri (Working iken açık)
-	Rotor: Model?,
-	RotorPivot: CFrame?,
-	Angle: number,
+	Movers: { Mover },
+	SwirlParts: { BasePart }, -- kanal: bağlı değilken gizlenen dalga çizgileri
+	Slot: number, -- hareket güncellemesi için sıra (yarısı tek, yarısı çift karede güncellenir)
+	MoveDt: number, -- son hareket güncellemesinden beri biriken süre
+	Cur: number, -- 0..1 hareket hızı (Working iken 1'e, boşta 0'a yumuşakça kayar)
 	Near: boolean,
+	SwirlShown: boolean?,
+	Anim: Anim?,
 }
 
 local entries: { [Model]: Entry } = {} -- anahtar: Visual modeli
@@ -116,6 +147,119 @@ local function nozzleSpeed(height: number, elevation: number, range: number, g: 
 	return (lo + hi) / 2
 end
 
+-- Hareketli grubun parçalarını ve Hub'a göre konumlarını toplar (BulkMoveTo için).
+local function gatherMover(model: Model): Mover?
+	local hub = model.PrimaryPart
+	if not hub then
+		return nil
+	end
+	local pivot = hub.CFrame
+	local parts, rel = {}, {}
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d ~= hub then -- Hub görünmez, taşımaya gerek yok
+			table.insert(parts, d)
+			table.insert(rel, pivot:ToObjectSpace(d.CFrame))
+		end
+	end
+	return {
+		Model = model,
+		Pivot = pivot,
+		Parts = parts,
+		Rel = rel,
+		Spin = (model:GetAttribute("SpinSpeed") :: number?) or 0,
+		RockAngle = (model:GetAttribute("RockAngle") :: number?) or 0,
+		RockHz = (model:GetAttribute("RockHz") :: number?) or 0,
+		BobAmp = (model:GetAttribute("BobAmp") :: number?) or 0,
+		BobHz = (model:GetAttribute("BobHz") :: number?) or 0,
+		Angle = 0,
+		Phase = 0,
+	}
+end
+
+local lastAnimated: { [Model]: number } = setmetatable({}, { __mode = "k" }) :: any
+local removalInfo: { [Model]: { Kind: string, Base: CFrame, Level: number } } = {}
+local sinks: { { Model: Model, Base: CFrame, Start: number, Duration: number, Depth: number } } = {}
+local nextSlot = 0
+local frameIndex = 0
+local startClock = os.clock()
+local burstStart, burstCount = 0, 0
+
+local function cameraDistance(pos: Vector3): number
+	local camera = workspace.CurrentCamera
+	return if camera then (camera.CFrame.Position - pos).Magnitude else math.huge
+end
+
+-- Sunucunun yazdığı zaman damgası yeniyse animasyon türünü döner: "Rise" (kurulma) ya da "Morph" (geliştirme).
+local function pickAnimation(structure: Model): string?
+	local now = workspace:GetServerTimeNow()
+	local born, upg = structure:GetAttribute("BornAt"), structure:GetAttribute("UpgradedAt")
+	local function fresh(stamp: any): boolean
+		return type(stamp) == "number" and now - stamp <= V.FreshWindow and now - stamp >= -2
+	end
+	local bornFresh, upgFresh = fresh(born), fresh(upg)
+	local stamp, kind
+	if upgFresh and (not bornFresh or (upg :: number) >= (born :: number)) then
+		stamp, kind = upg, "Morph"
+	elseif bornFresh then
+		stamp, kind = born, "Rise"
+	end
+	if not kind or lastAnimated[structure] == stamp then
+		return nil
+	end
+	lastAnimated[structure] = stamp :: number
+	return kind
+end
+
+local function startAnimation(entry: Entry, kind: string)
+	local visual = entry.Visual
+	visual.WorldPivot = entry.Base
+	if kind == "Rise" then
+		local depth = visual:GetExtentsSize().Y + 0.6
+		visual:PivotTo(entry.Base * CFrame.new(0, -depth, 0))
+		entry.Anim = { Kind = "Rise", Start = os.clock(), Duration = V.BuildTime, Depth = depth }
+	else
+		visual:ScaleTo(V.UpgradeFromScale)
+		local hl = Instance.new("Highlight")
+		hl.FillColor = Color3.new(1, 1, 1)
+		hl.FillTransparency = V.UpgradeGlow
+		hl.OutlineTransparency = 1
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Parent = visual
+		entry.Anim = { Kind = "Morph", Start = os.clock(), Duration = V.UpgradeTime, Highlight = hl }
+	end
+end
+
+local function updateAnimation(entry: Entry)
+	local a = entry.Anim :: Anim
+	local t = math.clamp((os.clock() - a.Start) / a.Duration, 0, 1)
+	local visual = entry.Visual
+	local pos = entry.Base.Position
+	if a.Kind == "Rise" then
+		visual:PivotTo(entry.Base * CFrame.new(0, -(a.Depth :: number) * (1 - BuildFx.EaseOutCubic(t)), 0))
+		if t >= 1 then
+			visual:PivotTo(entry.Base)
+			entry.Anim = nil
+			BuildFx.Dust(pos + Vector3.new(0, 0.4, 0), 3.2, V.BuildDust)
+			AudioController.PlayAt("StructureBuild", pos)
+		end
+	else
+		local k = V.UpgradeFromScale + (1 - V.UpgradeFromScale) * BuildFx.EaseOutBack(t)
+		visual:ScaleTo(k)
+		if a.Highlight then
+			a.Highlight.FillTransparency = V.UpgradeGlow + (1 - V.UpgradeGlow) * t
+		end
+		if t >= 1 then
+			visual:ScaleTo(1)
+			if a.Highlight then
+				a.Highlight:Destroy()
+			end
+			entry.Anim = nil
+			BuildFx.Dust(pos + Vector3.new(0, 0.4, 0), 2.4, math.floor(V.BuildDust * 0.6))
+			AudioController.PlayAt("UpgradeShine", pos + Vector3.new(0, 3, 0))
+		end
+	end
+end
+
 local function attach(structure: Model, visual: Instance)
 	if not visual:IsA("Model") or visual.Name ~= "Visual" or entries[visual] then
 		return
@@ -123,6 +267,7 @@ local function attach(structure: Model, visual: Instance)
 	local kind = structure:GetAttribute("Kind")
 	local emitters = {}
 	local beams = {}
+	local swirlParts: { BasePart } = {}
 	if kind == "Pump" then
 		local spout = visual:FindFirstChild("FxSpout")
 		if spout and spout:IsA("BasePart") then
@@ -147,6 +292,22 @@ local function attach(structure: Model, visual: Instance)
 					Acceleration = Vector3.new(0, -P.Gravity, 0),
 					SpreadAngle = Vector2.new(4, 4),
 					Size = NumberSequence.new(0.7, 0.4),
+				})
+			)
+		end
+		-- G37: depodan küçük su sıçrar (pompa kolu iner kalkarken)
+		local tank = visual:FindFirstChild("FxTank")
+		if tank and tank:IsA("BasePart") then
+			table.insert(
+				emitters,
+				newEmitter(tank, {
+					Rate = V.TankSplashRate,
+					Lifetime = NumberRange.new(0.35, 0.55),
+					Speed = NumberRange.new(5, 9),
+					EmissionDirection = Enum.NormalId.Top,
+					Acceleration = Vector3.new(0, -40, 0),
+					SpreadAngle = Vector2.new(22, 22),
+					Size = NumberSequence.new(0.45, 0.12),
 				})
 			)
 		end
@@ -187,20 +348,72 @@ local function attach(structure: Model, visual: Instance)
 				end
 			end
 		end
+	elseif kind == "Canal" then
+		-- G37: girişten havuza su akar. Dalga çizgileri sadece bağlıyken görünür (kuru havuzda su yok).
+		local inlet = visual:FindFirstChild("FxInlet")
+		if inlet and inlet:IsA("BasePart") then
+			table.insert(
+				emitters,
+				newEmitter(inlet, {
+					Rate = V.InletRate,
+					Lifetime = NumberRange.new(0.45, 0.65),
+					Speed = NumberRange.new(2.5, 4.5),
+					EmissionDirection = Enum.NormalId.Front,
+					Acceleration = Vector3.new(0, -32, 0),
+					SpreadAngle = Vector2.new(7, 7),
+					Size = NumberSequence.new(0.55, 0.3),
+				})
+			)
+		end
+		local swirl = visual:FindFirstChild("Swirl")
+		if swirl then
+			for _, d in swirl:GetDescendants() do
+				if d:IsA("BasePart") and d.Name ~= "Hub" then
+					table.insert(swirlParts, d)
+				end
+			end
+		end
 	else
 		return
 	end
-	local rotor = visual:FindFirstChild("Rotor")
-	entries[visual] = {
+	-- G37: hareketli gruplar (Rotor, Piston, Swirl) emitter'lar kurulduktan sonra toplanır (Rotor'daki FxLand dahil olsun)
+	local movers: { Mover } = {}
+	for _, child in visual:GetChildren() do
+		if child:IsA("Model") and child:GetAttribute("Mover") then
+			local mover = gatherMover(child)
+			if mover then
+				table.insert(movers, mover)
+			end
+		end
+	end
+	local anchor = structure.PrimaryPart
+	local base = if anchor then anchor.CFrame * CFrame.new(0, -0.5, 0) else (visual :: Model):GetPivot()
+	nextSlot += 1
+	local entry: Entry = {
 		Structure = structure,
 		Visual = visual,
+		Kind = kind :: string,
+		Base = base,
 		Emitters = emitters,
 		Beams = beams,
-		Rotor = if rotor and rotor:IsA("Model") then rotor else nil,
-		RotorPivot = if rotor and rotor:IsA("Model") then rotor:GetPivot() else nil,
-		Angle = 0,
+		Movers = movers,
+		SwirlParts = swirlParts,
+		Slot = nextSlot,
+		MoveDt = 0,
+		Cur = 0,
 		Near = false,
+		SwirlShown = nil,
+		Anim = nil,
 	}
+	entries[visual] = entry
+	removalInfo[structure] = { Kind = kind :: string, Base = base, Level = (structure:GetAttribute("Level") :: number?) or 1 }
+	-- Kurulma / geliştirme animasyonu: sadece yeni (sunucu zaman damgası) ve yakındaysa
+	if V.Enabled and cameraDistance(base.Position) <= NEAR_DISTANCE then
+		local anim = pickAnimation(structure)
+		if anim then
+			startAnimation(entry, anim)
+		end
+	end
 end
 
 local function watchStructure(structure: Instance)
@@ -219,26 +432,73 @@ local function watchStructure(structure: Instance)
 	end)
 end
 
+-- Kaldırılan yapı: yerinde geçici bir kopya batar, toz ve ses. Toplu silinmede (çöl yüklenirken) animasyon yok.
+local function playRemoval(model: Instance)
+	local info = removalInfo[model :: Model]
+	removalInfo[model :: Model] = nil
+	if not info or not V.Enabled or os.clock() - startClock < 8 then
+		return
+	end
+	local now = os.clock()
+	if now - burstStart > 0.5 then
+		burstStart, burstCount = now, 0
+	end
+	burstCount += 1
+	if burstCount > 4 or cameraDistance(info.Base.Position) > NEAR_DISTANCE then
+		return
+	end
+	local ghost = Instance.new("Model")
+	ghost.Name = "RemovedStructure"
+	StructureModels.Build(info.Kind, ghost, info.Base, info.Level)
+	ghost.WorldPivot = info.Base
+	ghost.Parent = workspace
+	table.insert(sinks, { Model = ghost, Base = info.Base, Start = now, Duration = V.RemoveTime, Depth = ghost:GetExtentsSize().Y + 0.6 })
+	local pos = info.Base.Position
+	BuildFx.Dust(pos + Vector3.new(0, 0.4, 0), 3, math.floor(V.BuildDust * 0.7))
+	AudioController.PlayAt("StructureRemove", pos)
+end
+
 local StructureFxController = {}
 
 function StructureFxController:Init()
 	structuresFolder = workspace:WaitForChild("Map"):WaitForChild("Structures")
 end
 
+-- Hareket güncelleme aralığı (kare): yakında MovePeriodNear, uzakta MovePeriodFar, MoveDistance'tan uzakta hiç (0). Uzaktaki yapı küçük görünür.
+local function movePeriod(entry: Entry, camera: Camera?): number
+	local anchor = entry.Structure.PrimaryPart
+	if not camera or not anchor then
+		return 0
+	end
+	local d = (anchor.Position - camera.CFrame.Position).Magnitude
+	return if d <= V.MoveNearDistance then V.MovePeriodNear elseif d <= V.MoveDistance then V.MovePeriodFar else 0
+end
+
+local bulkParts: { BasePart } = {}
+local bulkCFs: { CFrame } = {}
+
 function StructureFxController:Start()
 	for _, structure in structuresFolder:GetChildren() do
 		watchStructure(structure)
 	end
 	structuresFolder.ChildAdded:Connect(watchStructure)
+	structuresFolder.ChildRemoved:Connect(playRemoval)
 
 	local sinceNear = NEAR_INTERVAL
+	local ease = V.Ease
+	-- Teşhis: workspace.Map.Structures'a Profile = true yazılınca kare başına ortalama ms "Prof_Fx" olarak yayınlanır.
+	local profTotal, profFrames, profBulk = 0, 0, 0
 	RunService.Heartbeat:Connect(function(dt)
+		local profiling = structuresFolder:GetAttribute("Profile") == true
+		local clock0 = if profiling then os.clock() else 0
 		local camera = workspace.CurrentCamera
 		sinceNear += dt
 		local checkNear = sinceNear >= NEAR_INTERVAL
 		if checkNear then
 			sinceNear = 0
 		end
+		local n = 0 -- BulkMoveTo için toplanan parça sayısı
+		frameIndex += 1
 		for visual, entry in entries do
 			if not visual.Parent or not entry.Structure.Parent then
 				entries[visual] = nil
@@ -248,7 +508,11 @@ function StructureFxController:Start()
 				local anchor = entry.Structure.PrimaryPart
 				entry.Near = anchor ~= nil and (anchor.Position - camera.CFrame.Position).Magnitude <= NEAR_DISTANCE
 			end
-			local active = entry.Near and entry.Structure:GetAttribute("Working") == true
+			if entry.Anim then
+				updateAnimation(entry)
+			end
+			local working = entry.Structure:GetAttribute("Working") == true
+			local active = entry.Near and working and entry.Anim == nil
 			for _, emitter in entry.Emitters do
 				if emitter.Enabled ~= active then
 					emitter.Enabled = active
@@ -259,10 +523,70 @@ function StructureFxController:Start()
 					beam.Enabled = active
 				end
 			end
-			local rotor, pivot = entry.Rotor, entry.RotorPivot
-			if active and rotor and pivot then
-				entry.Angle = (entry.Angle + (rotor:GetAttribute("SpinSpeed") or 60) * dt) % 360
-				rotor:PivotTo(pivot * CFrame.Angles(0, math.rad(entry.Angle), 0))
+			if #entry.SwirlParts > 0 and entry.SwirlShown ~= working then
+				entry.SwirlShown = working
+				for _, part in entry.SwirlParts do
+					part.Transparency = if working then 0.55 else 1
+				end
+			end
+			-- Hareketli gruplar: hız hedefe yumuşakça kayar (başlarken hızlanır, boşta yavaşça durur).
+			-- Maliyet için her yapı birkaç karede bir güncellenir (sıra Slot'a göre), süre birikir. Sadece MoveDistance içinde.
+			if entry.Near and entry.Anim == nil and #entry.Movers > 0 then
+				entry.MoveDt += dt
+				local period = if entry.Cur > 0 or active then movePeriod(entry, camera) else 0
+				if period > 0 and (frameIndex + entry.Slot) % period == 0 then
+					local mdt = entry.MoveDt
+					entry.MoveDt = 0
+					local target = if active then 1 else 0
+					local cur = entry.Cur + (target - entry.Cur) * math.min(1, mdt * ease)
+					if target == 0 and cur < 0.01 then
+						cur = 0
+					end
+					entry.Cur = cur
+					for _, mover in entry.Movers do
+						mover.Angle = (mover.Angle + mover.Spin * cur * mdt) % 360
+						mover.Phase = (mover.Phase + math.pi * 2 * math.max(mover.RockHz, mover.BobHz) * mdt) % (math.pi * 2)
+						local wave = math.sin(mover.Phase) * cur
+						local pivot = mover.Pivot * CFrame.new(0, mover.BobAmp * wave, 0) * CFrame.Angles(0, math.rad(mover.Angle + mover.RockAngle * wave), 0)
+						local parts, rel = mover.Parts, mover.Rel
+						for i = 1, #parts do
+							n += 1
+							bulkParts[n] = parts[i]
+							bulkCFs[n] = pivot * rel[i]
+						end
+					end
+				end
+			end
+		end
+		if n > 0 then
+			for i = #bulkParts, n + 1, -1 do
+				bulkParts[i] = nil :: any
+				bulkCFs[i] = nil :: any
+			end
+			local bulk0 = if profiling then os.clock() else 0
+			workspace:BulkMoveTo(bulkParts, bulkCFs, Enum.BulkMoveMode.FireCFrameChanged)
+			if profiling then
+				profBulk += os.clock() - bulk0
+			end
+		end
+		-- Batan (kaldırılan) kopyalar
+		for i = #sinks, 1, -1 do
+			local sink = sinks[i]
+			local t = math.clamp((os.clock() - sink.Start) / sink.Duration, 0, 1)
+			if t >= 1 or not sink.Model.Parent then
+				sink.Model:Destroy()
+				table.remove(sinks, i)
+			else
+				sink.Model:PivotTo(sink.Base * CFrame.new(0, -sink.Depth * t * t, 0))
+			end
+		end
+		if profiling then
+			profTotal += os.clock() - clock0
+			profFrames += 1
+			if profFrames >= 60 then
+				structuresFolder:SetAttribute("Prof_Fx", profTotal / profFrames * 1000)
+				structuresFolder:SetAttribute("Prof_FxBulk", profBulk / profFrames * 1000)
+				profTotal, profFrames, profBulk = 0, 0, 0
 			end
 		end
 	end)
