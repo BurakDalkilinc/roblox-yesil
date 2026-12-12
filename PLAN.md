@@ -840,6 +840,20 @@ Workspace
 - **Denge (hesap, ölçüm değil):** yeni halkalar ~100–115 dk ekler, toplam ~4.1–4.6 saat. Halka 7 uzun gelirse yayından **önce** `RingRequired[7]` 225'e indirilebilir (sonra düşürmek istenmiyor).
 - **Açık (G34):** gerçek telefonda FPS. Studio'da kare 19–25 ms dalgalanıyor, ölçüme göre yük Studio'dan geliyor.
 
+### 5.5.42 Ortak görevler (G45'te kuruldu)
+- **Tanım:** `QuestsConfig`'te 4 görev, `Scope = "Server"`: "Pour water together", "Green zones together", "Fill containers together", "Earn Leaves together".
+- **Seçim ve kayıt:** çölde günde 1 tane. Durum çöl kaydında (`desert.SharedQuest`), `reconcile` ile, `Version` 4 kaldı. Seçim host ve gün tohumlu.
+- **Hedef:** tek kişilik günlük hedef × 2 × (1 + 0.6 × (oyuncu − 1)).
+  - Oyuncu sayısı görev kurulurken sabitlenir. Görev ilk oyuncu hazır olduktan 12 sn sonra kurulur, böylece lobiden sırayla gelenler sayılır.
+  - Sayı `SessionService:GetInvitedCount`'tan gelir.
+- **Ödül:** bitince o an çöldeki herkese verilir: tek kişilik günlüğün 1.5 katı, çarpansız.
+  - Oyuncu başına günde bir: oyuncu kaydında `Quests.SharedClaimDay`. Farklı arkadaşların çöllerinde art arda alınamaz. Misafirin kaydına sadece ödül ve gün işareti yazılır.
+  - Katkısı olan ve aynı gün çöle dönen oyuncu ödülünü sonradan alır. Katkısız geç gelen almaz.
+- **Salt okunur çöl:** ortak görev tamamen kapalı (ödül tekrarını önler).
+- **Arayüz:** günlük panelde "Together" satırı (çubuk, `X / Y`, oyuncu sayısı), "Team quest complete!" kutlaması. Yeni remote ve yeni Studio nesnesi yok.
+- **Test:** tek oyuncu ve Server & 2 Clients geçti. Studio test oyuncuları (negatif Id) gerçek kayda yazmıyor. Depoda zararsız `player_-1`, `player_-2`, `desert_-1` anahtarları kaldı.
+- **Açık (G34):** telefonda dokunma.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -906,8 +920,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ✅ bitti (kullanıcı onayladı; fiyat önerisi kararda) |
 | G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | ⏳ sırada |
-| G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
+| G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | ⏳ sırada |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
