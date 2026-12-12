@@ -369,7 +369,7 @@ Workspace
 - **Binme:** `MountService` + `MountRequest` RemoteEvent (argümansız, 0.5 sn bekleme). `Mounted` attribute'u, kayda girmez, ölünce ve yenilenince sıfırlanır. `WaterService:ApplyWalkSpeed` bineği çarpar.
   - Model karaktere kaynaklı, çarpışmasız `CamelMount`. `HipHeight` +2.6. İstemcide hafif sallanma (`MountController`, 120 stud).
   - Girdi: `Gameplay.Mount` (C, gamepad X, dokunmatik `MountButton` Pour'un solunda). Binerken dökme ve doldurma serbest.
-- Açık: 2 istemcili test (başkasının devesini görme) ve gamepad gerçek cihazla denenmedi. Karakter deve üstünde ayakta (oturma pozu yok, cila).
+- Açık: 2 istemcili test (başkasının devesini görme) ve gamepad gerçek cihazla denenmedi. Karakter deve üstünde ayakta (oturma pozu yok, cila). **G38'de çözüldü (5.5.34).**
 
 ### 5.5.19 Pasif gelir (G22'de kuruldu)
 - `ZonesConfig.RingIncome` (halka 1 = 2, 2 = 8, 3 = 25 Leaves/sn, **geçici, G23**). Her bölge tanımına `Income` bu tablodan dolar. `GameConfig.IncomeInterval = 1`.
@@ -654,6 +654,30 @@ Workspace
 - **Ölçüm:** 20 Lv5 yapı ve 150 boruda ek ~0.3 ms/kare. Telefon G34'te.
 - **Not:** Lobi Rojo'ya bağlanınca `src/shared`'deki yeni modüller (`BuildFx` vb.) oraya da gelir, zararsız.
 
+### 5.5.34 Deve cilası (G38'de kuruldu)
+- **Model:** `MountService` sunucuda kodla kurar, Studio nesnesi yok. 39 parça:
+  - iki parçalı boyun, baş, göz, kulak;
+  - dizli bacaklar, hörgüç, kuyruk;
+  - kırmızı eyer örtüsü, şeritler ve püskül;
+  - iki yanda deri su tulumu.
+  Tulumlar ve turkuaz şerit binenin `Water / Capacity` oranıyla değişir. Hareketli parçalar oynatılabilir eklemle bağlı.
+- **Hareket (`MountController`, istemci, herkeste):**
+  - yürürken çapraz çiftli bacak ritmi ve diz bükümü, gövde, boyun, baş, hörgüç ve tulum sallanması;
+  - dururken kuyruk, kulak ve nefes.
+  - 25 stud içinde her kare, 150 stud'a kadar seyrek, ötesinde yok.
+- **Oturma:**
+  - `Humanoid.Sit` yok. `HipHeight` kalça eyere oturacak şekilde hesaplanır.
+  - Bacak pozu istemcide eklem `Transform`'u her karede yazılarak yapılır (R15 eklemleri `AnimationConstraint` ya da Motor6D, ikisi de desteklenir). Animasyon asseti ya da IK yok.
+  - İnince, ölünce ve yenilenince normale döner.
+- **Birinci şahıs:** `Camera.MountOffset` (0, 0.9, 0.3). Boyun ve baş önde, nişangâh açık. G36 kolları ve kap doğru yerde.
+- **Ayar:** `GameConfig.Visuals.Camel`. `MountsConfig` değişmedi.
+- **Ölçüm:** 1 yürüyen ve 3 duran deveyle ~0.17 ms/kare. 4 deve yakında yürürse ~0.3 ms (tahmin).
+- **Açık (G34):**
+  - gerçek 2 istemciyle başkasının devesi ve pozu;
+  - telefon ve gamepad;
+  - devede gerçek su dökme;
+  - gerçek satın alma ve binme tuşu.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -713,12 +737,12 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
-| G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı, cila turundan sonra) |
+| G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G36 | Eller: birinci şahısta ve herkeste avatarın kendi kolları kabı tutar (IK) (10.6) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G37 | Yapı cilası: çalışırken hareket, seviyeye göre model, borularda akış, kurulma animasyonu (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | ⏳ sırada |
+| G38 | Deve cilası: yürüme animasyonu, oturma pozu, detaylı model, birinci şahısta deve başı (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 
 Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazılır.
 
@@ -783,6 +807,7 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - G35b ölçer ve öneri yazar (ör. `Required` düşürme ya da kap başına hız). Denge sayısı değişikliği planlamada kullanıcıyla karar verilir.
 
 ### 10.6 Kullanıcı istekleri: araç cilası (2026-12-12)
+- **Durum (G38 sonrası):** tur bitti. G35, G35b, G36, G37 ve G38 tamam, kullanıcı hepsini onayladı. Sıradaki: G34 (herkese açmadan önce) ya da yeni istekler.
 - **Sıra:** G35 kaplar → G36 eller → G37 yapılar → G38 deve. G34 (herkese açmadan önce) bu turdan sonra.
 - **Genel kural:**
   - Hepsi **herkeste görünür**: başkasının kabındaki su, sallanma, dolum, yapı hareketi, deve yürüyüşü.
