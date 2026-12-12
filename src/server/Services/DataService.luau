@@ -13,12 +13,13 @@ local Signal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ut
 local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Config:WaitForChild("MountsConfig"))
+local CellCodec = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("CellCodec"))
 
 -- Teknik sabitler (denge sayısı değil)
 local PLAYER_STORE_NAME = "PlayerData_v1"
 local DESERT_STORE_NAME = "DesertData_v1"
 local PLAYER_DATA_VERSION = 1
-local DESERT_DATA_VERSION = 3 -- G10: bölge kaydına karo verisi (Tiles); G19: yapılar serbest yerleşimli
+local DESERT_DATA_VERSION = 4 -- G10: bölge kaydına karo verisi (Tiles); G19: yapılar serbest yerleşimli; G39: 2 stud hücre (Cells)
 local LOCK_TIMEOUT = 300 -- sn; bu süreden eski kilit sahipsiz sayılır
 local LOCK_RETRY_DELAY = 5 -- sn
 local LOCK_RETRY_COUNT = 4 -- ilk denemeden sonra; toplam ~20 sn
@@ -91,8 +92,8 @@ end
 local function desertTemplate()
 	local zones = {}
 	for _, zone in ZonesConfig.List do
-		-- Tiles: karo başına 2 karakterlik doluluk metni (TileCodec). Boş = karo verisi yok.
-		zones[tostring(zone.Id)] = { Progress = 0, Completed = false, Tiles = "" }
+		-- Cells (G39): hücre başına 1 bayt doluluk, base64url (CellCodec). Boş = hücre verisi yok.
+		zones[tostring(zone.Id)] = { Progress = 0, Completed = false, Cells = "" }
 	end
 	return {
 		Version = DESERT_DATA_VERSION,
@@ -127,6 +128,18 @@ local function migrateDesert(data)
 		-- ({ [Id] = { Kind, Level, X, Z, Yaw, OwnerUserId, Spent } }). Oyun yayınlanmadığı için eski yuva
 		-- kayıtları sessizce atılır (sadece test verisi). Bölgeler aynı kalır.
 		data.Structures = {}
+	end
+	if version < 4 and type(data.Zones) == "table" then
+		-- v3 -> v4 (G39): karo (4 stud, 2 karakter/karo) metni hücrelere (2 stud, 1 bayt/hücre) çevrilir.
+		-- Her karonun oranı içindeki 4 hücreye aynen yazılır, Progress değişmez (kayıpsız). Bozuk / boş metin
+		-- "" olur; ZoneService yüklerken Progress kadar suyu yine dağıtır (normalize).
+		for _, zone in data.Zones do
+			if type(zone) == "table" then
+				local cells = CellCodec.TilesV3ToCells(zone.Tiles)
+				zone.Cells = if cells and zone.Completed ~= true then CellCodec.EncodeSave(cells) else ""
+				zone.Tiles = nil
+			end
+		end
 	end
 	data.Version = math.max(version, DESERT_DATA_VERSION)
 	return data
@@ -641,6 +654,16 @@ function DataService:LoadDesert(hostUserId)
 			return store:GetAsync(key)
 		end)
 		raw = if ok then current else nil
+	end
+	-- G39: kayıt bu sunucunun bilmediği yeni bir sürümdense (yayın sırasında eski sürümde kalmış sunucu)
+	-- salt okunur açılır: bilinmeyen biçim eskisiyle yazılıp bozulmasın.
+	if type(raw) == "table" and type(raw.Version) == "number" and raw.Version > DESERT_DATA_VERSION then
+		if not desert.ReadOnly then
+			-- Kilidi aldıysak veriyi aynen geri yazıp bırak (yeni sürüm sunucusu beklemesin).
+			writeKey(DESERT_STORE_NAME, key, deepCopy(raw), true, { hostUserId })
+		end
+		desert.ReadOnly = true
+		warn("[DataService] çöl kaydı daha yeni bir sürümde, salt okunur açıldı:", key, raw.Version)
 	end
 	desert.Data = prepareDesertData(raw)
 	desert.Loading = false

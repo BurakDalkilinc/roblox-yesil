@@ -5,8 +5,8 @@
 -- biriktirir (PourRate x geçen süre, en çok PourRate x PourTick x 2) ve her istekte en çok bu hakkın tam kısmını
 -- döker. İstek sıklığını artırmak fazla su döktürmez.
 -- G35b: istek nişan noktasını (Vector3) taşır. Sunucu doğrular (tip, NaN/sonsuz, karaktere yatay uzaklık, bölge),
--- yüksekliği kendisi belirler. Su sadece noktanın 8x8 lekesine gider (ZoneService:AddWater). Dolu lekeye dökünce
--- su harcanmaz, uyarı çıkmaz, akış yine görünür. Dökme durumu herkese Player attribute'larıyla yayınlanır:
+-- yüksekliği kendisi belirler. Su sadece fırça izine gider (G39: önceki nişan noktasından bu noktaya ~6 stud
+-- kapsül, ZoneService:AddWater). Dolu ize dökünce su harcanmaz, uyarı çıkmaz, akış yine görünür. Dökme durumu herkese Player attribute'larıyla yayınlanır:
 -- Pouring (bool) ve PourAim (Vector3, zemine oturmuş nokta). PourRequest:FireServer(false) = bıraktım.
 
 local Players = game:GetService("Players")
@@ -216,7 +216,7 @@ end
 
 -- Dökme ---------------------------------------------------------------------
 
--- G35b: dökme durumunun yayını (herkes görür). Su harcanmasa da (dolu leke) yazılır.
+-- G35b: dökme durumunun yayını (herkes görür). Su harcanmasa da (dolu iz) yazılır.
 local function setPouring(player: Player, pouring: boolean, aim: Vector3?)
 	if aim then
 		local old = player:GetAttribute("PourAim")
@@ -340,7 +340,7 @@ local function onPourRequest(player: Player, aimArg: any)
 		return
 	end
 
-	-- 6. su ekle: sadece lekeye, sığan kadar. Dolu lekede hiçbir şey harcanmaz ama akış görünür.
+	-- 6. su ekle: sadece fırça izine, sığan kadar. Dolu izde hiçbir şey harcanmaz ama akış görünür.
 	local flow = math.min(state.Credit, math.floor(water))
 	local charged, poured, point = ZoneService:AddWater(zone, flow, math.floor(water), player, aim)
 	if not point then
@@ -351,7 +351,7 @@ local function onPourRequest(player: Player, aimArg: any)
 	state.HoldPoured = true
 	setPouring(player, true, Vector3.new(point.X, AIM_GROUND_Y, point.Z))
 	if poured <= 0 then
-		return -- dolu leke / bitmiş bölge: uyarı yok (G35b)
+		return -- dolu iz / bitmiş bölge: uyarı yok (G35b)
 	end
 	state.Credit = math.max(state.Credit - poured, 0)
 	if charged > 0 then

@@ -1,10 +1,11 @@
--- ZoneController (G04, G10, G15): bölge zemini, karo renkleri ve bölge tabelaları.
--- Karo durumu sunucudadır; istemci bölge attribute'larını okur ve çizer:
---   Tiles1..K  karo doluluk seviyeleri (TileCodec), yoksa kuru
+-- ZoneController (G04, G10, G15, G39): bölge zemini, su izi dokusu ve bölge tabelaları.
+-- Hücre durumu sunucudadır; istemci bölge attribute'larını okur ve çizer:
+--   Cells1..K  hücre doluluk seviyeleri (CellCodec, 2 stud hücre), yoksa kuru
 --   PourPoint  son döküm noktası; nil ise (kayıt yükleme) değişiklikler animasyonsuz çizilir
---   Completed  true ise tüm karolar yeşil
--- G15: bölge zeminleri low-poly EditableMesh yüzeyleridir (karo başına 2 üçgen, karo başına bir renk
--- ID'si; bütçe yüzünden bölgeler ortak bir mesh'te). Kurulamazsa bölge yedek düz parçayla çizilir,
+--   Completed  true ise tüm hücreler yeşil
+-- G39: her bölgenin low-poly yüzeyi kendi opak MeshPart'ıdır, rengi bir dokudan gelir. Doku hücre
+-- doluluklarından yumuşatılıp gürültüyle çizilir (fırça izi: yuvarlak, dalgalı kenar). Boş ve tamamlanmış
+-- bölgeler ortak kum / çimen dokusunu paylaşır. Kurulamazsa bölge yedek düz parçayla çizilir,
 -- oyun mantığı etkilenmez.
 
 local AssetService = game:GetService("AssetService")
@@ -17,27 +18,30 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
-local TileCodec = require(Shared:WaitForChild("Util"):WaitForChild("TileCodec"))
+local CellCodec = require(Shared:WaitForChild("Util"):WaitForChild("CellCodec"))
 local AudioConfig = require(Shared:WaitForChild("Config"):WaitForChild("AudioConfig"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local WaterFxController = require(script.Parent:WaitForChild("WaterFxController")) -- G29: sıçrama akışın değdiği yerde
 
-local FULL = TileCodec.FULL_LEVEL
+local FULL = CellCodec.FULL_LEVEL
 local GROUND = GameConfig.ZoneGround
-local GRID = TileCodec.GridSize
+local GRID = ZonesConfig.GetGridSize() -- yüzey karosu (4 stud) sayısı, kenar başına
 local TILE = GameConfig.ZoneTileSize
 local SURFACE_TOP = GROUND.BaseHeight + GROUND.HeightJitter -- yüzeyin en yüksek köşesi
 local WHITE = Color3.new(1, 1, 1)
 
 local ZoneController = {}
 
--- Ölçüm (G15 test/performans): Heartbeat'teki renk güncellemesi ve son yeniden çizim süresi.
+-- Ölçüm (G15, G39 test/performans): doku yazma adımı ve son yeniden çizim süresi.
 ZoneController.Stats = {
 	MeshZones = 0,
+	OpaqueZones = 0, -- G39: opak içeriğe çevrilmiş yüzey
 	FallbackZones = 0,
+	OwnImages = 0, -- G39: kendi dokusu olan (kısmi) bölge
+	LowImages = 0, -- G39: bütçe yüzünden düşük çözünürlüklü doku alan bölge
 	BuildMs = 0, -- tüm bölge yüzeylerinin toplam kurulum süresi
 	RefreshMs = 0, -- son refresh (attribute -> değişen karolar)
-	StepMs = 0, -- son karedeki renk animasyonu
+	StepMs = 0, -- son karedeki doku yazma adımı
 	StepMaxMs = 0,
 }
 
@@ -126,7 +130,7 @@ local function playPourFx(point: Vector3, amount: number)
 	if r.Tween then
 		r.Tween:Cancel()
 	end
-	local radius = cfg.RingRadius -- G35b: lekeyle aynı boyda
+	local radius = cfg.RingRadius -- G39: fırça çapıyla aynı boyda
 	local d0, d1 = radius * 2 * cfg.RingStartScale, radius * 2
 	local cf = CFrame.new(ground + Vector3.new(0, cfg.RingLift, 0)) * CFrame.Angles(0, 0, math.rad(90))
 	r.Part.CFrame = cf
@@ -226,10 +230,12 @@ local function growPlants(plants: Instance, single: boolean?)
 	end
 end
 
--- Zemin yüzeyi (G15) ------------------------------------------------------
--- Köşeler dünya ızgarasındadır (gx, gz = köşenin dünya konumu / TILE). Yükseklik, yatay kayma ve
--- karo köşegeni bu tamsayı koordinatlardan tohumlanır: her istemcide aynıdır ve iki komşu bölge
--- ortak kenarlarındaki köşeleri aynı hesaplar, yani bölgeler arasında çatlak oluşmaz.
+-- Zemin yüzeyi (G15, G39) -------------------------------------------------
+-- Geometri: bölge başına low-poly yüzey (4 stud karo, karo başına 2 üçgen, düz gölge). Köşeler dünya
+-- ızgarasındadır ve dünya koordinatından tohumlanır: komşu bölgelerin ortak kenarı aynıdır, çatlak olmaz.
+-- G39: yüzey EditableMesh'te kurulur, sonra opak içeriğe çevrilir (CreateDataModelContentAsync) ve editable
+-- kopyası silinir. Böylece istemcinin editable bütçesi (Studio'da ~5 mesh) dolmaz ve her bölge kendi
+-- MeshPart'ını, yani kendi dokusunu alabilir. Renk köşe renginden değil dokudan gelir.
 
 local function cornerHash(gx: number, gz: number): Random
 	return Random.new(GROUND.Seed * 1_000_003 + gx * 92_821 + gz * 68_917)
@@ -254,159 +260,111 @@ local function buildCorners(def): { Vector3 }
 	return corners
 end
 
--- Bölge zeminleri EditableMesh'lerde toplanır. İstemcinin "editable" bellek bütçesi mesh'in boyutundan
--- çok mesh SAYISINA bağlıdır (Studio'da ~8 mesh, telefonda daha az olabilir), bu yüzden bölge başına
--- ayrı mesh yerine bir mesh'e üçgen sınırına kadar bölge konur (24 bölge = 19.200 üçgen = tek mesh).
--- Bölge başına: karo başına 2 üçgen, üçgen başına ayrı normal (düz/low-poly gölgelendirme), karo başına
--- bir renk ID'si (karonun 6 köşesi aynı rengi paylaşır). Komşu bölgelerin kenar köşeleri aynı konumdadır.
-local MESH_TRIANGLE_LIMIT = 20_000 -- motor sınırı (EditableMesh), denge sayısı değil
-local TRIS_PER_ZONE = 2 * GRID * GRID
-
-type Ground = {
-	Mesh: EditableMesh?, -- nil ise yedek zemin
-	ColorIds: { number }?, -- [karo] = renk ID'si
-	Corners: { Vector3 },
-	FailReason: string?,
-}
-local grounds: { [number]: Ground } = {} -- [ZoneId]
-local groundFolder: Folder? = nil
-
--- defs listesindeki bölgeleri tek bir mesh'e kurar. Dönüş: MeshPart, EditableMesh, colorIds[ZoneId] veya hata.
-local function buildGroundMesh(defs: { any }, cornersOf: { [number]: { Vector3 } }): (MeshPart?, EditableMesh?, { [number]: { number } }?, string?)
+-- Bir bölgenin zemin MeshPart'ını kurar. UV: bölge ızgarasındaki köşe konumu (col/GRID, row/GRID); köşe
+-- kayması dokuyu en çok ~1 stud büker, bölge kenarında UV [0, 1] dışına çıkmaz. Dönüş: MeshPart, opak mı, hata.
+local function buildZoneMesh(def, corners: { Vector3 }): (MeshPart?, boolean, string?)
 	if not GROUND.MeshEnabled then
-		return nil, nil, nil, "MeshEnabled = false"
+		return nil, false, "MeshEnabled = false"
 	end
 	local okCreate, em = pcall(function()
 		return AssetService:CreateEditableMesh()
 	end)
 	if not okCreate then
-		return nil, nil, nil, "CreateEditableMesh error: " .. tostring(em)
+		return nil, false, "CreateEditableMesh error: " .. tostring(em)
 	elseif not em then
-		return nil, nil, nil, "editable memory budget exhausted"
+		return nil, false, "editable memory budget exhausted"
 	end
 	local mesh = em :: EditableMesh
-	local part: MeshPart? = nil
-	local colorIdsOf: { [number]: { number } } = {}
+	local origin = Vector3.zero
 	local ok, err = pcall(function()
-		-- G23b: motor köşeleri MeshPart'ın CFrame'ine göre olduğu gibi çizer (mesh'i ortalamaz). Köşeler bu
-		-- yüzden grubun sınır kutusu merkezine göre yerel yazılır ve parça o merkeze konur. Eskiden köşeler
-		-- dünya koordinatıyla yazılıyordu; 24 bölgelik tek mesh'in merkezi (0,0,0) olduğu için fark edilmedi,
-		-- 3 mesh'te (G23) zemin rengi öbeklerden 40–200 stud kaymış çiziliyordu.
+		-- G23b: motor köşeleri MeshPart'ın CFrame'ine göre olduğu gibi çizer; köşeler sınır kutusu
+		-- merkezine göre yerel yazılır ve parça o merkeze konur.
 		local minV, maxV = Vector3.one * math.huge, -Vector3.one * math.huge
-		for _, def in defs do
-			for _, l in cornersOf[def.Id] do
-				minV, maxV = minV:Min(l), maxV:Max(l)
-			end
+		for _, l in corners do
+			minV, maxV = minV:Min(l), maxV:Max(l)
 		end
-		local origin = (minV + maxV) / 2
+		origin = (minV + maxV) / 2
 		local W = GRID + 1
-		local n = TileCodec.TileCount
-		for _, def in defs do
-			local positions = cornersOf[def.Id]
-			local localPositions = table.create(#positions)
-			for k, l in positions do
-				localPositions[k] = l - origin
-			end
-			local vids = mesh:BatchAdd(Enum.MeshAttribute.Vertex, localPositions)
-
-			local gx0 = def.Cell.X * GameConfig.ZoneCellSize / TILE - GRID / 2
-			local gz0 = def.Cell.Y * GameConfig.ZoneCellSize / TILE - GRID / 2
-			local faces, normals, faceTile = {}, {}, {}
-			for row = 0, GRID - 1 do
-				for col = 0, GRID - 1 do
-					-- a(x0,z0) b(x0,z1) c(x1,z0) d(x1,z1); bu sıralar üstten bakınca önyüzü verir.
-					local a = row * W + col + 1
-					local b, c = a + W, a + 1
-					local d = b + 1
-					local flip = Random.new(GROUND.Seed * 7_919 + (gx0 + col) * 31_337 + (gz0 + row) * 1_013):NextInteger(0, 1) == 1
-					local tris = if flip then { { a, b, d }, { a, d, c } } else { { a, b, c }, { c, b, d } }
-					local tile = row * GRID + col + 1
-					for _, t in tris do
-						table.insert(faces, { vids[t[1]], vids[t[2]], vids[t[3]] })
-						local p1, p2, p3 = positions[t[1]], positions[t[2]], positions[t[3]]
-						table.insert(normals, (p2 - p1):Cross(p3 - p1).Unit)
-						table.insert(faceTile, tile)
-					end
+		local localPositions = table.create(#corners)
+		local uvs = table.create(#corners)
+		for k, l in corners do
+			localPositions[k] = l - origin
+			local row, col = (k - 1) // W, (k - 1) % W
+			uvs[k] = Vector2.new(col / GRID, row / GRID)
+		end
+		local vids = mesh:BatchAdd(Enum.MeshAttribute.Vertex, localPositions)
+		local uids = mesh:BatchAdd(Enum.MeshAttribute.UV, uvs)
+		local gx0 = def.Cell.X * GameConfig.ZoneCellSize / TILE - GRID / 2
+		local gz0 = def.Cell.Y * GameConfig.ZoneCellSize / TILE - GRID / 2
+		local faces, normals, faceUvs = {}, {}, {}
+		for row = 0, GRID - 1 do
+			for col = 0, GRID - 1 do
+				-- a(x0,z0) b(x0,z1) c(x1,z0) d(x1,z1); bu sıralar üstten bakınca önyüzü verir.
+				local a = row * W + col + 1
+				local b, c = a + W, a + 1
+				local d = b + 1
+				local flip = Random.new(GROUND.Seed * 7_919 + (gx0 + col) * 31_337 + (gz0 + row) * 1_013):NextInteger(0, 1) == 1
+				local tris = if flip then { { a, b, d }, { a, d, c } } else { { a, b, c }, { c, b, d } }
+				for _, t in tris do
+					table.insert(faces, { vids[t[1]], vids[t[2]], vids[t[3]] })
+					table.insert(faceUvs, { uids[t[1]], uids[t[2]], uids[t[3]] })
+					local p1, p2, p3 = corners[t[1]], corners[t[2]], corners[t[3]]
+					table.insert(normals, (p2 - p1):Cross(p3 - p1).Unit)
 				end
 			end
-			local fids = mesh:BatchAdd(Enum.MeshAttribute.Face, faces)
-			local nids = mesh:BatchAdd(Enum.MeshAttribute.Normal, normals)
-			local cids = mesh:BatchAdd(Enum.MeshAttribute.Color, table.create(n, GameConfig.SandColor), table.create(n, 1))
-			local nAttr, cAttr = table.create(#fids), table.create(#fids)
-			for f, _ in fids do
-				local nid, cid = nids[f], cids[faceTile[f]]
-				nAttr[f] = { nid, nid, nid }
-				cAttr[f] = { cid, cid, cid }
-			end
-			mesh:BatchSetFaceAttributes(fids, nAttr)
-			mesh:BatchSetFaceAttributes(fids, cAttr)
-			colorIdsOf[def.Id] = cids
 		end
+		local fids = mesh:BatchAdd(Enum.MeshAttribute.Face, faces)
+		local nids = mesh:BatchAdd(Enum.MeshAttribute.Normal, normals)
+		local nAttr = table.create(#fids)
+		for f, _ in fids do
+			local nid = nids[f]
+			nAttr[f] = { nid, nid, nid }
+		end
+		mesh:BatchSetFaceAttributes(fids, nAttr)
+		mesh:BatchSetFaceAttributes(fids, faceUvs)
 		mesh:RemoveUnused() -- AddFace'in otomatik oluşturduğu normal/renk/UV'ler
-
-		local p = AssetService:CreateMeshPartAsync(Content.fromObject(mesh), {
-			CollisionFidelity = Enum.CollisionFidelity.Box,
-			RenderFidelity = Enum.RenderFidelity.Precise,
-		})
-		p.CFrame = CFrame.new(origin)
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanTouch = false
-		p.CanQuery = false
-		p.CastShadow = false
-		p.Material = Enum.Material.SmoothPlastic
-		p.Color = WHITE -- köşe renkleri parça rengiyle çarpılır
-		part = p
 	end)
 	if not ok then
 		mesh:Destroy()
-		return nil, nil, nil, "mesh build error: " .. tostring(err)
+		return nil, false, "mesh build error: " .. tostring(err)
 	end
-	return part, mesh, colorIdsOf, nil
-end
-
--- Config'teki tüm bölgelerin zeminini kurar (haritanın replike olmasını beklemez).
-local function buildAllGrounds()
-	local t0 = os.clock()
-	groundFolder = Instance.new("Folder")
-	groundFolder.Name = "ZoneGround"
-	groundFolder.Parent = workspace
-	local perMesh = math.max(1, MESH_TRIANGLE_LIMIT // TRIS_PER_ZONE)
-	local cornersOf = {}
-	local groups = {}
-	for k, def in ZonesConfig.List do
-		cornersOf[def.Id] = buildCorners(def)
-		local g = (k - 1) // perMesh + 1
-		groups[g] = groups[g] or {}
-		table.insert(groups[g], def)
+	-- Opak içerik: editable bütçesini boşaltır. Olmazsa editable mesh'in kendisi kullanılır (bütçe yettiği kadar).
+	local content: Content? = nil
+	local opaque = false
+	local okConv, result, converted = pcall(function()
+		return AssetService:CreateDataModelContentAsync(Content.fromObject(mesh))
+	end)
+	if okConv and result == Enum.CreateContentResult.Success and converted then
+		content = converted
+		opaque = true
+	else
+		content = Content.fromObject(mesh)
 	end
-	for g, defs in groups do
-		local part, mesh, colorIdsOf, reason = buildGroundMesh(defs, cornersOf)
-		if part then
-			part.Name = "Ground" .. g
-			part.Parent = groundFolder
-		else
-			local ids = {}
-			for _, def in defs do
-				table.insert(ids, def.Id)
-			end
-			warn("[ZoneController] ground mesh failed, using fallback for zones", table.concat(ids, ","), "-", reason)
+	local okPart, part = pcall(function()
+		return AssetService:CreateMeshPartAsync(content :: Content, {
+			CollisionFidelity = Enum.CollisionFidelity.Box,
+			RenderFidelity = Enum.RenderFidelity.Precise,
+		})
+	end)
+	if opaque then
+		mesh:Destroy()
+	end
+	if not okPart or not part then
+		if not opaque then
+			mesh:Destroy()
 		end
-		for _, def in defs do
-			grounds[def.Id] = {
-				Mesh = mesh,
-				ColorIds = colorIdsOf and colorIdsOf[def.Id],
-				Corners = cornersOf[def.Id],
-				FailReason = reason,
-			}
-			if mesh then
-				ZoneController.Stats.MeshZones += 1
-			else
-				ZoneController.Stats.FallbackZones += 1
-			end
-		end
+		return nil, false, "mesh part error: " .. tostring(part)
 	end
-	ZoneController.Stats.BuildMs = (os.clock() - t0) * 1000
+	local p = part :: MeshPart
+	p.CFrame = CFrame.new(origin)
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Material = Enum.Material.SmoothPlastic
+	p.Color = WHITE -- doku rengi parça rengiyle çarpılır
+	return p, opaque, nil
 end
 
 -- Yedek zemin: bölge boyunca tek renkli düz bir parça. Rengi ilerlemeye göre kumdan çimene kayar.
@@ -425,28 +383,286 @@ local function buildFallbackGround(def): Part
 	return p
 end
 
--- Renk animasyonları tek bir Heartbeat bağlantısından yürür; iş yokken bağlantı kapanır.
-local steppers: { [(number) -> boolean]: boolean } = {}
-local stepConn: RBXScriptConnection? = nil
+-- Zemin dokusu (G39) --------------------------------------------------------
+-- Piksel rengi: hücre doluluklarının çift doğrusal yumuşatması (f) + periyodik gürültü. f + gürültü
+-- GrassFrom..GrassTo arasında ıslak kumdan çimene geçer: kenar yuvarlak, dalgalı ve yumuşak; kare görünmez.
+-- Gürültü bölge içi koordinatla ve bölge boyunda periyodiktir: tüm bölgelerde aynı desen, sınırda dikiş yok,
+-- ve kendi dokusu tamamen dolan bölge ortak çimen dokusuyla piksel piksel aynıdır (sessiz geçiş).
 
-local function startStepping(fn: (number) -> boolean)
-	steppers[fn] = true
-	if stepConn then
+local TEXCFG = GROUND.Texture
+local TEX = TEXCFG.Size
+local CELL = GameConfig.ZoneWaterCellSize
+local CGRID = CellCodec.GridSize
+local NCELLS = CellCodec.CellCount
+local ZONE = GameConfig.ZoneCellSize
+
+local function rgb(c: Color3): (number, number, number)
+	return c.R * 255, c.G * 255, c.B * 255
+end
+local SAND_R, SAND_G, SAND_B = rgb(GameConfig.SandColor)
+local WET_R, WET_G, WET_B = rgb(GameConfig.WetSandColor)
+local HINT_R, HINT_G, HINT_B = rgb(GameConfig.DryHint.Color)
+local DARK_R, DARK_G, DARK_B = rgb(TEXCFG.ToneDark)
+local LIGHT_R, LIGHT_G, LIGHT_B = rgb(TEXCFG.ToneLight)
+local WET_MIN = GameConfig.WetSandMinBlend
+local G_FROM, G_SPAN = TEXCFG.GrassFrom, TEXCFG.GrassTo - TEXCFG.GrassFrom
+local W_FROM, W_SPAN = TEXCFG.WetFrom, TEXCFG.WetTo - TEXCFG.WetFrom
+local EDGE = TEXCFG.EdgeNoise
+
+-- Periyodik değer gürültüsü (L kafes hücresi, bölge boyunda bir tur). Dönüş -1..1.
+local function periodicNoise(seed: number, L: number): (number, number) -> number
+	local lattice = table.create(L * L)
+	local r = Random.new(seed)
+	for k = 1, L * L do
+		lattice[k] = r:NextNumber(-1, 1)
+	end
+	return function(u: number, v: number): number -- u, v: 0..1 bölge içi
+		local x, y = u * L, v * L
+		local x0, y0 = math.floor(x), math.floor(y)
+		local tx, ty = x - x0, y - y0
+		tx, ty = tx * tx * (3 - 2 * tx), ty * ty * (3 - 2 * ty)
+		local xa, xb = x0 % L, (x0 + 1) % L
+		local ya, yb = y0 % L, (y0 + 1) % L
+		local a = lattice[ya * L + xa + 1]
+		local b = lattice[ya * L + xb + 1]
+		local c = lattice[yb * L + xa + 1]
+		local d = lattice[yb * L + xb + 1]
+		return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * ty
+	end
+end
+
+-- Piksel başına önceden hesaplanmış gürültü (TEX x TEX, tüm bölgeler ortak): kenar ve çimen tonu.
+local edgeNoise: { number } = table.create(TEX * TEX, 0)
+local toneNoise: { number } = table.create(TEX * TEX, 0)
+do
+	local n1 = periodicNoise(GROUND.Seed + 11, 16) -- 5 stud dalga
+	local n2 = periodicNoise(GROUND.Seed + 23, 40) -- 2 stud dalga
+	local n3 = periodicNoise(GROUND.Seed + 37, TEXCFG.ToneScale)
+	for py = 0, TEX - 1 do
+		local v = (py + 0.5) / TEX
+		for px = 0, TEX - 1 do
+			local u = (px + 0.5) / TEX
+			local k = py * TEX + px + 1
+			edgeNoise[k] = n1(u, v) * 0.65 + n2(u, v) * 0.35
+			toneNoise[k] = n3(u, v) * 0.5 + 0.5
+		end
+	end
+end
+
+local ONES = table.create(NCELLS, 1)
+local ZEROS = table.create(NCELLS, 0)
+
+-- Dokunun (x0..x1, y0..y1) piksel dikdörtgenini (dahil) yeniden çizer. res: doku boyu (TEX ya da LowSize).
+-- disp: hücre doluluğu (0..1), flash: hücre parlaması (0..1, nil = yok), hint: kuru yer ipucu rengi.
+local function renderRect(image: EditableImage, res: number, disp: { number }, flash: { number }?, hint: boolean, x0: number, y0: number, x1: number, y1: number)
+	local w, h = x1 - x0 + 1, y1 - y0 + 1
+	if w <= 0 or h <= 0 then
 		return
 	end
-	stepConn = RunService.Heartbeat:Connect(function()
-		local t0 = os.clock()
-		for f in steppers do
-			if not f(t0) then
-				steppers[f] = nil
+	local buf = buffer.create(w * h * 4)
+	local perCell = res * CELL / ZONE -- hücre başına piksel
+	local stride = TEX // res -- gürültü tablosunda adım
+	local dryR, dryG, dryB = SAND_R, SAND_G, SAND_B
+	if hint then
+		dryR, dryG, dryB = HINT_R, HINT_G, HINT_B
+	end
+	local flashAmt = GROUND.PopFlash
+	local o = 0
+	for py = y0, y1 do
+		local v = (py + 0.5) / perCell - 0.5
+		local r0 = math.floor(v)
+		local ty = v - r0
+		if r0 < 0 then
+			r0, ty = 0, 0
+		elseif r0 >= CGRID - 1 then
+			r0, ty = CGRID - 1, 0
+		end
+		local r1 = if r0 < CGRID - 1 then r0 + 1 else r0
+		local rowA, rowB = r0 * CGRID + 1, r1 * CGRID + 1
+		local ny = (py * stride + stride // 2) * TEX + 1
+		for px = x0, x1 do
+			local u = (px + 0.5) / perCell - 0.5
+			local c0 = math.floor(u)
+			local tx = u - c0
+			if c0 < 0 then
+				c0, tx = 0, 0
+			elseif c0 >= CGRID - 1 then
+				c0, tx = CGRID - 1, 0
 			end
+			local c1 = if c0 < CGRID - 1 then c0 + 1 else c0
+			local a, b = disp[rowA + c0], disp[rowA + c1]
+			local c, d = disp[rowB + c0], disp[rowB + c1]
+			local top = a + (b - a) * tx
+			local f = top + ((c + (d - c) * tx) - top) * ty
+			local nk = ny + px * stride + stride // 2
+			local en = edgeNoise[nk] * EDGE
+
+			-- kum -> ıslak kum (ıslaklık dolulukla koyulaşır)
+			local wt = (f + en * 0.5 - W_FROM) / W_SPAN
+			wt = if wt <= 0 then 0 elseif wt >= 1 then 1 else wt * wt * (3 - 2 * wt)
+			local shade = WET_MIN + (1 - WET_MIN) * math.min(f, 1)
+			local sr = dryR + ((SAND_R + (WET_R - SAND_R) * shade) - dryR) * wt
+			local sg = dryG + ((SAND_G + (WET_G - SAND_G) * shade) - dryG) * wt
+			local sb = dryB + ((SAND_B + (WET_B - SAND_B) * shade) - dryB) * wt
+
+			-- ıslak kum -> çimen
+			local gt = (f + en - G_FROM) / G_SPAN
+			gt = if gt <= 0 then 0 elseif gt >= 1 then 1 else gt * gt * (3 - 2 * gt)
+			local R, Gc, B = sr, sg, sb
+			if gt > 0 then
+				local tone = toneNoise[nk]
+				local gr = DARK_R + (LIGHT_R - DARK_R) * tone
+				local gg = DARK_G + (LIGHT_G - DARK_G) * tone
+				local gb = DARK_B + (LIGHT_B - DARK_B) * tone
+				if flash then
+					local fa, fb = flash[rowA + c0], flash[rowA + c1]
+					local fc, fd = flash[rowB + c0], flash[rowB + c1]
+					local ft = fa + (fb - fa) * tx
+					local fl = (ft + ((fc + (fd - fc) * tx) - ft) * ty) * flashAmt
+					if fl > 0 then
+						gr += (255 - gr) * fl
+						gg += (255 - gg) * fl
+						gb += (255 - gb) * fl
+					end
+				end
+				R = sr + (gr - sr) * gt
+				Gc = sg + (gg - sg) * gt
+				B = sb + (gb - sb) * gt
+			end
+			buffer.writeu8(buf, o, math.clamp(R, 0, 255))
+			buffer.writeu8(buf, o + 1, math.clamp(Gc, 0, 255))
+			buffer.writeu8(buf, o + 2, math.clamp(B, 0, 255))
+			buffer.writeu8(buf, o + 3, 255)
+			o += 4
+		end
+	end
+	image:WritePixelsBuffer(Vector2.new(x0, y0), Vector2.new(w, h), buf)
+end
+
+-- Ortak dokular: boş bölge (kum) ve tamamlanmış bölge (çimen). Bütçe yetmezse nil (parça düz renk alır).
+local sharedSand: EditableImage? = nil
+local sharedGrass: EditableImage? = nil
+local sandPixels: buffer? = nil -- ortak kum dokusunun pikselleri: yeni bölge dokusu bundan kopyalanarak başlar
+
+local function createImage(size: number): EditableImage?
+	local ok, img = pcall(function()
+		return AssetService:CreateEditableImage({ Size = Vector2.new(size, size) })
+	end)
+	if ok and img then
+		return img
+	end
+	return nil
+end
+
+local function buildSharedImages()
+	sharedSand = createImage(TEX)
+	if sharedSand then
+		renderRect(sharedSand, TEX, ZEROS, nil, false, 0, 0, TEX - 1, TEX - 1)
+		sandPixels = sharedSand:ReadPixelsBuffer(Vector2.zero, Vector2.new(TEX, TEX))
+	end
+	sharedGrass = createImage(TEX)
+	if sharedGrass then
+		renderRect(sharedGrass, TEX, ONES, nil, false, 0, 0, TEX - 1, TEX - 1)
+	end
+end
+
+-- Bölge zeminleri: [ZoneId] = { Part, Corners, FailReason }
+type Ground = { Part: MeshPart?, Corners: { Vector3 }, FailReason: string?, Opaque: boolean }
+local grounds: { [number]: Ground } = {}
+local groundFolder: Folder? = nil
+
+-- Config'teki tüm bölgelerin zeminini kurar (haritanın replike olmasını beklemez). Kameraya yakın bölgeler önce.
+local function buildAllGrounds()
+	local t0 = os.clock()
+	groundFolder = Instance.new("Folder")
+	groundFolder.Name = "ZoneGround"
+	groundFolder.Parent = workspace
+	buildSharedImages()
+	local order = table.clone(ZonesConfig.List)
+	local cam = workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else Vector3.zero
+	table.sort(order, function(a, b)
+		local da = (ZonesConfig.GetCenter(a) - camPos).Magnitude
+		local db = (ZonesConfig.GetCenter(b) - camPos).Magnitude
+		if da ~= db then
+			return da < db
+		end
+		return a.Id < b.Id
+	end)
+	local failed = {}
+	for k, def in order do
+		local corners = buildCorners(def)
+		local part, opaque, reason = buildZoneMesh(def, corners)
+		if part then
+			part.Name = "Ground_" .. def.Id
+			part.TextureContent = if sharedSand then Content.fromObject(sharedSand) else Content.none
+			if not sharedSand then
+				part.Color = GameConfig.SandColor
+			end
+			part.Parent = groundFolder
+			ZoneController.Stats.MeshZones += 1
+			if opaque then
+				ZoneController.Stats.OpaqueZones += 1
+			end
+		else
+			ZoneController.Stats.FallbackZones += 1
+			table.insert(failed, def.Id)
+		end
+		grounds[def.Id] = { Part = part, Corners = corners, FailReason = reason, Opaque = opaque }
+		if k % 4 == 0 then
+			task.wait() -- kurulum kareye yayılır
+		end
+	end
+	if #failed > 0 then
+		warn("[ZoneController] ground mesh failed, using fallback for zones", table.concat(failed, ","), "-", grounds[failed[1]].FailReason)
+	end
+	ZoneController.Stats.BuildMs = (os.clock() - t0) * 1000
+end
+
+-- Doku yazma zamanlayıcısı: bölgeler sıraya girer, bölge başına en çok WriteInterval'da bir; karede en çok
+-- MaxWritesPerFrame bölge ve FrameBudgetMs süre (G18b ruhu: her karede her şey yazılmaz).
+-- fn(now) -> (sürüyor mu, bu karede yazdı mı)
+local renderers: { [number]: (number) -> (boolean, boolean) } = {}
+local renderConn: RBXScriptConnection? = nil
+local renderQueue: { number } = {}
+
+local function startRendering(zoneId: number, fn: (number) -> (boolean, boolean))
+	if not renderers[zoneId] then
+		table.insert(renderQueue, zoneId)
+	end
+	renderers[zoneId] = fn
+	if renderConn then
+		return
+	end
+	renderConn = RunService.Heartbeat:Connect(function()
+		local t0 = os.clock()
+		local writes = 0
+		local n = #renderQueue
+		local k = 1
+		local budget = TEXCFG.FrameBudgetMs / 1000
+		while k <= n and writes < TEXCFG.MaxWritesPerFrame and os.clock() - t0 < budget do
+			local id = table.remove(renderQueue, 1) :: number
+			local fn = renderers[id]
+			local alive, wrote = false, false
+			if fn then
+				alive, wrote = fn(t0)
+			end
+			if alive then
+				table.insert(renderQueue, id) -- sırada sona
+			else
+				renderers[id] = nil
+			end
+			if wrote then
+				writes += 1
+			end
+			k += 1
 		end
 		local ms = (os.clock() - t0) * 1000
 		ZoneController.Stats.StepMs = ms
 		ZoneController.Stats.StepMaxMs = math.max(ZoneController.Stats.StepMaxMs, ms)
-		if next(steppers) == nil and stepConn then
-			stepConn:Disconnect()
-			stepConn = nil
+		if #renderQueue == 0 and renderConn then
+			renderConn:Disconnect()
+			renderConn = nil
 		end
 	end)
 end
@@ -559,41 +775,54 @@ local function setupZone(zone: Model)
 			return zone:GetAttribute("Completed") == true
 		end,
 	}
-	local n = TileCodec.TileCount
+	local n = NCELLS
 
-	-- Zemin: ortak yüzeydeki karo renkleri, yüzey yoksa yedek parça.
+	-- Zemin: bölgenin doku kaplı yüzeyi, yüzey yoksa yedek parça.
 	local ground = grounds[zoneId]
 	if not ground then
 		return
 	end
 	local corners = ground.Corners
-	local mesh, colorIds = ground.Mesh, ground.ColorIds
+	local groundPart = ground.Part
 	local fallbackPart: Part? = nil
-	if not mesh then
+	if not groundPart then
 		fallbackPart = buildFallbackGround(def)
 		fallbackPart.Parent = zone
 	end
 
-	-- Her karo için sabit çimen tonu, merkez (hesaplanan) ve yüzey yüksekliği (4 köşenin ortalaması).
-	local grass = table.create(n)
-	local tileX, tileZ, tileY = table.create(n), table.create(n), table.create(n)
-	for i = 1, n do
-		grass[i] = GameConfig.GrassColors[Random.new(zoneId * 1000 + i):NextInteger(1, #GameConfig.GrassColors)]
-		tileX[i], tileZ[i] = ZonesConfig.GetTileCenter(def, i)
-		local row, col = (i - 1) // GRID, (i - 1) % GRID
+	-- Yüzey yüksekliği: dünya (x, z) noktasının karo köşelerinden çift doğrusal yüksekliği (öbek, detay).
+	local x0 = def.Cell.X * ZONE - ZONE / 2
+	local z0 = def.Cell.Y * ZONE - ZONE / 2
+	local function surfaceY(x: number, z: number): number
+		local u = math.clamp((x - x0) / TILE, 0, GRID - 1e-6)
+		local v = math.clamp((z - z0) / TILE, 0, GRID - 1e-6)
+		local col, row = math.floor(u), math.floor(v)
+		local tx, tz = u - col, v - row
 		local a = row * (GRID + 1) + col + 1
-		tileY[i] = (corners[a].Y + corners[a + 1].Y + corners[a + GRID + 1].Y + corners[a + GRID + 2].Y) / 4
+		local ya, yb = corners[a].Y, corners[a + 1].Y
+		local yc, yd = corners[a + GRID + 1].Y, corners[a + GRID + 2].Y
+		local top = ya + (yb - ya) * tx
+		return top + ((yc + (yd - yc) * tx) - top) * tz
+	end
+	local cellX, cellZ = table.create(n), table.create(n)
+	for i = 1, n do
+		cellX[i], cellZ[i] = ZonesConfig.GetCellCenter(def, i)
 	end
 
-	-- Çimen öbekleri (G12): tohumlu seçim. Bölgenin karoları tohumlu rastgele sırayla dizilir,
-	-- ilk TileFraction × bütçe karo öbek, bunların bir kısmı ek çiçek alır. Seçim lekenin kenarına
-	-- bakmaz (kenar her dökümde kayar); bunun yerine öbekler karo sınırını aşar, her kenar düzensizleşir.
+	local levels = table.create(n, 0) -- sunucudan gelen seviye
+	local shown = table.create(n, -1) -- hedef seviye (-1 = henüz çizilmedi)
+	local disp = table.create(n, 0) -- dokuda görünen doluluk (0..1, animasyonlu)
+	local flash = table.create(n, 0) -- dolan hücrenin kısa parlaması (0..1)
+	local wetCount, fullCount = 0, 0 -- hedef seviyesi > 0 / dolu hücre sayısı
+
+	-- Çimen öbekleri (G12, G39): tohumlu hücre seçimi. Hücreler tohumlu rastgele sırayla dizilir, ilk
+	-- TileFraction × bütçe hücre öbek, bunların bir kısmı ek çiçek alır. Öbek hücre dolunca çıkar, konumu
+	-- hücre merkezinden hafif kaydırılır (kare düzeni görünmez).
 	local tcfg = GameConfig.Tufts
 	local tuftFolder = Instance.new("Folder")
 	tuftFolder.Name = "Tufts"
 	tuftFolder.Parent = zone
-	local tuftOf = {} -- [karo] = { Parts = {...}, Specs = {...} }
-	-- G23: kameraya uzak bölgede öbekler kurulmaz. Başlangıç durumu kameraya uzaklığa göre.
+	local tuftOf = {} -- [hücre] = { parçalar }
 	local zoneCenterPos = ZonesConfig.GetCenter(def)
 	local tuftsOn = true
 	do
@@ -603,7 +832,7 @@ local function setupZone(zone: Model)
 		end
 	end
 	local tuftEpoch = 0
-	local tuftPlan = {} -- [karo] = { hasFlower: boolean }
+	local tuftPlan = {} -- [hücre] = { hasFlower: boolean }
 	do
 		local order = table.create(n)
 		for i = 1, n do
@@ -614,27 +843,47 @@ local function setupZone(zone: Model)
 			local j = prng:NextInteger(1, i)
 			order[i], order[j] = order[j], order[i]
 		end
-		local tuftTiles = math.min(n, math.floor(tcfg.BudgetPerZone * tcfg.TileFraction))
-		local flowers = math.min(tcfg.BudgetPerZone - tuftTiles, math.floor(tuftTiles * tcfg.FlowerFraction))
-		for k = 1, tuftTiles do
+		local tuftCells = math.min(n, math.floor(tcfg.BudgetPerZone * tcfg.TileFraction))
+		local flowers = math.min(tcfg.BudgetPerZone - tuftCells, math.floor(tuftCells * tcfg.FlowerFraction))
+		for k = 1, tuftCells do
 			tuftPlan[order[k]] = { hasFlower = k <= flowers }
 		end
 	end
 
-	-- G33: kuru kumda seyrek taş / dal / kemik. Sadece kuru (seviye 0) karoda görünür, karo ıslanınca kalkar.
-	-- Tohumlu, istemcide, çarpışmasız ve sorgusuz (dökme / yerleştirme raycast'i görmez). Kameraya uzakta kurulmaz.
+	-- G33: kuru kumda seyrek taş / dal / kemik. Detayın durduğu noktanın yumuşatılmış doluluğu (dokuyla aynı
+	-- hesap) sıfırken görünür, iz değince kalkar. Tohumlu, istemcide, çarpışmasız ve sorgusuz. Uzakta kurulmaz.
 	local rcfg = GameConfig.Visuals.Rubble
+	type RubblePlan = { Kind: string, X: number, Z: number }
 	local rubbleOf: { [number]: BasePart } = {}
 	local rubbleOn = false
-	local rubblePlan = {} -- [karo] = "Rock" | "Stick" | "Bone"
+	local rubblePlan: { [number]: RubblePlan } = {} -- [hücre] = detay
 	do
 		local rprng = Random.new(zoneId * 6271 + 5)
+		local chance = rcfg.TileFraction * (CELL / TILE) ^ 2 -- yoğunluk G33 ile aynı
 		for i = 1, n do
-			if rprng:NextNumber() < rcfg.TileFraction then
+			if rprng:NextNumber() < chance then
 				local k = rprng:NextNumber()
-				rubblePlan[i] = if k < rcfg.BoneFraction then "Bone" elseif k < rcfg.BoneFraction + rcfg.StickFraction then "Stick" else "Rock"
+				local kind = if k < rcfg.BoneFraction then "Bone" elseif k < rcfg.BoneFraction + rcfg.StickFraction then "Stick" else "Rock"
+				local r = Random.new(zoneId * 50021 + i)
+				local half = CELL / 2
+				rubblePlan[i] = { Kind = kind, X = cellX[i] + r:NextNumber(-half, half), Z = cellZ[i] + r:NextNumber(-half, half) }
 			end
 		end
+	end
+	-- Detay noktasındaki hedef doluluk (yayın seviyelerinden, çift doğrusal): > 0 ise ıslak.
+	local function wetAt(x: number, z: number): boolean
+		local u = (x - x0) / CELL - 0.5
+		local v = (z - z0) / CELL - 0.5
+		local c0 = math.clamp(math.floor(u), 0, CGRID - 1)
+		local r0 = math.clamp(math.floor(v), 0, CGRID - 1)
+		for r = r0, math.min(r0 + 1, CGRID - 1) do
+			for c = c0, math.min(c0 + 1, CGRID - 1) do
+				if shown[r * CGRID + c + 1] > 0 then
+					return true
+				end
+			end
+		end
+		return false
 	end
 	local function removeRubble(i: number)
 		local p = rubbleOf[i]
@@ -644,13 +893,16 @@ local function setupZone(zone: Model)
 		end
 	end
 	local function addRubble(i: number)
-		local kind = rubblePlan[i]
-		if not kind or rubbleOf[i] or not rubbleOn or not rcfg.Enabled then
+		local plan = rubblePlan[i]
+		if not plan or rubbleOf[i] or not rubbleOn or not rcfg.Enabled then
 			return
 		end
-		local r = Random.new(zoneId * 50021 + i)
-		local half = TILE / 2 - 0.3
-		local pos = Vector3.new(tileX[i] + r:NextNumber(-half, half), tileY[i], tileZ[i] + r:NextNumber(-half, half))
+		if wetAt(plan.X, plan.Z) then
+			return
+		end
+		local kind = plan.Kind
+		local r = Random.new(zoneId * 50021 + i + 7)
+		local pos = Vector3.new(plan.X, surfaceY(plan.X, plan.Z), plan.Z)
 		local part = Instance.new("Part")
 		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
 		part.Material = Enum.Material.SmoothPlastic
@@ -678,6 +930,29 @@ local function setupZone(zone: Model)
 		part.Parent = tuftFolder
 		rubbleOf[i] = part
 	end
+	-- Değişen hücrelerin çevresindeki detayları yeniden değerlendirir.
+	local function updateRubbleNear(cells: { number })
+		if not rubbleOn then
+			return
+		end
+		local seen = {}
+		for _, i in cells do
+			local row, col = (i - 1) // CGRID, (i - 1) % CGRID
+			for r = math.max(row - 1, 0), math.min(row + 1, CGRID - 1) do
+				for c = math.max(col - 1, 0), math.min(col + 1, CGRID - 1) do
+					local j = r * CGRID + c + 1
+					if rubblePlan[j] and not seen[j] then
+						seen[j] = true
+						if wetAt(rubblePlan[j].X, rubblePlan[j].Z) then
+							removeRubble(j)
+						else
+							addRubble(j)
+						end
+					end
+				end
+			end
+		end
+	end
 
 	local function removeTuft(i: number)
 		local t = tuftOf[i]
@@ -696,8 +971,7 @@ local function setupZone(zone: Model)
 		end
 		local tp0 = os.clock()
 		local r = Random.new(zoneId * 100003 + i)
-		local reach = GameConfig.ZoneTileSize / 2 + tcfg.Overhang
-		local top = tileY[i]
+		local reach = CELL / 2 + tcfg.Overhang
 		local made = {}
 		local function spec(part: BasePart, size: Vector3, cf: CFrame)
 			if animated then
@@ -711,7 +985,7 @@ local function setupZone(zone: Model)
 			part.Parent = tuftFolder
 			table.insert(made, part)
 		end
-		local ox, oz = r:NextNumber(-reach, reach), r:NextNumber(-reach, reach)
+		local tx, tz = cellX[i] + r:NextNumber(-reach, reach), cellZ[i] + r:NextNumber(-reach, reach)
 		-- Öbek: basık, yarı gömülü low-poly top (çimen tümseği).
 		local w = r:NextNumber(tcfg.Size.Min, tcfg.Size.Max) * 1.3
 		local h = w * 0.6
@@ -721,8 +995,7 @@ local function setupZone(zone: Model)
 		blade.Anchored, blade.CanCollide, blade.CanTouch, blade.CanQuery, blade.CastShadow = true, false, false, false, false
 		blade.Material = Enum.Material.SmoothPlastic
 		blade.Color = tcfg.Colors[r:NextInteger(1, #tcfg.Colors)]
-		local center = Vector3.new(tileX[i] + ox, top + h * 0.25, tileZ[i] + oz)
-		spec(blade, Vector3.new(w, h, w), CFrame.new(center))
+		spec(blade, Vector3.new(w, h, w), CFrame.new(tx, surfaceY(tx, tz) + h * 0.25, tz))
 		if plan.hasFlower then
 			local fs = tcfg.FlowerSize
 			local bloom = Instance.new("Part")
@@ -731,19 +1004,15 @@ local function setupZone(zone: Model)
 			bloom.Anchored, bloom.CanCollide, bloom.CanTouch, bloom.CanQuery, bloom.CastShadow = true, false, false, false, false
 			bloom.Material = Enum.Material.SmoothPlastic
 			bloom.Color = GameConfig.FlowerColors[r:NextInteger(1, #GameConfig.FlowerColors)]
-			local fx, fz = tileX[i] + r:NextNumber(-reach, reach), tileZ[i] + r:NextNumber(-reach, reach)
-			spec(bloom, Vector3.new(fs, fs, fs), CFrame.new(fx, top + fs / 2 + 0.15, fz))
+			local fx, fz = cellX[i] + r:NextNumber(-reach, reach), cellZ[i] + r:NextNumber(-reach, reach)
+			spec(bloom, Vector3.new(fs, fs, fs), CFrame.new(fx, surfaceY(fx, fz) + fs / 2 + 0.15, fz))
 		end
 		tuftOf[i] = made
 		Prof.Tuft += os.clock() - tp0
 		Prof.Tufts += 1
 	end
 
-	local levels = table.create(n, 0) -- sunucudan gelen seviye
-	local shown = table.create(n, -1) -- çizilen (hedef) seviye (-1 = henüz çizilmedi)
-	local current = table.create(n, GameConfig.SandColor) -- yüzeyde şu an görünen renk
-
-	-- G25: kalan kuru yer ipucu. Bölge ilerlemesi DryHint.Threshold'u geçince kuru karolar ipucu rengindedir.
+	-- G25: kalan kuru yer ipucu. Bölge ilerlemesi DryHint.Threshold'u geçince kuru kum ipucu rengindedir.
 	local hintOn = false
 	local function wantHint(): boolean
 		if zone:GetAttribute("Completed") == true then
@@ -754,128 +1023,255 @@ local function setupZone(zone: Model)
 	end
 	hintOn = wantHint()
 
-	local function colorFor(i: number, level: number): Color3
-		if level <= 0 then
-			return if hintOn then GameConfig.DryHint.Color else GameConfig.SandColor
-		elseif level >= FULL then
-			return grass[i]
-		end
-		local min = GameConfig.WetSandMinBlend
-		local t = min + (1 - min) * TileCodec.LevelRatio(level)
-		return GameConfig.SandColor:Lerp(GameConfig.WetSandColor, t)
+	-- Doku: bölgenin kendi EditableImage'i (kısmi bölge) ya da ortak doku (boş / tamamlanmış).
+	local ownImage: EditableImage? = nil
+	local ownRes = TEX
+	local usingShared: EditableImage? | boolean = false -- hangi ortak doku takılı (false = hiçbiri)
+	-- Kirli dikdörtgen doku pikseli cinsindendir (dahil). Büyük çizim MaxPixelsPerWrite'lık şeritlere bölünür.
+	local dirtyX0, dirtyX1, dirtyY0, dirtyY1 = math.huge, -1, math.huge, -1
+	local attachWhenClean = false -- dokunun başlangıç pikselleri yoksa tamamı çizilince takılır
+	local flashing = 0 -- parlayan hücre sayısı
+
+	local function clearDirty()
+		dirtyX0, dirtyX1, dirtyY0, dirtyY1 = math.huge, -1, math.huge, -1
+	end
+	-- Hücrenin değişmesi, çift doğrusal yumuşatma yüzünden komşu hücre merkezlerine kadar pikselleri etkiler.
+	local function markDirty(i: number)
+		local row, col = (i - 1) // CGRID, (i - 1) % CGRID
+		local k = ownRes * CELL / ZONE
+		local x0 = math.max(math.floor((col - 0.5) * k - 0.5), 0)
+		local x1 = math.min(math.ceil((col + 1.5) * k - 0.5), ownRes - 1)
+		local y0 = math.max(math.floor((row - 0.5) * k - 0.5), 0)
+		local y1 = math.min(math.ceil((row + 1.5) * k - 0.5), ownRes - 1)
+		if x0 < dirtyX0 then dirtyX0 = x0 end
+		if x1 > dirtyX1 then dirtyX1 = x1 end
+		if y0 < dirtyY0 then dirtyY0 = y0 end
+		if y1 > dirtyY1 then dirtyY1 = y1 end
+	end
+	local function markAllDirty()
+		dirtyX0, dirtyX1, dirtyY0, dirtyY1 = 0, ownRes - 1, 0, ownRes - 1
 	end
 
-	-- Yüzeye yazılacak renkler bir kare boyunca toplanır, tek BatchSetValues ile yazılır.
-	-- Sadece değişen karoların renk ID'leri yazılır, mesh'in geri kalanına dokunulmaz.
-	local writeIds, writeColors = {}, {}
-	local function setColor(i: number, color: Color3)
-		current[i] = color
-		if colorIds then
-			table.insert(writeIds, colorIds[i])
-			table.insert(writeColors, color)
-		end
-	end
-	local function flush()
-		if #writeIds > 0 then
-			if mesh then
-				local t0 = os.clock()
-				mesh:BatchSetValues(writeIds, writeColors)
-				Prof.Flush += os.clock() - t0
-				Prof.Flushes += 1
-			end
-			table.clear(writeIds)
-			table.clear(writeColors)
-		end
-	end
-
-	-- Bekleyen / süren renk geçişleri: anim[i] = { Start, To, Flash, From? }.
-	-- Pop: dolan karo önce açık renge parlar, sonra çimen tonuna oturur (köşeler komşu karolarla
-	-- paylaşıldığı için yükseltme yerine renk kullanılır). Öbek aynı anda büyüyerek çıkar.
-	local anim: { [number]: { Start: number, To: Color3, Flash: boolean, From: Color3? } } = {}
+	-- Bekleyen / süren geçişler: anim[i] = { Start, From?, To, Flash }.
+	local anim: { [number]: { Start: number, From: number?, To: number, Flash: boolean } } = {}
 	local animCount = 0
 	local tweenTime = GameConfig.TileTweenTime
 
-	local function step(now: number): boolean
+	-- Parçanın dokusunu seçer: süren iş yoksa tamamlanmış bölge ortak çimen, hiç ıslak olmayan ve ipucusuz
+	-- bölge ortak kum dokusunu alır (kendi dokusu silinir, bellek boşalır); diğerleri kendi dokusunu.
+	local function wantShared(): EditableImage? | boolean
+		if animCount > 0 or flashing > 0 then
+			return false
+		end
+		if fullCount == n then
+			return sharedGrass or false
+		end
+		if wetCount == 0 and not hintOn then
+			return sharedSand or false
+		end
+		return false
+	end
+
+	local function applyTexture()
+		if not groundPart then
+			return
+		end
+		local shared = wantShared()
+		if shared then
+			if usingShared ~= shared then
+				usingShared = shared
+				groundPart.TextureContent = Content.fromObject(shared :: EditableImage)
+				groundPart.Color = WHITE
+			end
+			if ownImage then
+				ownImage:Destroy()
+				ownImage = nil
+				ZoneController.Stats.OwnImages -= 1
+			end
+			return
+		end
+		if not ownImage then
+			local fromSand = usingShared == sharedSand and sharedSand ~= nil and not hintOn
+			local img = createImage(TEX)
+			ownRes = TEX
+			if not img then
+				img = createImage(TEXCFG.LowSize)
+				ownRes = TEXCFG.LowSize
+				if img then
+					ZoneController.Stats.LowImages += 1
+				end
+			end
+			if img then
+				ownImage = img
+				ZoneController.Stats.OwnImages += 1
+				if ownRes == TEX and sandPixels then
+					-- Kum kopyasıyla başla (tek yerel kopya, hesap yok) ve hemen tak.
+					img:WritePixelsBuffer(Vector2.zero, Vector2.new(TEX, TEX), sandPixels :: buffer)
+					usingShared = nil
+					groundPart.TextureContent = Content.fromObject(img)
+					groundPart.Color = WHITE
+					attachWhenClean = false
+				else
+					attachWhenClean = true
+				end
+				if fromSand and not attachWhenClean then
+					-- Ortak kumdan geçiş: kuru hücreler zaten kum, sadece değişen hücreler çizilir.
+					clearDirty()
+					for i = 1, n do
+						if disp[i] > 0 or anim[i] then
+							markDirty(i)
+						end
+					end
+				else
+					markAllDirty()
+				end
+			else
+				-- Bütçe tamamen dolu: düz renk (ilerlemeye göre kum ya da çimen ortak dokusu).
+				local grassy = fullCount * 2 >= n
+				local fb = if grassy then sharedGrass else sharedSand
+				if fb and usingShared ~= fb then
+					usingShared = fb
+					groundPart.TextureContent = Content.fromObject(fb)
+				end
+				return
+			end
+		end
+	end
+
+	-- Kirli dikdörtgeni kendi dokusuna çizer; en çok MaxPixelsPerWrite piksellik bir şerit, kalanı kirli kalır.
+	local function renderDirty(): boolean
+		if dirtyX1 < 0 then
+			return false
+		end
+		if not ownImage then
+			clearDirty() -- ortak doku ya da düz renk: çizilecek kendi dokusu yok
+			return false
+		end
+		local tr0 = os.clock()
+		local x0, x1 = dirtyX0, dirtyX1
+		local y0 = dirtyY0
+		local rows = math.max(TEXCFG.MaxPixelsPerWrite // (x1 - x0 + 1), 1)
+		local y1 = math.min(dirtyY1, y0 + rows - 1)
+		if y1 >= dirtyY1 then
+			clearDirty()
+		else
+			dirtyY0 = y1 + 1
+		end
+		renderRect(ownImage, ownRes, disp, if flashing > 0 then flash else nil, hintOn, x0, y0, x1, y1)
+		if attachWhenClean and dirtyX1 < 0 and groundPart then
+			attachWhenClean = false
+			usingShared = nil -- kendi dokusu takılı
+			groundPart.TextureContent = Content.fromObject(ownImage)
+			groundPart.Color = WHITE
+		end
+		Prof.Flush += os.clock() - tr0
+		Prof.Flushes += 1
+		return true
+	end
+
+	-- Zamanlayıcının çağırdığı adım: animasyonları ilerletir, kirli bölgeyi çizer.
+	-- Dönüş: (iş sürüyor mu, bu karede yazdı mı). WriteInterval dolmadıysa yazmaz, sırada kalır.
+	local nextWrite = 0
+	local function step(now: number): (boolean, boolean)
+		if now < nextWrite then
+			return true, false
+		end
 		local ts0 = os.clock()
 		for i, a in anim do
 			if now >= a.Start then
 				local from = a.From
 				if not from then
-					from = current[i]
+					from = disp[i]
 					a.From = from
 					if a.Flash then
 						addTuft(i, true)
+						flashing += 1
 					end
 				end
 				local t = math.min((now - a.Start) / tweenTime, 1)
-				local color
+				disp[i] = (from :: number) + (a.To - (from :: number)) * easeOut(t)
 				if a.Flash then
-					local peak = a.To:Lerp(WHITE, GROUND.PopFlash)
-					color = if t < 0.4 then (from :: Color3):Lerp(peak, easeOut(t / 0.4)) else peak:Lerp(a.To, easeOut((t - 0.4) / 0.6))
-				else
-					color = (from :: Color3):Lerp(a.To, easeOut(t))
+					flash[i] = if t < 0.4 then t / 0.4 else 1 - (t - 0.4) / 0.6
 				end
-				setColor(i, color)
+				markDirty(i)
 				if t >= 1 then
+					disp[i] = a.To
+					if a.Flash then
+						flash[i] = 0
+						flashing -= 1
+					end
 					anim[i] = nil
 					animCount -= 1
 				end
 			end
 		end
-		flush()
+		applyTexture()
+		local wrote = renderDirty()
+		if animCount == 0 then
+			applyTexture() -- iş bitti: gerekiyorsa ortak dokuya geç
+		end
+		nextWrite = now + TEXCFG.WriteInterval
 		Prof.Step += os.clock() - ts0
-		return animCount > 0
+		return animCount > 0 or dirtyX1 >= 0, wrote
 	end
 
-	-- delay nil: anında boya (ilk çizim, kayıt yükleme, otomasyon). growTuft: dolan karonun öbeği büyüyerek çıkar.
+	local function kick()
+		startRendering(zoneId, step)
+	end
+
+	-- delay nil: anında (ilk çizim, kayıt yükleme, otomasyon). growTuft: dolan hücrenin öbeği büyüyerek çıkar.
 	local function paint(i: number, level: number, delay: number?, growTuft: boolean?)
-		local wasFull = shown[i] >= FULL
+		local old = shown[i]
+		local wasFull = old >= FULL
+		if old > 0 then wetCount -= 1 end
+		if wasFull then fullCount -= 1 end
 		shown[i] = level
+		if level > 0 then wetCount += 1 end
+		if level >= FULL then fullCount += 1 end
+		local ratio = CellCodec.LevelRatio(level)
 		if not delay then
 			if anim[i] then
+				if anim[i].Flash and anim[i].From then
+					flash[i] = 0
+					flashing -= 1
+				end
 				anim[i] = nil
 				animCount -= 1
 			end
-			setColor(i, colorFor(i, level))
+			disp[i] = ratio
+			markDirty(i)
 			if level >= FULL then
 				addTuft(i, growTuft == true)
 			else
 				removeTuft(i)
-			end
-			if level <= 0 then
-				addRubble(i)
-			else
-				removeRubble(i)
 			end
 			return
 		end
 		if level < FULL then
 			removeTuft(i)
 		end
-		if level > 0 then
-			removeRubble(i)
-		end
-		if not anim[i] then
+		if anim[i] then
+			if anim[i].Flash and anim[i].From then
+				flash[i] = 0
+				flashing -= 1
+				markDirty(i)
+			end
+		else
 			animCount += 1
 		end
-		anim[i] = { Start = os.clock() + delay, To = colorFor(i, level), Flash = level >= FULL and not wasFull }
-		startStepping(step)
+		anim[i] = { Start = os.clock() + delay, To = ratio, Flash = level >= FULL and not wasFull }
 	end
 
-	-- G25: eşik geçilince (veya geri inince) kuru karolar tek seferde yeniden boyanır. Süren animasyonlu
-	-- karolara dokunulmaz (hedef renkleri zaten seviyelerinden gelir). Mesh'e sadece bu anda yazılır.
+	-- G25: eşik geçilince (veya geri inince) kuru yerler tek seferde yeniden çizilir.
 	local function updateHint()
 		local want = wantHint()
 		if want == hintOn then
 			return
 		end
 		hintOn = want
-		for i = 1, n do
-			if shown[i] == 0 and not anim[i] then
-				setColor(i, colorFor(i, 0))
-			end
-		end
-		flush()
+		markAllDirty()
+		applyTexture()
+		kick()
 	end
 
 	-- Yedek zeminin rengi: ilerleme oranına göre kumdan çimene.
@@ -889,35 +1285,37 @@ local function setupZone(zone: Model)
 	end
 
 	-- G18b: sadece AttributeChanged'in bildirdiği parçalar çözülür ve karşılaştırılır.
-	-- allDirty: ilk çizim ve tamamlanma (tüm karolar). playerPour: bu yenilemede oyuncu dökümü var (PourSeq).
+	-- allDirty: ilk çizim ve tamamlanma (tüm hücreler). playerPour: bu yenilemede oyuncu dökümü var (PourSeq).
 	local dirty: { [number]: boolean } = {}
 	local allDirty = true
 	local playerPour = false
 	local zoneCenter = ZonesConfig.GetCenter(def)
+	-- G39: fırça izinin çizgi animasyonu. Önceki döküm noktası StrokeGap içindeyse yeni hücreler önceki
+	-- noktadan bu noktaya doğru PourTick boyunca sırayla belirir (iz fırça gibi akar).
+	local lastStroke: { X: number, Z: number, T: number }? = nil
 
 	-- Hedef seviyeleri sunucu attribute'larından okur ve farkları çizer.
-	-- Dalga sadece oyuncu dökümünde ve tamamlanmada oynar. Otomasyon karoları (G18b) dalgasız, anında
-	-- boyanır: paylaşılan mesh'e her karede renk yazmak motor tarafında pahalıdır (mesh yeniden yüklenir).
+	-- Animasyon sadece oyuncu dökümünde ve tamamlanmada. Otomasyon hücreleri (G18b) anında çizilir.
 	local function refresh(instant: boolean)
 		local t0 = os.clock()
 		local completed = zone:GetAttribute("Completed") == true
-		local tiles: { number }
+		local cells: { number }
 		if allDirty or completed then
-			tiles = table.create(n)
+			cells = table.create(n)
 			for i = 1, n do
-				tiles[i] = i
+				cells[i] = i
 			end
 			if not completed then
-				for k = 1, TileCodec.ChunkCount do
-					TileCodec.DecodeChunk(zone:GetAttribute(TileCodec.AttrNames[k]), k, levels)
+				for k = 1, CellCodec.ChunkCount do
+					CellCodec.DecodeChunk(zone:GetAttribute(CellCodec.AttrNames[k]), k, levels)
 				end
 			end
 		else
-			tiles = {}
+			cells = {}
 			for k in dirty do
-				TileCodec.DecodeChunk(zone:GetAttribute(TileCodec.AttrNames[k]), k, levels)
-				for _, i in TileCodec.ChunkTiles[k] do
-					table.insert(tiles, i)
+				CellCodec.DecodeChunk(zone:GetAttribute(CellCodec.AttrNames[k]), k, levels)
+				for _, i in CellCodec.ChunkCells[k] do
+					table.insert(cells, i)
 				end
 			end
 		end
@@ -935,34 +1333,55 @@ local function setupZone(zone: Model)
 		end
 
 		local changed = {}
-		local maxDist = 0
-		local dists = {}
-		for _, i in tiles do
+		for _, i in cells do
 			local target = if completed then FULL else levels[i]
 			if target ~= shown[i] then
 				table.insert(changed, i)
-				if animate then
-					local d = math.sqrt((tileX[i] - origin.X) ^ 2 + (tileZ[i] - origin.Z) ^ 2)
-					dists[i] = d
-					maxDist = math.max(maxDist, d)
-				end
 			end
 		end
 		local tp0 = os.clock()
-		for _, i in changed do
-			local target = if completed then FULL else levels[i]
-			local delay = nil
+		if #changed > 0 then
+			local delays: { [number]: number } = {}
 			if animate then
+				local ox, oz = origin.X, origin.Z
 				if completed then
 					-- Tamamlanma dalgası: son döküm noktasından tüm bölgeye.
-					delay = if maxDist > 0 then dists[i] / maxDist * GameConfig.CompleteWaveTime else 0
+					local maxDist = 0
+					for _, i in changed do
+						local d = math.sqrt((cellX[i] - ox) ^ 2 + (cellZ[i] - oz) ^ 2)
+						delays[i] = d
+						maxDist = math.max(maxDist, d)
+					end
+					for _, i in changed do
+						delays[i] = if maxDist > 0 then delays[i] / maxDist * GameConfig.CompleteWaveTime else 0
+					end
 				else
-					delay = math.min(dists[i] / GameConfig.TileWaveSpeed, GameConfig.PourWaveTime)
+					local now = os.clock()
+					local prev = lastStroke
+					if prev and now - prev.T <= GameConfig.PourBrush.StrokeGap and (prev.X ~= ox or prev.Z ~= oz) then
+						-- Fırça izi: hücre, önceki noktadan bu noktaya giden çizgide nerede ise o kadar gecikir.
+						local dx, dz = ox - prev.X, oz - prev.Z
+						local len2 = dx * dx + dz * dz
+						for _, i in changed do
+							local t = math.clamp(((cellX[i] - prev.X) * dx + (cellZ[i] - prev.Z) * dz) / len2, 0, 1)
+							delays[i] = t * GameConfig.PourTick
+						end
+					else
+						for _, i in changed do
+							local d = math.sqrt((cellX[i] - ox) ^ 2 + (cellZ[i] - oz) ^ 2)
+							delays[i] = math.min(d / GameConfig.TileWaveSpeed, GameConfig.PourWaveTime)
+						end
+					end
+					lastStroke = { X = ox, Z = oz, T = now }
 				end
 			end
-			paint(i, target, delay, growTufts)
+			for _, i in changed do
+				paint(i, if completed then FULL else levels[i], if animate then delays[i] else nil, growTufts)
+			end
+			updateRubbleNear(changed)
+			applyTexture()
+			kick()
 		end
-		flush()
 		local t1 = os.clock()
 		Prof.Paint += t1 - tp0
 		Prof.Refresh += t1 - t0
@@ -1014,6 +1433,8 @@ local function setupZone(zone: Model)
 
 	-- İlk çizim animasyonsuz
 	refresh(true)
+	applyTexture()
+	kick() -- ilk doku zamanlayıcıyla, şerit şerit (yüklemede takılma olmasın)
 	updateSign(true)
 	updateFallback()
 
@@ -1035,9 +1456,7 @@ local function setupZone(zone: Model)
 				return
 			end
 			for i in rubblePlan do
-				if shown[i] == 0 then
-					addRubble(i)
-				end
+				addRubble(i)
 			end
 		end,
 		IsOn = function()
@@ -1058,11 +1477,11 @@ local function setupZone(zone: Model)
 			local epoch = tuftEpoch
 			task.spawn(function()
 				local made = 0
-				for i = 1, n do
+				for i in tuftPlan do
 					if epoch ~= tuftEpoch then
 						return
 					end
-					if shown[i] >= FULL and tuftPlan[i] and not tuftOf[i] then
+					if shown[i] >= FULL and not tuftOf[i] then
 						addTuft(i, false)
 						made += 1
 						if made % GameConfig.Tufts.RebuildPerStep == 0 then
@@ -1143,9 +1562,9 @@ local function setupZone(zone: Model)
 		if attr == "Completed" then
 			allDirty = true
 			schedule()
-		elseif string.sub(attr, 1, 5) == "Tiles" then
+		elseif string.sub(attr, 1, 5) == "Cells" then
 			local k = tonumber(string.sub(attr, 6))
-			if k and TileCodec.ChunkTiles[k] then
+			if k and CellCodec.ChunkCells[k] then
 				dirty[k] = true
 			else
 				allDirty = true
@@ -1174,6 +1593,9 @@ function ZoneController:Start()
 				if folder and folder:GetAttribute("Profile") == true then
 					for key, value in Prof do
 						folder:SetAttribute("Prof_" .. key, value)
+					end
+					for key, value in ZoneController.Stats do
+						folder:SetAttribute("Stat_" .. key, value)
 					end
 				end
 			end

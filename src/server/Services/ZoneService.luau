@@ -1,5 +1,5 @@
--- ZoneService (G04, G10): bölge tespiti, karo bazlı su dağıtımı, tamamlanma, bonus, bitkiler.
--- Karo durumu sunucudadır; istemciye bölge attribute'larıyla (Tiles1..K, PourPoint) yayınlanır,
+-- ZoneService (G04, G10, G39): bölge tespiti, hücre bazlı su dağıtımı (fırça), tamamlanma, bonus, bitkiler.
+-- Hücre durumu sunucudadır; istemciye bölge attribute'larıyla (Cells1..K, PourPoint) yayınlanır,
 -- renkler istemcide çizilir (ZoneController).
 
 local Players = game:GetService("Players")
@@ -10,7 +10,7 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
-local TileCodec = require(Shared:WaitForChild("Util"):WaitForChild("TileCodec"))
+local CellCodec = require(Shared:WaitForChild("Util"):WaitForChild("CellCodec"))
 local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 
 local ZoneService = {}
@@ -334,49 +334,53 @@ local function buildPlants(zone: Model)
 end
 
 
--- Karo durumu (G10) ------------------------------------------------------
--- Sunucuda her bölge için karo başına doluluk oranı (0..1) tutulur: fill[Index].
--- Karo ihtiyacı q = Required / karoSayısı. Karodaki su = fill * q.
--- Progress tam sayıdır ve tek doğru kaynaktır (Leaves ile birebir); karolar ona göre tutarlı tutulur:
--- Σ fill * q = Progress (kayan nokta payıyla).
+-- Hücre durumu (G10, G39) ------------------------------------------------
+-- Sunucuda her bölge için hücre (2 stud, 40x40) başına doluluk oranı (0..1) tutulur: fill[Index].
+-- Hücre ihtiyacı q = Required / hücreSayısı. Hücredeki su = fill * q.
+-- Progress tam sayıdır ve tek doğru kaynaktır (Leaves ile birebir); hücreler ona göre tutarlı tutulur:
+-- Σ fill * q = Progress (+ oyuncu dökümünün kesri, kayan nokta payıyla).
 
 type ZoneState = {
 	Fill: { number },
-	X: { number }, -- karo merkezi dünya X
-	Z: { number }, -- karo merkezi dünya Z
+	X: { number }, -- hücre merkezi dünya X
+	Z: { number }, -- hücre merkezi dünya Z
 	Count: number,
-	-- G35b: oyuncu dökümünün karolara yazılmış ama Progress'e henüz sayılmamış kesirli suyu (0 <= Frac < 1).
-	-- Karolar her zaman Σ fill × q = Progress + Frac tutar. Kesir 1'i geçince Progress'e tam sayı eklenir ve
+	-- G35b: oyuncu dökümünün hücrelere yazılmış ama Progress'e henüz sayılmamış kesirli suyu (0 <= Frac < 1).
+	-- Hücreler her zaman Σ fill × q = Progress + Frac tutar. Kesir 1'i geçince Progress'e tam sayı eklenir ve
 	-- o anda döken oyuncunun kabından düşülür. Kayıtta tutulmaz (yüklemede normalize en çok 1 suyu geri alır).
 	Frac: number,
 }
 local zoneStates: { [Model]: ZoneState } = {}
 
 local WATER_EPS = 1e-7
-local POUR_EPS = 1e-4 -- G35b: bundan az boş yer "dolu leke" sayılır
+local POUR_EPS = 1e-4 -- G35b: bundan az boş yer "dolu" sayılır
+
+-- G39: oyuncunun son fırça noktası (kapsül için). Aynı bölgede ve PourBrush.StrokeGap içindeyse kullanılır.
+type LastBrush = { Zone: Model, X: number, Z: number, Time: number }
+local lastBrush: { [Player]: LastBrush } = {}
 
 local function getState(zone: Model): ZoneState?
 	local state = zoneStates[zone]
 	if state then
 		return state
 	end
-	-- G15: karo merkezleri haritadaki parçalardan değil, bölge tanımından hesaplanır.
+	-- G15: hücre merkezleri haritadaki parçalardan değil, bölge tanımından hesaplanır.
 	local id = zone:GetAttribute("ZoneId")
 	local def = id and ZonesConfig.ById[id]
 	if not def then
 		return nil
 	end
-	local n = TileCodec.TileCount
+	local n = CellCodec.CellCount
 	local xs, zs = table.create(n, 0), table.create(n, 0)
 	for index = 1, n do
-		xs[index], zs[index] = ZonesConfig.GetTileCenter(def, index)
+		xs[index], zs[index] = ZonesConfig.GetCellCenter(def, index)
 	end
 	state = { Fill = table.create(n, 0), X = xs, Z = zs, Count = n, Frac = 0 }
 	zoneStates[zone] = state
 	return state
 end
 
-local function tileNeed(zone: Model, state: ZoneState): number
+local function cellNeed(zone: Model, state: ZoneState): number
 	return (zone:GetAttribute("Required") :: number) / state.Count
 end
 
@@ -397,7 +401,7 @@ local function clampToZone(zone: Model, position: Vector3?): Vector3
 	return Vector3.new(world.X, 0, world.Z)
 end
 
--- Döküm noktasına radius içindeki karolarda kalan boş su yeri (G14).
+-- Döküm noktasına radius içindeki hücrelerde kalan boş su yeri (G14).
 local function freeInRadius(state: ZoneState, q: number, px: number, pz: number, radius: number): number
 	local r2 = radius * radius
 	local fill, xs, zs = state.Fill, state.X, state.Z
@@ -413,32 +417,45 @@ local function freeInRadius(state: ZoneState, q: number, px: number, pz: number,
 	return free
 end
 
--- Suyu noktaya en yakın dolmamış karolardan başlayarak dağıtır. Eşit mesafede küçük Index önce.
--- Sadece karo merkezi döküm noktasına radius içinde olan karolar aday olur (G14; oyuncu için PourRadius,
--- yarıçapsız otomasyon için math.huge, G17). Dönüş: değişen karo Index'leri.
--- G35b: spot verilirse (oyuncu dökümü) sadece bu karolar adaydır, yarıçap kullanılmaz.
-local function distribute(state: ZoneState, q: number, px: number, pz: number, amount: number, radius: number, spot: { number }?): { number }
+-- Suyu verilen sıradaki dolmamış hücrelere sırayla doldurur. Dönüş: değişen hücre Index'leri.
+local function fillInOrder(state: ZoneState, q: number, order: { number }, amount: number): { number }
+	local fill = state.Fill
+	local changed = {}
+	local remaining = amount
+	for _, i in order do
+		if remaining <= WATER_EPS then
+			break
+		end
+		if fill[i] < 1 then
+			local need = (1 - fill[i]) * q
+			if remaining >= need - WATER_EPS then
+				fill[i] = 1
+				remaining -= need
+			else
+				fill[i] += remaining / q
+				remaining = 0
+			end
+			table.insert(changed, i)
+		end
+	end
+	return changed
+end
+
+-- Suyu noktaya en yakın dolmamış hücrelerden başlayarak dağıtır. Eşit mesafede küçük Index önce.
+-- Sadece merkezi noktaya radius içinde olan hücreler aday olur (yarıçapsız otomasyon için math.huge).
+local function distributeNearest(state: ZoneState, q: number, px: number, pz: number, amount: number, radius: number): { number }
 	local fill, xs, zs = state.Fill, state.X, state.Z
 	local r2 = radius * radius
 	local dist: { [number]: number } = {}
 	local cand = {}
-	local function consider(i: number)
+	for i = 1, state.Count do
 		if fill[i] < 1 then
 			local dx, dz = xs[i] - px, zs[i] - pz
 			local d2 = dx * dx + dz * dz
-			if spot or d2 <= r2 then
+			if d2 <= r2 then
 				dist[i] = d2
 				table.insert(cand, i)
 			end
-		end
-	end
-	if spot then
-		for _, i in spot do
-			consider(i)
-		end
-	else
-		for i = 1, state.Count do
-			consider(i)
 		end
 	end
 	table.sort(cand, function(a, b)
@@ -448,33 +465,75 @@ local function distribute(state: ZoneState, q: number, px: number, pz: number, a
 		end
 		return a < b
 	end)
-	local changed = {}
+	return fillInOrder(state, q, cand, amount)
+end
+
+-- G39: fırça. Suyu fırça hücrelerine ağırlıklarıyla orantılı yazar (su doldurma: dolan hücrenin fazlası
+-- kalanlara ağırlıkla dağılır). Merkez hücrelerin ağırlığı büyük olduğu için merkez önce dolar.
+-- amount, hücrelerdeki boş yeri geçmemelidir (AddWater böyle çağırır); geçerse fazlası yazılmaz.
+-- Dönüş: değişen hücre Index'leri.
+local function fillWeighted(state: ZoneState, q: number, cells: { number }, weights: { number }, amount: number): { number }
+	local fill = state.Fill
+	local active = {}
+	for k, i in cells do
+		if fill[i] < 1 then
+			table.insert(active, k)
+		end
+	end
+	local touched: { [number]: boolean } = {}
 	local remaining = amount
-	for _, i in cand do
-		if remaining <= WATER_EPS then
-			break
+	while remaining > WATER_EPS and #active > 0 do
+		local wsum = 0
+		for _, k in active do
+			wsum += weights[k]
 		end
-		local need = (1 - fill[i]) * q
-		if remaining >= need - WATER_EPS then
-			fill[i] = 1
-			remaining -= need
-		else
-			fill[i] += remaining / q
+		local scale = remaining / wsum
+		local capped = false
+		for _, k in active do
+			if weights[k] * scale >= (1 - fill[cells[k]]) * q - WATER_EPS then
+				capped = true
+				break
+			end
+		end
+		if not capped then
+			for _, k in active do
+				local i = cells[k]
+				fill[i] = math.min(fill[i] + weights[k] * scale / q, 1)
+				touched[i] = true
+			end
 			remaining = 0
+		else
+			-- Bu paylaşımda taşacak hücreler doldurulur, kalan su öbürlerine yeniden paylaşılır.
+			local rest = {}
+			for _, k in active do
+				local i = cells[k]
+				local room = (1 - fill[i]) * q
+				if weights[k] * scale >= room - WATER_EPS then
+					fill[i] = 1
+					remaining -= room
+					touched[i] = true
+				else
+					table.insert(rest, k)
+				end
+			end
+			active = rest
 		end
+	end
+	local changed = {}
+	for i in touched do
 		table.insert(changed, i)
 	end
 	return changed
 end
 
--- Karoları Progress ile tutarlı hale getirir (kayıt yükleme, göç, Required değişimi, kuantalama payı).
--- Fazla su: en az dolu karolardan geri alınır (eşitlikte büyük Index önce), yani lekeler kenardan küçülür.
--- Eksik su: önce kısmi karolar (en dolu önce), sonra kuru karolar ıslak karolara ızgara mesafesine göre
--- (hiç ıslak karo yoksa bölge merkezine uzaklığa göre) doldurulur, yani lekeler büyür.
+-- Hücreleri Progress ile tutarlı hale getirir (kayıt yükleme, göç, Required değişimi, kuantalama payı).
+-- Fazla su: en az dolu hücrelerden geri alınır (eşitlikte büyük Index önce), yani izler kenardan incelir.
+-- Eksik su: önce kısmi hücreler (en dolu önce), sonra kuru hücreler ıslak hücrelere ızgara mesafesine göre
+-- (hiç ıslak hücre yoksa bölge merkezine uzaklığa göre) doldurulur, yani izler genişler.
 local function normalize(zone: Model, state: ZoneState, progress: number)
 	state.Frac = 0
 	local fill, n = state.Fill, state.Count
-	local q = tileNeed(zone, state)
+	local q = cellNeed(zone, state)
 	local sum = 0
 	for i = 1, n do
 		fill[i] = math.clamp(fill[i], 0, 1)
@@ -515,8 +574,8 @@ local function normalize(zone: Model, state: ZoneState, progress: number)
 		return
 	end
 
-	-- Eksik su: kuru karolar için ıslak karolardan BFS (4 komşu) mesafesi.
-	local G = TileCodec.GridSize
+	-- Eksik su: kuru hücreler için ıslak hücrelerden BFS (4 komşu) mesafesi.
+	local G = CellCodec.GridSize
 	local step = table.create(n, math.huge)
 	local queue = {}
 	for i = 1, n do
@@ -569,35 +628,22 @@ local function normalize(zone: Model, state: ZoneState, progress: number)
 		end
 		return a < b
 	end)
-	local missing = delta
-	for _, i in order do
-		if missing <= WATER_EPS then
-			break
-		end
-		local need = (1 - fill[i]) * q
-		if missing >= need - WATER_EPS then
-			fill[i] = 1
-			missing -= need
-		else
-			fill[i] += missing / q
-			missing = 0
-		end
-	end
+	fillInOrder(state, q, order, delta)
 end
 
--- Karo durumunu bölge attribute'larına yazar. chunks nil ise tüm parçalar.
+-- Hücre durumunu bölge attribute'larına yazar. chunks nil ise tüm parçalar.
 -- Tamamlanmış bölgede parça attribute'ları silinir (istemci Completed'ı tam yeşil sayar).
-local function publishTiles(zone: Model, state: ZoneState, chunks: { [number]: boolean }?)
+local function publishCells(zone: Model, state: ZoneState, chunks: { [number]: boolean }?)
 	local completed = zone:GetAttribute("Completed") == true
-	for k = 1, TileCodec.ChunkCount do
+	for k = 1, CellCodec.ChunkCount do
 		if not chunks or chunks[k] then
-			local text = if completed then nil else TileCodec.EncodeChunk(state.Fill, k)
-			zone:SetAttribute(TileCodec.AttrNames[k], text)
+			local text = if completed then nil else CellCodec.EncodeChunk(state.Fill, k)
+			zone:SetAttribute(CellCodec.AttrNames[k], text)
 		end
 	end
 end
 
--- G18b: otomasyon suyunun henüz yayınlanmamış karo parçaları. Veri (karolar, Progress, kayıt) hemen
+-- G18b: otomasyon suyunun henüz yayınlanmamış hücre parçaları. Veri (hücreler, Progress, kayıt) hemen
 -- güncellenir; parça attribute'ları bölge başına en çok GameConfig.AutoPublishInterval'da bir yazılır.
 -- Oyuncu dökümü ve tamamlanma bekleyenleri hemen yayınlar.
 type PendingPublish = { Chunks: { [number]: boolean }, Point: Vector3 }
@@ -613,8 +659,8 @@ local function flushPending(zone: Model, pending: PendingPublish)
 	end
 	local state = getState(zone)
 	if state then
-		zone:SetAttribute("PourPoint", pending.Point) -- istemci: otomasyon karoları dalgasız çizilir
-		publishTiles(zone, state, pending.Chunks)
+		zone:SetAttribute("PourPoint", pending.Point) -- istemci: otomasyon hücreleri dalgasız çizilir
+		publishCells(zone, state, pending.Chunks)
 	end
 end
 
@@ -633,7 +679,7 @@ local function completeZone(zone: Model, giveBonus: boolean)
 	local state = getState(zone)
 	if state then
 		fillAll(state)
-		publishTiles(zone, state, nil)
+		publishCells(zone, state, nil)
 	end
 	buildPlants(zone)
 
@@ -664,9 +710,10 @@ local function applyConfigRequired()
 	end
 end
 
--- Kayıtlı ilerlemeyi ve karoları bölgelere yükler (yoksa kayıt sıfırın üstüne yazılırdı).
--- Göç: karo verisi olmayan kayıtta Progress kadar su bölge merkezinden dışa dağıtılmış sayılır.
--- Required değişmişse karolar normalize ile Progress'e uydurulur, Progress hedefe kısılır.
+-- Kayıtlı ilerlemeyi ve hücreleri bölgelere yükler (yoksa kayıt sıfırın üstüne yazılırdı).
+-- Göç: hücre verisi olmayan kayıtta Progress kadar su bölge merkezinden dışa dağıtılmış sayılır.
+-- G39: v3 karo metni (Tiles) DataService'te hücrelere çevrilir; burada kalmışsa da çevrilir.
+-- Required değişmişse hücreler normalize ile Progress'e uydurulur, Progress hedefe kısılır.
 local function restoreFromDesert(desertData)
 	local folder = getZonesFolder()
 	if not folder or type(desertData) ~= "table" then
@@ -688,7 +735,7 @@ local function restoreFromDesert(desertData)
 				progress = target
 				fillAll(state)
 			else
-				local loaded = TileCodec.DecodeSave(saved.Tiles)
+				local loaded = CellCodec.DecodeSave(saved.Cells) or CellCodec.TilesV3ToCells(saved.Tiles)
 				for i = 1, state.Count do
 					state.Fill[i] = if loaded then loaded[i] else 0
 				end
@@ -696,14 +743,15 @@ local function restoreFromDesert(desertData)
 			end
 			zone:SetAttribute("Progress", progress)
 			zone:SetAttribute("Completed", completed)
-			publishTiles(zone, state, nil)
+			publishCells(zone, state, nil)
 
 			-- Göç / düzeltme sonucunu çöl verisine geri yaz.
-			local tiles = if completed or progress == 0 then "" else TileCodec.EncodeSave(state.Fill)
-			if saved.Progress ~= progress or saved.Completed ~= completed or saved.Tiles ~= tiles then
+			local cells = if completed or progress == 0 then "" else CellCodec.EncodeSave(state.Fill)
+			if saved.Progress ~= progress or saved.Completed ~= completed or saved.Cells ~= cells or saved.Tiles ~= nil then
 				saved.Progress = progress
 				saved.Completed = completed
-				saved.Tiles = tiles
+				saved.Cells = cells
+				saved.Tiles = nil
 				DataService:MarkDesertDirty()
 			end
 		end
@@ -743,16 +791,14 @@ function ZoneService:GetZoneAt(position: Vector3): Model?
 	return best
 end
 
--- Kabul edilmiş suyu karolara dağıtır, çöl verisine yazar, yayınlar ve gerekirse bölgeyi tamamlar.
+-- Hücrelere yazılmış suyu (changed) çöl verisine yazar, yayınlar ve gerekirse bölgeyi tamamlar.
 -- splash = true: oyuncu dökümü. PourAmount / PourSeq de yazılır (istemci sıçrama + ıslak disk oynatır),
--- karolar bekleyen otomasyon parçalarıyla birlikte hemen yayınlanır.
--- splash = false: otomasyon. Karo yayını ertelenir (G18b, AutoPublishInterval); tamamlanma yine hemen.
--- G35b: water = karolara yazılan su (oyuncu dökümünde kesirli olabilir), accepted = Progress'e eklenen tam sayı.
--- spot: oyuncu dökümünün lekesi (verilirse su sadece bu karolara gider).
-local function applyWater(zone: Model, state: ZoneState, q: number, point: Vector3, accepted: number, radius: number, splash: boolean, water: number?, spot: { number }?)
+-- hücreler bekleyen otomasyon parçalarıyla birlikte hemen yayınlanır.
+-- splash = false: otomasyon. Hücre yayını ertelenir (G18b, AutoPublishInterval); tamamlanma yine hemen.
+-- G35b: water = hücrelere yazılan su (oyuncu dökümünde kesirli olabilir), accepted = Progress'e eklenen tam sayı.
+local function applyWater(zone: Model, state: ZoneState, point: Vector3, accepted: number, splash: boolean, changed: { number }, water: number?)
 	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
-	local changed = distribute(state, q, point.X, point.Z, water or accepted, radius, spot)
 	progress += accepted
 	local completed = progress >= target
 
@@ -763,13 +809,14 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 	if saved then
 		saved.Progress = progress
 		saved.Completed = completed
-		saved.Tiles = if completed then "" else TileCodec.EncodeSave(state.Fill)
+		saved.Cells = if completed then "" else CellCodec.EncodeSave(state.Fill)
+		saved.Tiles = nil
 		DataService:MarkDesertDirty()
 	end
 
 	local chunks = {}
 	for _, i in changed do
-		chunks[TileCodec.ChunkOf[i]] = true
+		chunks[CellCodec.ChunkOf[i]] = true
 	end
 	if splash or completed then
 		-- Yayın: önce döküm noktası (istemci dalgayı buradan başlatır), sonra değişen parçalar.
@@ -786,7 +833,7 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 					chunks[k] = true
 				end
 			end
-			publishTiles(zone, state, chunks)
+			publishCells(zone, state, chunks)
 		end
 	else
 		-- Otomasyon: parçalar birikir, ilk bekleyen değişiklikten AutoPublishInterval sonra tek seferde yayınlanır.
@@ -810,32 +857,36 @@ local function applyWater(zone: Model, state: ZoneState, q: number, point: Vecto
 	end
 end
 
--- G35b: nişan noktasının lekesi (ZonesConfig.GetSpotTiles) ve lekede kalan boş su yeri.
-function ZoneService:GetSpot(zone: Model, point: Vector3): ({ number }?, number)
-	local id = zone and zone:GetAttribute("ZoneId")
-	local def = id and ZonesConfig.ById[id]
-	local state = def and getState(zone)
-	if not def or not state then
-		return nil, 0
+-- G39: oyuncunun fırçası. Bu istekteki nokta ile oyuncunun son noktası (aynı bölge, StrokeGap içinde,
+-- StrokeMaxLength'ten kısa) arasındaki kapsül; yoksa noktadaki daire. Son nokta her geçerli istekte yenilenir
+-- (dolu yerde de), böylece iz dolu yerden geçerken de kopmaz.
+local function brushFor(zone: Model, def: ZonesConfig.Zone, player: Player?, point: Vector3): ({ number }, { number })
+	local ax, az = point.X, point.Z
+	local now = os.clock()
+	if player then
+		local prev = lastBrush[player]
+		local brush = GameConfig.PourBrush
+		if prev and prev.Zone == zone and now - prev.Time <= brush.StrokeGap then
+			local dx, dz = point.X - prev.X, point.Z - prev.Z
+			if dx * dx + dz * dz <= brush.StrokeMaxLength * brush.StrokeMaxLength then
+				ax, az = prev.X, prev.Z
+			end
+		end
+		lastBrush[player] = { Zone = zone, X = point.X, Z = point.Z, Time = now }
 	end
-	local spot = ZonesConfig.GetSpotTiles(def, point.X, point.Z)
-	local q = tileNeed(zone, state)
-	local free = 0
-	for _, i in spot do
-		free += (1 - state.Fill[i]) * q
-	end
-	return spot, math.max(free, 0)
+	return ZonesConfig.GetBrushCells(def, ax, az, point.X, point.Z)
 end
 
--- Oyuncu dökümü (G35b): su sadece nişan noktasının 8x8 lekesine (PourSpotTiles x PourSpotTiles karo) gider,
--- yana yayılmaz. position: sunucuda doğrulanmış nişan noktası; bölge dışındaysa içine sıkıştırılır.
+-- Oyuncu dökümü (G35b, G39): su sadece nişan noktasındaki fırçaya (PourBrush.Diameter çaplı daire; nişan
+-- kaydıysa önceki noktadan bu noktaya kapsül) gider, yana yayılmaz. position: sunucuda doğrulanmış nişan
+-- noktası; bölge dışındaysa içine sıkıştırılır.
 -- flow: bu istekte akabilecek en çok su (kesirli, oyuncunun birikmiş hakkı).
 -- waterAvail: oyuncunun kabındaki tam sayı su (>= 1). Kaptan düşülecek tam sayı bunu geçmez.
--- Lekeye flow'dan, lekedeki boş yerden ve hedeften fazlası yazılmaz. Yazılan su önce bölgenin kesirli
+-- Fırçaya flow'dan, fırçadaki boş yerden ve hedeften fazlası yazılmaz. Yazılan su önce bölgenin kesirli
 -- birikimine (state.Frac) eklenir; 1'i geçen kısım Progress'e tam sayı olarak eklenir ve "charged" olarak
 -- döner (kaptan düşülecek su = verilecek Leaves). Böylece kesirden bedava su ya da Leaves çıkmaz.
--- Dönüş: charged (tam sayı), poured (lekeye yazılan su), kullanılan nokta, 0 yazımda neden:
--- "Full" (leke dolu ya da bölge bitti; uyarı yok), "Invalid".
+-- Dönüş: charged (tam sayı), poured (fırçaya yazılan su), kullanılan nokta, 0 yazımda neden:
+-- "Full" (fırça yeri dolu ya da bölge bitti; uyarı yok), "Invalid".
 function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, player: Player, position: Vector3?): (number, number, Vector3?, string?)
 	if
 		type(flow) ~= "number"
@@ -843,6 +894,7 @@ function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, pla
 		or flow <= 0
 		or flow == math.huge
 		or type(waterAvail) ~= "number"
+		or waterAvail ~= waterAvail
 		or waterAvail < 1
 		or not zone
 		or not zone.Parent
@@ -850,22 +902,26 @@ function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, pla
 		return 0, 0, nil, "Invalid"
 	end
 	local point = clampToZone(zone, position)
+	local id = zone:GetAttribute("ZoneId")
+	local def = id and ZonesConfig.ById[id]
+	local state = def and getState(zone)
+	if not def or not state then
+		return 0, 0, nil, "Invalid"
+	end
+	local cells, weights = brushFor(zone, def, if typeof(player) == "Instance" then player else nil, point)
 	if zone:GetAttribute("Completed") then
 		return 0, 0, point, "Full"
-	end
-	local state = getState(zone)
-	if not state then
-		return 0, 0, nil, "Invalid"
 	end
 	local target = targetOf(zone)
 	local progress = zone:GetAttribute("Progress") :: number
 	local frac = state.Frac
-	local spot, free = ZoneService:GetSpot(zone, point)
-	if not spot then
-		return 0, 0, nil, "Invalid"
+	local q = cellNeed(zone, state)
+	local free = 0
+	for _, i in cells do
+		free += (1 - state.Fill[i]) * q
 	end
-	-- Yazılacak su: hak, lekedeki boş yer, hedefe kalan, kaptaki tam su (kesirle birlikte) ile sınırlı.
-	local poured = math.min(flow, free, target - progress - frac, math.floor(waterAvail) - frac)
+	-- Yazılacak su: hak, fırçadaki boş yer, hedefe kalan, kaptaki tam su (kesirle birlikte) ile sınırlı.
+	local poured = math.min(flow, math.max(free, 0), target - progress - frac, math.floor(waterAvail) - frac)
 	if poured <= POUR_EPS then
 		return 0, 0, point, "Full"
 	end
@@ -873,19 +929,16 @@ function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, pla
 	local charged = math.floor(frac + 1e-6)
 	frac = math.max(frac - charged, 0)
 	state.Frac = frac
-	local q = tileNeed(zone, state)
-	applyWater(zone, state, q, point, charged, 0, true, poured, spot)
+	local changed = fillWeighted(state, q, cells, weights, poured)
+	applyWater(zone, state, point, charged, true, changed, poured)
 	return charged, poured, point
 end
 
--- Otomasyon suyu (G17): pompa, fıskiye (useRadius = false) ve deve (useRadius = true).
--- origin: yapının konumu; bölge dışındaysa bölge kutusuna sıkıştırılır (fıskiye komşu bölgeye sınırdan döker).
--- useRadius = false: su origin'den en yakın kuru karolara gider, yarıçap sınırı yok (NoDrySand olmaz).
--- useRadius = true: AddWater ile aynı PourRadius kuralı.
--- Hedef, tamamlanma ve bonus AddWater ile aynıdır. Leaves VERMEZ ve TotalPoured'a dokunmaz:
--- ödülü çağıran işleyici StructureService:AwardAll(accepted) ile verir.
--- Efekt: PourSeq / PourAmount yazılmaz (her tick'te sıçrama ve ıslak disk çıkmaz). G18b: karo parçaları ve
--- PourPoint bölge başına en çok AutoPublishInterval'da bir yayınlanır, Progress ve kayıt hemen güncellenir.
+-- Otomasyon suyu (G17): hiçbir yerden çağrılmıyor (G17 kalıntısı, PLAN 5.5.22); hücrelerle çalışacak
+-- şekilde korunur. origin: yapının konumu; bölge dışındaysa bölge kutusuna sıkıştırılır.
+-- useRadius = false: su origin'den en yakın kuru hücrelere gider, yarıçap sınırı yok.
+-- useRadius = true: PourRadius içindeki hücreler.
+-- Hedef, tamamlanma ve bonus AddWater ile aynıdır. Leaves VERMEZ ve TotalPoured'a dokunmaz.
 -- Dönüş: kabul edilen su (tam sayı) ve 0 kabulde ret nedeni ("ZoneComplete", "NoDrySand", "Invalid").
 function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, useRadius: boolean): (number, string?)
 	if
@@ -911,7 +964,7 @@ function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, 
 		return 0, "ZoneComplete"
 	end
 	local point = clampToZone(zone, if typeof(origin) == "Vector3" then origin else nil)
-	local q = tileNeed(zone, state)
+	local q = cellNeed(zone, state)
 	local accepted = math.min(math.floor(amount), target - progress)
 	local radius = math.huge
 	if useRadius == true then
@@ -925,7 +978,8 @@ function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, 
 	if accepted <= 0 then
 		return 0, "ZoneComplete"
 	end
-	applyWater(zone, state, q, point, accepted, radius, false)
+	local changed = distributeNearest(state, q, point.X, point.Z, accepted, radius)
+	applyWater(zone, state, point, accepted, false, changed)
 	return accepted
 end
 
@@ -950,8 +1004,77 @@ function ZoneService:ClearPlantsAround(x: number, z: number, radius: number): nu
 	return removed
 end
 
+-- G39: daire sulamanın sıralı hücre listesi önbelleği. Yapılar yerinde durduğu için (merkez, yarıçap) aynı
+-- kalır; dairedeki hücreler merkeze uzaklığa göre bir kez sıralanır (her tikte binlerce hücre sıralanmaz).
+type AreaCand = { Id: number, I: number }
+type AreaPlan = { Ids: { number }, Cand: { AreaCand }, Order: { [number]: { number } } }
+local areaPlans: { [string]: AreaPlan } = {}
+local areaPlanCount = 0
+local AREA_PLAN_LIMIT = 64 -- teknik: önbellek bundan büyürse temizlenir (yapılar taşınınca eski anahtarlar birikmesin)
+
+local function getAreaPlan(cx: number, cz: number, radius: number): AreaPlan
+	local key = string.format("%.3f:%.3f:%.3f", cx, cz, radius)
+	local plan = areaPlans[key]
+	if plan then
+		return plan
+	end
+	local r2 = radius * radius
+	local half = GameConfig.ZoneCellSize / 2
+	type Raw = { Id: number, I: number, D: number }
+	local raw: { Raw } = {}
+	local ids = {}
+	for _, def in ZonesConfig.List do
+		local zc = ZonesConfig.GetCenter(def)
+		local ox = math.max(math.abs(cx - zc.X) - half, 0)
+		local oz = math.max(math.abs(cz - zc.Z) - half, 0)
+		if ox * ox + oz * oz <= r2 then
+			local any = false
+			for i = 1, CellCodec.CellCount do
+				local x, z = ZonesConfig.GetCellCenter(def, i)
+				local dx, dz = x - cx, z - cz
+				local d2 = dx * dx + dz * dz
+				if d2 <= r2 then
+					table.insert(raw, { Id = def.Id, I = i, D = d2 })
+					any = true
+				end
+			end
+			if any then
+				table.insert(ids, def.Id)
+			end
+		end
+	end
+	table.sort(raw, function(a, b)
+		if a.D ~= b.D then
+			return a.D < b.D
+		end
+		if a.Id ~= b.Id then
+			return a.Id < b.Id
+		end
+		return a.I < b.I
+	end)
+	local cand = table.create(#raw)
+	local order: { [number]: { number } } = {}
+	for k, c in raw do
+		cand[k] = { Id = c.Id, I = c.I }
+		local list = order[c.Id]
+		if not list then
+			list = {}
+			order[c.Id] = list
+		end
+		table.insert(list, c.I)
+	end
+	if areaPlanCount >= AREA_PLAN_LIMIT then
+		table.clear(areaPlans)
+		areaPlanCount = 0
+	end
+	plan = { Ids = ids, Cand = cand, Order = order }
+	areaPlans[key] = plan
+	areaPlanCount += 1
+	return plan
+end
+
 -- G19: daire sulama (pompa, fıskiye). Merkezi daire içinde olan, dairenin değdiği BÜTÜN bölgelerin dolmamış
--- karolarına, merkeze en yakından başlayarak su dağıtır. Su dairenin dışına taşmaz.
+-- hücrelerine, merkeze en yakından başlayarak su dağıtır. Su dairenin dışına taşmaz.
 -- Bölge başına hedef (%90) ve tamamlanma AddAutoWater ile aynıdır; tamamlanmış bölgeye su gitmez.
 -- Yayın G18b'deki gibi seyrek (applyWater, splash = false). Leaves VERMEZ: çağıran AwardAll ile verir.
 -- Dönüş: kabul edilen toplam su (tam sayı) ve 0 kabulde neden: "AreaFull" (dairede boş yer yok) veya "Invalid".
@@ -971,40 +1094,31 @@ function ZoneService:AddAreaWater(center: Vector3, radius: number, amount: numbe
 	end
 	local budget = math.floor(amount)
 	local cx, cz = center.X, center.Z
-	local r2 = radius * radius
-	local half = GameConfig.ZoneCellSize / 2
+	local plan = getAreaPlan(cx, cz, radius)
 
-	-- 1. Dairenin değdiği tamamlanmamış bölgeler ve dairedeki dolmamış karolar
+	-- 1. Dairenin değdiği tamamlanmamış bölgeler ve dairedeki boş yer
 	type Entry = { Zone: Model, State: ZoneState, Q: number, Cap: number, Alloc: number, Id: number, Int: number }
 	local entries: { Entry } = {}
-	local cand = {}
-	for _, def in ZonesConfig.List do
-		local zc = ZonesConfig.GetCenter(def)
-		local ox = math.max(math.abs(cx - zc.X) - half, 0)
-		local oz = math.max(math.abs(cz - zc.Z) - half, 0)
-		if ox * ox + oz * oz <= r2 then
-			local zone = self:GetZoneById(def.Id)
-			local state = zone and zone:GetAttribute("Completed") ~= true and getState(zone)
-			if zone and state then
-				local left = targetOf(zone) - (zone:GetAttribute("Progress") :: number)
-				if left > 0 then
-					local q = tileNeed(zone, state)
-					local free = freeInRadius(state, q, cx, cz, radius)
-					local cap = math.min(left, math.floor(free + 1e-6))
-					if cap > 0 then
-						local entry: Entry = { Zone = zone, State = state, Q = q, Cap = cap, Alloc = 0, Id = def.Id, Int = 0 }
-						table.insert(entries, entry)
-						local fill, xs, zs = state.Fill, state.X, state.Z
-						for i = 1, state.Count do
-							if fill[i] < 1 then
-								local dx, dz = xs[i] - cx, zs[i] - cz
-								local d2 = dx * dx + dz * dz
-								if d2 <= r2 then
-									table.insert(cand, { D = d2, E = entry, I = i, Need = (1 - fill[i]) * q })
-								end
-							end
-						end
+	local byId: { [number]: Entry } = {}
+	for _, id in plan.Ids do
+		local zone = self:GetZoneById(id)
+		local state = zone and zone:GetAttribute("Completed") ~= true and getState(zone)
+		if zone and state then
+			local left = targetOf(zone) - (zone:GetAttribute("Progress") :: number)
+			if left > 0 then
+				local q = cellNeed(zone, state)
+				local fill = state.Fill
+				local free = 0
+				for _, i in plan.Order[id] do
+					if fill[i] < 1 then
+						free += (1 - fill[i]) * q
 					end
+				end
+				local cap = math.min(left, math.floor(free + 1e-6))
+				if cap > 0 then
+					local entry: Entry = { Zone = zone, State = state, Q = q, Cap = cap, Alloc = 0, Id = id, Int = 0 }
+					table.insert(entries, entry)
+					byId[id] = entry
 				end
 			end
 		end
@@ -1013,26 +1127,22 @@ function ZoneService:AddAreaWater(center: Vector3, radius: number, amount: numbe
 		return 0, "AreaFull"
 	end
 
-	-- 2. Merkeze en yakın karodan başlayarak bölgelere pay (bölge sınırı: hedef ve dairedeki boş yer)
-	table.sort(cand, function(a, b)
-		if a.D ~= b.D then
-			return a.D < b.D
-		end
-		if a.E.Id ~= b.E.Id then
-			return a.E.Id < b.E.Id
-		end
-		return a.I < b.I
-	end)
+	-- 2. Merkeze en yakın hücreden başlayarak bölgelere pay (bölge sınırı: hedef ve dairedeki boş yer)
 	local remaining = budget
-	for _, c in cand do
+	for _, c in plan.Cand do
 		if remaining <= WATER_EPS then
 			break
 		end
-		local e = c.E
-		local take = math.min(c.Need, remaining, e.Cap - e.Alloc)
-		if take > 0 then
-			e.Alloc += take
-			remaining -= take
+		local e = byId[c.Id]
+		if e then
+			local f = e.State.Fill[c.I]
+			if f < 1 then
+				local take = math.min((1 - f) * e.Q, remaining, e.Cap - e.Alloc)
+				if take > 0 then
+					e.Alloc += take
+					remaining -= take
+				end
+			end
 		end
 	end
 
@@ -1068,11 +1178,12 @@ function ZoneService:AddAreaWater(center: Vector3, radius: number, amount: numbe
 		return 0, "AreaFull"
 	end
 
-	-- 4. Uygula: her bölgede aynı merkez ve yarıçapla (distribute en yakın karolardan doldurur)
+	-- 4. Uygula: her bölgede dairedeki hücreler merkeze yakından doldurulur
 	local point = Vector3.new(cx, 0, cz)
 	for _, e in entries do
 		if e.Int > 0 then
-			applyWater(e.Zone, e.State, e.Q, point, e.Int, radius, false)
+			local changed = fillInOrder(e.State, e.Q, plan.Order[e.Id], e.Int)
+			applyWater(e.Zone, e.State, point, e.Int, false, changed)
 		end
 	end
 	return total
@@ -1090,6 +1201,9 @@ function ZoneService:Start()
 	if existing then
 		restoreFromDesert(existing)
 	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastBrush[player] = nil
+	end)
 end
 
 return ZoneService

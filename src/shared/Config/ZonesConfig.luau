@@ -138,25 +138,60 @@ function ZonesConfig.GetTileCenter(def: Zone, index: number): (number, number)
 		def.Cell.Y * GameConfig.ZoneCellSize - half + (row + 0.5) * tile
 end
 
--- G35b: nişanlı dökmenin lekesi. (x, z) noktasının düştüğü karo ve ona en yakın komşularından oluşan
--- PourSpotTiles x PourSpotTiles karoluk blok (2x2 = 8x8 stud). Blok bölgenin içinde kalacak şekilde kısılır.
--- Sunucu (su yazımı) ve istemci (nişan göstergesi) aynı hesabı kullanır. Dönüş: karo Index'leri.
-function ZonesConfig.GetSpotTiles(def: Zone, x: number, z: number): { number }
-	local g = ZonesConfig.GetGridSize()
-	local tile = GameConfig.ZoneTileSize
-	local size = math.clamp(GameConfig.PourSpotTiles, 1, g)
+-- G39: su hücreleri (2 stud). Bölge kenarı başına hücre sayısı (40).
+function ZonesConfig.GetCellGridSize(): number
+	return GameConfig.ZoneCellSize // GameConfig.ZoneWaterCellSize
+end
+
+-- Hücrenin dünya merkezi (X, Z). Index 1..G*G satır-sütun sırasıdır (satır dünya Z'si, sütun dünya X'i boyunca).
+-- Sunucu (dağıtım, fırça, yarıçap) ve istemci (zemin dokusu, öbekler) bu hesabı kullanır.
+function ZonesConfig.GetCellCenter(def: Zone, index: number): (number, number)
+	local g = ZonesConfig.GetCellGridSize()
+	local cell = GameConfig.ZoneWaterCellSize
 	local half = GameConfig.ZoneCellSize / 2
-	local fx = (x - (def.Cell.X * GameConfig.ZoneCellSize - half)) / tile - size / 2
-	local fz = (z - (def.Cell.Y * GameConfig.ZoneCellSize - half)) / tile - size / 2
-	local col0 = math.clamp(math.floor(fx + 0.5), 0, g - size)
-	local row0 = math.clamp(math.floor(fz + 0.5), 0, g - size)
-	local list = table.create(size * size)
-	for r = row0, row0 + size - 1 do
-		for c = col0, col0 + size - 1 do
-			table.insert(list, r * g + c + 1)
+	local row, col = (index - 1) // g, (index - 1) % g
+	return def.Cell.X * GameConfig.ZoneCellSize - half + (col + 0.5) * cell,
+		def.Cell.Y * GameConfig.ZoneCellSize - half + (row + 0.5) * cell
+end
+
+-- G39: fırçanın değdiği hücreler ve ağırlıkları. Fırça (ax, az) ile (bx, bz) arasındaki doğru parçasının
+-- PourBrush.Diameter çaplı kapsülüdür (iki nokta aynıysa daire). Merkezi kapsülün içinde kalan hücreler
+-- alınır; ağırlık eksene uzaklıkla azalır (eksende 1, kenarda EdgeWeight): merkez önce dolar.
+-- Dahil etme sınırına çeyrek hücre pay eklenir (teknik): nişan hücre köşesine düştüğünde de fırça 2x2'ye
+-- (4 stud) küçülmez, 9..12 hücre alır.
+-- Sadece bölgenin hücreleri döner (fırça bölge sınırında kesilir). Sunucu ve test aynı hesabı kullanır.
+function ZonesConfig.GetBrushCells(def: Zone, ax: number, az: number, bx: number, bz: number): ({ number }, { number })
+	local g = ZonesConfig.GetCellGridSize()
+	local cell = GameConfig.ZoneWaterCellSize
+	local radius = GameConfig.PourBrush.Diameter / 2
+	local edge = GameConfig.PourBrush.EdgeWeight
+	local x0 = def.Cell.X * GameConfig.ZoneCellSize - GameConfig.ZoneCellSize / 2
+	local z0 = def.Cell.Y * GameConfig.ZoneCellSize - GameConfig.ZoneCellSize / 2
+	local reach = radius + cell / 8
+	local col0 = math.clamp(math.floor((math.min(ax, bx) - reach - x0) / cell), 0, g - 1)
+	local col1 = math.clamp(math.floor((math.max(ax, bx) + reach - x0) / cell), 0, g - 1)
+	local row0 = math.clamp(math.floor((math.min(az, bz) - reach - z0) / cell), 0, g - 1)
+	local row1 = math.clamp(math.floor((math.max(az, bz) + reach - z0) / cell), 0, g - 1)
+	local dx, dz = bx - ax, bz - az
+	local len2 = dx * dx + dz * dz
+	local r2 = radius * radius
+	local include = radius + cell / 8
+	local include2 = include * include
+	local cells, weights = {}, {}
+	for row = row0, row1 do
+		local cz = z0 + (row + 0.5) * cell
+		for col = col0, col1 do
+			local cx = x0 + (col + 0.5) * cell
+			local t = if len2 > 0 then math.clamp(((cx - ax) * dx + (cz - az) * dz) / len2, 0, 1) else 0
+			local px, pz = ax + dx * t - cx, az + dz * t - cz
+			local d2 = px * px + pz * pz
+			if d2 <= include2 then
+				table.insert(cells, row * g + col + 1)
+				table.insert(weights, math.max(1 - (1 - edge) * d2 / r2, edge))
+			end
 		end
 	end
-	return list
+	return cells, weights
 end
 
 return ZonesConfig

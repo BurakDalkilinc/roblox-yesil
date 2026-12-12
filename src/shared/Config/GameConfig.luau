@@ -8,7 +8,14 @@ local GameConfig = {
 	-- G35b: nişanlı dökme. Su, nişangâhın baktığı zemin noktasına düşer ve sadece oradaki lekeyi ıslatır.
 	PourReach = 14, -- stud (yatay); nişan noktası karakterden en çok bu kadar uzakta olabilir
 	PourReachSlack = 4, -- stud; sunucu ağ gecikmesi için bu kadar fazlasına izin verir, ötesini PourReach'e kısar
-	PourSpotTiles = 2, -- lekenin kenarı (karo): 2 x 4 stud = 8x8 stud
+	-- G39: fırça izi. Su nişan noktası etrafında bu çaptaki dairenin hücrelerine yazılır (merkez önce dolar).
+	-- Nişan iki istek arasında kaydıysa fırça iki nokta arasındaki kapsüle uygulanır (iz kopmaz).
+	PourBrush = {
+		Diameter = 6, -- stud
+		EdgeWeight = 0.15, -- dairenin kenarındaki hücrenin ağırlığı (merkez 1); merkez önce dolar
+		StrokeGap = 0.6, -- sn; önceki nokta bundan eskiyse kapsül yok (yeni basış)
+		StrokeMaxLength = 24, -- stud; iki nokta bundan uzaksa kapsül yok (sadece daire)
+	},
 	PourStopDelay = 0.4, -- sn; bu kadar süre geçerli istek gelmezse sunucu Pouring'i false yapar
 	CompletionBonusRatio = 0.4, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak (G24: 150 x 0.4 = 60)
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)
@@ -25,13 +32,14 @@ local GameConfig = {
 
 	-- Harita (G09)
 	ZoneCellSize = 80, -- bir bölge hücresinin kenarı (stud)
-	ZoneTileSize = 4, -- karo kenarı (stud); hücre / karo = kenar başına karo sayısı
+	ZoneTileSize = 4, -- zemin mesh'inin low-poly karo kenarı (stud; G39'dan beri sadece görünüş)
+	ZoneWaterCellSize = 2, -- G39: su hücresinin kenarı (stud); bölge başına 40x40 = 1.600 hücre
 	ZoneSignMaxDistance = 90, -- bölge tabelasının görünme mesafesi (stud)
 	ZoneSignMaxVisible = 2, -- G26: aynı anda görünen en çok tabela (içinde durulan bölge, sonra tamamlanmamış, sonra yakın)
 	ZoneSignInterval = 0.4, -- G26: tabela seçimi kontrol sıklığı (sn)
 	ConnectedToastWindow = 15, -- G26: "Connected!" toast'u oyuncunun son kurma isteğinden en çok bu kadar sn sonra çıkar
 	PlacementInputGrace = 0.4, -- G26: yerleştirme modu açılınca bu kadar sn Place/Cancel girdisi yok sayılır (telefonda ilk dokunuş iptali)
-	ZoneTileChunkSize = 5, -- karo durumu bu kenarlıktaki parçalarla yayınlanır (teknik, G10)
+	ZoneCellChunkSize = 8, -- G39: hücre durumu bu kenarlıktaki parçalarla yayınlanır (8x8 = 64 hücre, 25 parça; teknik)
 
 	-- Karo yeşillenmesi (G04, G10; istemcide çizilir)
 	SandColor = Color3.fromRGB(237, 203, 137),
@@ -71,6 +79,24 @@ local GameConfig = {
 		Seed = 7331, -- köşe ve köşegen tohumu (dünya koordinatından; komşu bölgelerin kenarı aynı)
 		PopFlash = 0.45, -- dolan karo kısa süre bu oranda açık renge parlar
 		FallbackThickness = 0.2, -- yedek düz parçanın kalınlığı
+		-- G39: zemin rengi bölge başına bir dokudan gelir (hücre değerlerinden yumuşatılmış + gürültülü eşik).
+		-- Kısmi bölgeler kendi EditableImage'ini alır, boş ve tamamlanmış bölgeler iki ortak dokuyu paylaşır.
+		Texture = {
+			Size = 160, -- piksel (bölge 80 stud: stud başına 2 piksel)
+			LowSize = 40, -- bütçe dolarsa bölge bu boyda doku alır (hücre başına 1 piksel)
+			WriteInterval = 0.1, -- sn; bir bölgenin dokusuna en sık yazma aralığı (~10 Hz, G18b)
+			MaxWritesPerFrame = 3, -- bir karede en çok bu kadar bölge dokusu yazılır
+			MaxPixelsPerWrite = 2048, -- tek yazımda en çok bu kadar piksel; büyük çizim şeritlere bölünür (telefon)
+			FrameBudgetMs = 1.5, -- bir karede doku yazmaya en çok bu kadar süre (ms); aşılınca kalan bölgeler sonraki kareye
+			GrassFrom = 0.48, -- yumuşatılmış doluluk + gürültü bu değerden ...
+			GrassTo = 0.62, -- ... bu değere kadar ıslak kumdan çimene geçer
+			WetFrom = 0.01, -- doluluk bundan sonra ıslak kum başlar
+			WetTo = 0.12,
+			EdgeNoise = 0.2, -- kenar gürültüsünün genliği (doluluk biriminde): kenar dalgalı ve düzensiz
+			ToneScale = 6, -- çimen tonu gürültüsünün bölge kenarı başına dalga sayısı (yumuşak lekeler)
+			ToneDark = Color3.fromRGB(78, 180, 62), -- çimen tonu aralığı (düz, low-poly renk)
+			ToneLight = Color3.fromRGB(112, 210, 80),
+		},
 	},
 
 	-- Döküm efekti (G12, istemci, havuzlu): sıçrama + zeminde genişleyen ıslak disk.
@@ -81,7 +107,7 @@ local GameConfig = {
 		SplashPerSqrtWater = 1.5, -- sqrt(dökülen su) başına ek parçacık
 		SplashMax = 30,
 		SplashColor = Color3.fromRGB(90, 205, 235),
-		RingRadius = 4.5, -- stud; G35b: ıslak disk lekeyle (8x8) aynı boyda
+		RingRadius = 3.2, -- stud; G39: ıslak disk fırça (6 stud çap) boyunda
 		RingStartScale = 0.35, -- başlangıç boyutu (son yarıçapın oranı)
 		RingTime = 1.4, -- sn
 		RingColor = Color3.fromRGB(105, 78, 48),
@@ -93,9 +119,9 @@ local GameConfig = {
 	-- Çimen öbekleri (G12, istemci, dolu karolara). Öbek = tek WedgePart, çiçek = tek Ball.
 	Tufts = {
 		BudgetPerZone = 150, -- bölge başına öbek + çiçek parçası üst sınırı
-		TileFraction = 0.8, -- bütçenin bu oranı kadar karo öbek alır (kalanı çiçeğe ayrılır)
+		TileFraction = 0.8, -- bütçenin bu oranı kadar hücre öbek alır (kalanı çiçeğe ayrılır; G39: karo yerine su hücresi)
 		FlowerFraction = 0.2, -- öbekli karoların bu oranına çiçek eklenir (bütçeyle sınırlı)
-		Overhang = 1.6, -- öbek merkezi karo kenarını en çok bu kadar aşar (stud)
+		Overhang = 0.4, -- öbek merkezi hücre kenarını en çok bu kadar aşar (stud; G39: 2 stud hücre, iz içinde kalsın)
 		Size = { Min = 1.0, Max = 1.9 }, -- öbek boyu
 		Colors = {
 			Color3.fromRGB(58, 150, 62),
@@ -139,7 +165,7 @@ local GameConfig = {
 			Enabled = true,
 			ShowDistance = 130, -- bölge merkezi kameraya bu kadar yakınsa detaylar kurulur (stud)
 			HideDistance = 165, -- bundan uzaksa kaldırılır
-			TileFraction = 0.10, -- kuru karoların bu oranında bir detay (tohumlu)
+			TileFraction = 0.10, -- 4x4 stud başına detay olasılığı (G39: hücre başına bunun 1/4'ü, yoğunluk aynı; tohumlu)
 			StickFraction = 0.30, -- detayların bu oranı kuru dal
 			BoneFraction = 0.06, -- detayların bu oranı kemik
 			RockColors = {
