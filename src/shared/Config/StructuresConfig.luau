@@ -155,7 +155,34 @@ StructuresConfig.List = {
 			{ FillBonus = 1 },
 		},
 	},
+	{
+		-- G44: su kulesi. Boruyla vahaya bağlıyken FillRate ile dolar, en çok Capacity su tutar (kayıtta Water).
+		-- Oyuncu yakınındayken kabını buradan doldurur (vahayla aynı hız), kuledeki su azalır. Hortum takılmaz.
+		Id = "WaterTower",
+		DisplayName = "Water Tower",
+		Order = 4,
+		MaxLevel = 5,
+		BaseCost = 600,
+		Footprint = 4,
+		MaxCount = 4,
+		StatSpecs = {
+			{ Key = "Capacity", Label = "Capacity", Format = "Number" },
+			{ Key = "FillRate", Label = "Refill per second", Format = "Number" },
+		},
+		Levels = {
+			{ Capacity = 40, FillRate = 0.3 },
+			{ Capacity = 60, FillRate = 0.4 },
+			{ Capacity = 80, FillRate = 0.5 },
+			{ Capacity = 110, FillRate = 0.65 },
+			{ Capacity = 150, FillRate = 0.8 },
+		},
+	},
 } :: { Kind }
+
+-- G44: su kulesinden dolum. Oyuncu kule merkezine yatayda bu kadar yakınsa kabı kuleden dolar (stud).
+StructuresConfig.TowerFillDistance = 7
+-- Kule suyu kayda en çok bu aralıkla işlenir (sn); suyun kendisi her tick güncellenir.
+StructuresConfig.TowerSaveInterval = 5
 
 StructuresConfig.ById = {} :: { [string]: Kind }
 for _, k in StructuresConfig.List do

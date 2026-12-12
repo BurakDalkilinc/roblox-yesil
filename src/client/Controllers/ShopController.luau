@@ -19,6 +19,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
+local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
@@ -62,6 +63,7 @@ local cards: { [string]: Frame } = {}
 local upgradeCards: { [string]: Frame } = {}
 local mountCards: { [string]: Frame } = {} -- G21: Upgrades sekmesinde, UpgradeTemplate ile
 local structureCards: { [string]: Frame } = {}
+local hoseCard: Frame? = nil -- G44: Upgrades sekmesinde, devenin ardından
 local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
 local pending = false
@@ -243,6 +245,47 @@ local function refreshMountCard(card: Frame, def: MountsConfig.Mount, leaves: nu
 	card:SetAttribute("State", if isMax then "Max" else "Buy")
 end
 
+-- G44: hortum kartı (Upgrades sekmesi). Seviye, uzunluk (stud) ve fiyat ayrı etiketlerde.
+local function hoseLevel(): number
+	return HoseConfig.ClampLevel(player:GetAttribute(HoseConfig.AttributeName))
+end
+
+local function hoseLengthText(level: number): string
+	local stats = HoseConfig.Stats(level)
+	return if stats then Format.Number(stats.Length) else "0"
+end
+
+local function refreshHoseCard(card: Frame, leaves: number)
+	local level = hoseLevel()
+	local price = HoseConfig.GetPrice(level)
+	local isMax = price == nil
+	local canAfford = price ~= nil and leaves >= price
+	local buy = card.BuyButton :: TextButton
+
+	(card:FindFirstChild("Name") :: TextLabel).Text = HoseConfig.DisplayName
+	card.Desc.Text = HoseConfig.Description
+	card.LevelValue.Text = tostring(level) .. " / " .. tostring(HoseConfig.MaxLevel)
+	card.EffectNow.Text = hoseLengthText(level)
+	card.EffectNext.Visible = not isMax
+	card.Arrow.Visible = not isMax
+	if not isMax then
+		card.EffectNext.Text = hoseLengthText(level + 1)
+	end
+	card.PriceIcon.Visible = not isMax
+	card.PriceValue.Visible = not isMax
+	card.PriceValue.Text = if price then Format.Number(price) else ""
+	buy.Visible = not isMax
+	buy.Active = not isMax
+	buy.Selectable = not isMax
+	setBuyTags(buy, if isMax then nil elseif canAfford then "Green" else "Gray")
+	card.NeedText.Visible = not isMax and not canAfford
+	card.NeedValue.Visible = not isMax and not canAfford
+	card.NeedValue.Text = Format.Number(math.max((price or 0) - leaves, 0))
+	card.Status.Visible = isMax
+	card.Status.Text = "Max"
+	card:SetAttribute("State", if isMax then "Max" else "Buy")
+end
+
 -- G19: yapı kartı. Sayılar ayrı etiketlerde: 1. seviye fiyatı, yarıçap, hız, çöldeki sayı / MaxCount.
 local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, leaves: number)
 	local stats = StructuresConfig.Stats(def.Id, 1) or {}
@@ -263,6 +306,12 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 		card.RadiusValue.Text = ""
 		card.SpeedLabel.Text = "Speed"
 		card.SpeedValue.Text = "+" .. Format.Number(math.floor((stats.FillBonus or 0) * 100 + 0.5)) .. "%"
+	elseif def.Id == "WaterTower" then
+		-- G44: su kulesi. Tuttuğu su ve saniyede dolum ayrı etiketlerde.
+		card.RadiusLabel.Text = "Holds"
+		card.RadiusValue.Text = Format.Number(stats.Capacity or 0)
+		card.SpeedLabel.Text = "Refill"
+		card.SpeedValue.Text = Format.Rate(stats.FillRate or 0)
 	end
 	card.CountValue.Text = tostring(count) .. " / " .. tostring(def.MaxCount)
 
@@ -327,6 +376,10 @@ local function render()
 			refreshMountCard(card, def, leaves0)
 			card.Visible = currentTab == "Upgrades"
 		end
+	end
+	if hoseCard then
+		refreshHoseCard(hoseCard, leaves0)
+		hoseCard.Visible = currentTab == "Upgrades"
 	end
 	for name, button in tabButtons do
 		setBuyTags(button, if name == currentTab then "Green" else "Gray")
@@ -532,6 +585,40 @@ local function onBuyMount(def: MountsConfig.Mount)
 	end
 end
 
+-- G44: hortum satın alma / geliştirme
+local function onBuyHose()
+	if pending then
+		return
+	end
+	local card = hoseCard
+	if not card or card:GetAttribute("State") ~= "Buy" then
+		return
+	end
+	local price = HoseConfig.GetPrice(hoseLevel())
+	if price and (player:GetAttribute("Leaves") or 0) < price then
+		HUDController:Toast("NotEnough")
+		return
+	end
+	pending = true
+	local buy = card.BuyButton :: TextButton
+	buy.Active = false
+	setBuyTags(buy, "Gray")
+	local remote = ReplicatedStorage.Remotes.BuyHose :: RemoteFunction
+	local ok, result = pcall(function()
+		return remote:InvokeServer()
+	end)
+	pending = false
+	if ok and type(result) == "table" and result.Ok == true then
+		render()
+		UIAnim.Pop(ensureScale(card.LevelValue), 0.35)
+		AudioController.Purchase()
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
 local function buildCards()
 	for _, def in ContainersConfig.List do
 		local card = template:Clone()
@@ -565,6 +652,15 @@ local function buildCards()
 		;(card.BuyButton :: TextButton).Activated:Connect(function()
 			onBuyMount(def)
 		end)
+	end
+	do
+		local card = upgradeTemplate:Clone()
+		card.Name = "Hose"
+		card.LayoutOrder = 180
+		card.Visible = false
+		card.Parent = list
+		hoseCard = card
+		;(card.BuyButton :: TextButton).Activated:Connect(onBuyHose)
 	end
 	for _, def in StructuresConfig.List do
 		local card = structureTemplate:Clone()
@@ -620,7 +716,10 @@ local function focusEntry()
 				break
 			end
 		end
-		if target == tabButtons[currentTab] then
+		if target == tabButtons[currentTab] and currentTab == "Upgrades" and hoseCard and hoseCard:GetAttribute("State") == "Buy" then
+			target = hoseCard.BuyButton -- G44 (devenin önüne geçmesin diye sona bırakıldı: aşağıdaki döngü üstüne yazar)
+		end
+		if target == tabButtons[currentTab] or (hoseCard and target == hoseCard.BuyButton) then
 			for _, def in MountsConfig.List do
 				local card = mountGroup[def.Id]
 				if card and card:GetAttribute("State") == "Buy" and (card.BuyButton :: TextButton).Selectable then
@@ -758,6 +857,7 @@ function ShopController:Start()
 		table.insert(watched, UpgradesConfig.AttributeName(def.Id))
 	end
 	table.insert(watched, MountsConfig.AttributeName("Camel"))
+	table.insert(watched, HoseConfig.AttributeName) -- G44
 	for _, attr in watched do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if isOpen then

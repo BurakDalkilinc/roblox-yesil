@@ -21,6 +21,7 @@ local QuestsConfig = require(Config:WaitForChild("QuestsConfig"))
 local ContainersConfig = require(Config:WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Config:WaitForChild("MountsConfig"))
+local HoseConfig = require(Config:WaitForChild("HoseConfig"))
 local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 
@@ -41,6 +42,19 @@ local WaterService
 local PipeService
 
 local STORY_COUNT = #QuestsConfig.Story
+-- G44: Id -> sıra ve eski zincirde olmayan (yeni) adımlar
+local STORY_INDEX: { [string]: number } = {}
+local NEW_STEP: { [string]: boolean } = {}
+do
+	local old = {}
+	for _, id in QuestsConfig.StoryV1 do
+		old[id] = true
+	end
+	for i, step in QuestsConfig.Story do
+		STORY_INDEX[step.Id] = i
+		NEW_STEP[step.Id] = not old[step.Id]
+	end
+end
 local PUMP_STEP = 0
 for i, step in QuestsConfig.Story do
 	if step.Id == "PlacePump" then
@@ -185,7 +199,7 @@ local function eligible(player: Player, data, name: string?): boolean
 				return true
 			end
 		end
-		return false
+		return HoseConfig.ClampLevel(data.Hose) < HoseConfig.MaxLevel -- G44
 	elseif name == "KnowsBuilding" then
 		return data.Quests.Story.Step > PUMP_STEP
 	elseif name == "HasCanal" then
@@ -235,9 +249,14 @@ local function evaluateStory(player: Player)
 		if progress < target then
 			break
 		end
+		-- G44: zincir taşınırken geri gelinen oyuncunun zaten yaptığı eski adımları ödülsüz geçilir
+		local replaying = story.Replay > 0 and story.Step < story.Replay and not NEW_STEP[step.Id]
 		story.Step += 1
 		story.Count = 0
-		grant(player, "Story", step.Id, step.Reward)
+		if story.Replay > 0 and story.Step >= story.Replay then
+			story.Replay = 0
+		end
+		grant(player, "Story", step.Id, if replaying then 0 else step.Reward)
 	end
 	dirty[player] = true
 end
@@ -462,15 +481,58 @@ end
 -- Yaşam döngüsü
 ------------------------------------------------------------------------
 
+-- G44: zincir sürüm 1'den 2'ye. Eski sıra numarası Id ile yeni yerine taşınır. Oyuncu bir yeni adımın gerisindeyse
+-- (yeni adım eski yerinden önce) o yeni adıma döner; aradaki eski adımlar Replay ile ödülsüz geçilir.
+local function migrateStory(story)
+	local ver = if isFinite(story.Ver) then story.Ver else 1
+	if ver >= QuestsConfig.StoryVersion then
+		return
+	end
+	story.Ver = QuestsConfig.StoryVersion
+	local old = story.Step
+	if old <= 0 then
+		return -- henüz sisteme girmedi: catch-up yeni zincirle yapılır
+	end
+	local oldCount = #QuestsConfig.StoryV1
+	local target -- eski adımın yeni sıra numarası (bitmiş zincir: eski son adımdan sonrası)
+	if old > oldCount then
+		target = STORY_INDEX[QuestsConfig.StoryV1[oldCount]] + 1
+	else
+		target = STORY_INDEX[QuestsConfig.StoryV1[old]] or 1
+	end
+	local firstNew = nil
+	for i = 1, target - 1 do
+		if NEW_STEP[QuestsConfig.Story[i].Id] then
+			firstNew = i
+			break
+		end
+	end
+	if firstNew then
+		story.Step = firstNew
+		story.Count = 0
+		story.Replay = target
+	else
+		story.Step = target
+		if old > oldCount then
+			story.Count = 0
+		end
+	end
+end
+
 local function sanitizeStory(data)
 	local story = data.Quests.Story
 	if not isFinite(story.Step) then
 		story.Step = 0
 	end
+	if not isFinite(story.Replay) or story.Replay < 0 then
+		story.Replay = 0
+	end
 	story.Step = math.clamp(math.floor(story.Step), 0, STORY_COUNT + 1)
 	if not isFinite(story.Count) or story.Count < 0 then
 		story.Count = 0
 	end
+	migrateStory(story)
+	story.Replay = math.clamp(math.floor(story.Replay), 0, STORY_COUNT + 1)
 end
 
 local setting: { [Player]: boolean } = {}
@@ -506,6 +568,23 @@ local function getRootPosition(player: Player): Vector3?
 		return root.Position
 	end
 	return nil
+end
+
+-- G44: "See the desert come alive" adımı. Oyuncu sıradaki halkanın (Count + 1) tamamlanmış bir bölgesindeyse ilerler.
+local function sampleTour()
+	for player in ready do
+		local data = DataService:GetData(player)
+		local story = data and data.Quests.Story
+		local step = story and QuestsConfig.Story[story.Step]
+		if step and step.Goal.Type == "Event" and step.Goal.Event == "Tour" then
+			local pos = getRootPosition(player)
+			local zone = pos and ZoneService:GetZoneAt(pos)
+			local def = zone and ZonesConfig.ById[zone:GetAttribute("ZoneId")]
+			if def and zone:GetAttribute("Completed") == true and def.Ring == story.Count + 1 then
+				onEvent(player, "Tour", nil, 1)
+			end
+		end
+	end
 end
 
 -- Deve yolu: binmişken yatay yol, ışınlanma sıçramaları sayılmaz.
@@ -598,6 +677,10 @@ function QuestService:Start()
 			end
 		end)
 	end
+	-- G44: hortum takıldı
+	WaterService.HoseAttached:Connect(function(player)
+		onEvent(player, "Hose", nil, 1)
+	end)
 	Players.PlayerAdded:Connect(watchMount)
 	for _, player in Players:GetPlayers() do
 		watchMount(player)
@@ -619,6 +702,7 @@ function QuestService:Start()
 		while true do
 			task.wait(QuestsConfig.RideSampleInterval)
 			sampleRides()
+			sampleTour()
 		end
 	end)
 

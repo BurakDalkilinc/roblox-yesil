@@ -15,13 +15,15 @@ local BuyContainer = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Buy
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
 local BuyMount = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyMount") :: RemoteFunction
 local BuyUpgrade = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyUpgrade") :: RemoteFunction
+local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
+local BuyHose = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyHose") :: RemoteFunction
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 
 -- Teknik sabit (denge sayısı değil)
 local BUY_COOLDOWN = 0.5 -- sn; oyuncu başına satın alma aralığı
 
 local ShopService = {}
-ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount", id) başarılı satın alma
+ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount" | "Hose", id) başarılı satın alma
 
 local DataService
 local WaterService
@@ -160,6 +162,23 @@ local function tryBuyMount(player: Player, mountId: any)
 	end)
 end
 
+-- G44: hortum satın alma / geliştirme (argümansız). Seviye ve fiyat sadece sunucudaki veriden + Config'den.
+local function tryBuyHose(player: Player)
+	return withLock(player, function(data)
+		local level = HoseConfig.ClampLevel(data.Hose)
+		local price = HoseConfig.GetPrice(level)
+		if level >= HoseConfig.MaxLevel or not price then
+			return fail("Max")
+		end
+		if not DataService:TrySpendLeaves(player, price) then
+			return fail("NotEnough")
+		end
+		DataService:SetHoseLevel(player, level + 1)
+		ShopService.Purchased:Fire(player, "Hose", "Hose")
+		return { Ok = true, Level = level + 1 }
+	end)
+end
+
 function ShopService:Init()
 	DataService = require(script.Parent:WaitForChild("DataService"))
 	WaterService = require(script.Parent:WaitForChild("WaterService"))
@@ -193,6 +212,15 @@ function ShopService:Start()
 		return fail("Failed")
 	end
 
+	BuyHose.OnServerInvoke = function(player: Player)
+		local ok, result = pcall(tryBuyHose, player)
+		if ok and type(result) == "table" then
+			return result
+		end
+		warn("[ShopService] beklenmeyen hata:", result)
+		return fail("Failed")
+	end
+
 	Players.PlayerRemoving:Connect(function(player)
 		busy[player] = nil
 		lastBuy[player] = nil
@@ -203,5 +231,6 @@ end
 ShopService.TryBuy = tryBuy
 ShopService.TryBuyUpgrade = tryBuyUpgrade
 ShopService.TryBuyMount = tryBuyMount
+ShopService.TryBuyHose = tryBuyHose
 
 return ShopService

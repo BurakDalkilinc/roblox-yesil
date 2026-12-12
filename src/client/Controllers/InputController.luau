@@ -67,6 +67,9 @@ local function getRoot(): BasePart?
 end
 
 local function hasWater(): boolean
+	if player:GetAttribute("HoseOn") == true then
+		return true -- G44: hortum sınırsız kaynaktan akar
+	end
 	local water = player:GetAttribute("Water")
 	return type(water) == "number" and math.floor(water) >= 1
 end

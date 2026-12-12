@@ -13,6 +13,7 @@ local Signal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ut
 local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Config:WaitForChild("MountsConfig"))
+local HoseConfig = require(Config:WaitForChild("HoseConfig"))
 local CellCodec = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("CellCodec"))
 local BoostService = require(script.Parent:WaitForChild("BoostService")) -- G41: Leaves çarpanı
 
@@ -86,10 +87,13 @@ local function playerTemplate()
 		OwnedContainers = { GameConfig.StartingContainer },
 		Upgrades = upgrades,
 		Mounts = mounts, -- G21: { Camel = seviye }, 0 = yok. reconcile ekler, Version artmaz
+		Hose = 0, -- G44: hortum seviyesi, 0 = yok. reconcile ekler, Version artmaz
 		Stats = { TotalPoured = 0 },
 		-- G40: görevler. Story.Step 0 = sisteme henüz girmedi (QuestService ilk girişte yapılmış adımları atlar).
 		-- Daily.List = { { Id, Target, Count, Reward, Done } }. reconcile ekler, Version artmaz.
-		Quests = { Story = { Step = 0, Count = 0 }, Daily = { Day = 0, List = {} } },
+		-- G44: Story.Ver = zincir sürümü (eski kayıtta yok -> 1, QuestService taşır), Story.Replay = bu adım numarasına kadar
+		-- eski (zaten yapılmış) adımlar ödülsüz geçilir (0 = yok).
+		Quests = { Story = { Step = 0, Count = 0, Ver = 1, Replay = 0 }, Daily = { Day = 0, List = {} } },
 	}
 end
 
@@ -179,6 +183,7 @@ local function preparePlayerData(raw)
 	for _, m in MountsConfig.List do
 		data.Mounts[m.Id] = MountsConfig.ClampLevel(m.Id, data.Mounts[m.Id])
 	end
+	data.Hose = HoseConfig.ClampLevel(data.Hose) -- G44
 	if not table.find(data.OwnedContainers, GameConfig.StartingContainer) then
 		table.insert(data.OwnedContainers, 1, GameConfig.StartingContainer)
 	end
@@ -474,6 +479,7 @@ local function onPlayerAdded(player)
 	publishOwned(player, profile.Data)
 	publishUpgrades(player, profile.Data)
 	publishMounts(player, profile.Data)
+	player:SetAttribute(HoseConfig.AttributeName, profile.Data.Hose) -- G44
 	player:SetAttribute("DataLoaded", true)
 	DataService.ProfileLoaded:Fire(player, profile.Data)
 end
@@ -592,6 +598,28 @@ function DataService:SetMountLevel(player, mountId, level)
 	profile.Data.Mounts[mountId] = level
 	profile.Dirty = true
 	player:SetAttribute(MountsConfig.AttributeName(mountId), level)
+	return true
+end
+
+-- G44: hortum seviyesi.
+function DataService:GetHoseLevel(player)
+	local profile = profiles[player]
+	if not profile then
+		return 0
+	end
+	return HoseConfig.ClampLevel(profile.Data.Hose)
+end
+
+-- Hortum seviyesini yazar ve attribute'u günceller (ShopService çağırır; fiyat/sınır kontrolü orada).
+function DataService:SetHoseLevel(player, level)
+	local profile = profiles[player]
+	if not profile then
+		return false
+	end
+	level = HoseConfig.ClampLevel(level)
+	profile.Data.Hose = level
+	profile.Dirty = true
+	player:SetAttribute(HoseConfig.AttributeName, level)
 	return true
 end
 

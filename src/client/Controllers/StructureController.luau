@@ -165,6 +165,19 @@ local function render()
 		nextLabel.Text = statText(spec, nextStats and nextStats[spec.Key])
 		row.Parent = statsFrame
 	end
+	-- G44: su kulesinde şu anki su (sunucu yazar), sayı ayrı etikette
+	if def.Id == "WaterTower" then
+		local row = statTemplate:Clone()
+		row.Name = "Stat_Water"
+		row.LayoutOrder = 0
+		row.Visible = true
+		local water = model:GetAttribute("Water")
+		;(row:FindFirstChild("StatLabel") :: TextLabel).Text = "Water"
+		;(row:FindFirstChild("StatNow") :: TextLabel).Text = Format.Number(if type(water) == "number" then water else 0)
+		;(row:FindFirstChild("Arrow") :: TextLabel).Visible = false
+		;(row:FindFirstChild("StatNext") :: TextLabel).Visible = false
+		row.Parent = statsFrame
+	end
 
 	local cost = if isMax then nil else StructuresConfig.Cost(def.Id, level + 1)
 	priceIcon.Visible = cost ~= nil
@@ -247,7 +260,7 @@ function StructureController:Open(model: Model)
 	disconnectCurrent()
 	current = model
 	confirmUntil = 0
-	for _, attr in { "Status", "Level", "Radius", "OwnerUserId", "Connected" } do
+	for _, attr in { "Status", "Level", "Radius", "OwnerUserId", "Connected", "Water" } do
 		table.insert(currentConns, model:GetAttributeChangedSignal(attr):Connect(render))
 	end
 	render()

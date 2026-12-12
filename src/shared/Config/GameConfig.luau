@@ -346,6 +346,7 @@ local GameConfig = {
 				Jerrycan = { ViewLean = 0 },
 				Barrel = { Fill = "Shake", ViewLean = 0 },
 				TankCart = { Fill = "Shake", ViewLean = 0 },
+				Nozzle = { ViewLean = 0 }, -- G44: hortum ucu (kap değil, su seviyesi yok)
 			},
 		},
 	},
@@ -734,6 +735,8 @@ local GameConfig = {
 			Jerrycan = { Hold = "Hand", World = CFrame.new(1.05, -0.65, -0.4), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(40), 0), TiltAngle = 45, HandR = CFrame.Angles(math.rad(-90), 0, 0) },
 			Barrel = { Hold = "Chest", World = CFrame.new(0, 0.15, -0.55), View = CFrame.new(0, -1.0, -1.1), TiltAngle = 40, HandR = CFrame.new(0.15, 0.3, 0), HandL = CFrame.new(-0.15, 0.3, 0) },
 			TankCart = { Hold = "Push", World = CFrame.new(0, -0.45, -0.9), View = CFrame.new(0, -0.55, -1.4), TiltAngle = 18, HandR = CFrame.Angles(0, 0, math.rad(90)), HandL = CFrame.Angles(0, 0, math.rad(-90)) },
+			-- G44: hortum takılıyken elde nozul (model koddan kurulur: Util/HoseModels)
+			Nozzle = { Hold = "Hand", World = CFrame.new(0.75, -0.35, -0.95), View = CFrame.new(1.2, -1.0, -2.2) * CFrame.Angles(0, math.rad(12), 0), TiltAngle = 14, HandR = CFrame.identity },
 		},
 		-- G36: eller. Başkalarında (ve kuşbakışında kendinde) karakterin gerçek kolları IKControl ile kaba uzanır.
 		-- Birinci şahısta kameraya bağlı ayrı bir kol modeli (avatarın kol parçaları, Shirt ve BodyColors kopyası) kabı tutar.

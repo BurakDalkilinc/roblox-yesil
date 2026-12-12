@@ -218,6 +218,11 @@ local function playCompleteBurst(zoneId: number, center: Vector3)
 	b.Sparkles:Emit(cfg.SparkleCount)
 end
 
+-- G44: büyütmesi başlamış bitkiler (zayıf anahtar). Canlı tamamlanmada aynı bitki iki yoldan gelebilir: klasörün
+-- ChildAdded'ı (growPlants(plant, true)) ve Completed attribute'u (growPlants(klasör)). İkinci çağrı zaten küçültülmüş
+-- boyu "tam boy" sanıp bitkiyi kalıcı olarak küçük bırakıyordu (G43: Zone 13'te ağaçlar ~1 stud). Her bitki bir kez büyür.
+local growStarted: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+
 -- Yeni dikilen bitkileri küçükten büyüterek gösterir (sadece canlı tamamlanmada).
 local function growPlants(plants: Instance, single: boolean?)
 	local cfg = GameConfig.CompleteFx
@@ -225,6 +230,9 @@ local function growPlants(plants: Instance, single: boolean?)
 	local rng = Random.new()
 	-- single: plants bir bitki modelidir (klasör değil)
 	for _, plant in (if single then { plants } else plants:GetChildren()) do
+		if growStarted[plant] or plant:GetAttribute("Growing") then
+			continue
+		end
 		local parts = {}
 		local baseY = math.huge
 		local basePos = nil
@@ -239,6 +247,7 @@ local function growPlants(plants: Instance, single: boolean?)
 			end
 		end
 		if basePos then
+			growStarted[plant] = true
 			-- G33: büyürken WindController bu bitkiye dokunmaz (aynı parçaların CFrame'ini tween ediyoruz).
 			plant:SetAttribute("Growing", true)
 			task.delay(cfg.PlantGrowSpread + cfg.PlantGrowTime + 0.4, function()

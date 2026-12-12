@@ -68,6 +68,12 @@ local TOAST_TEXT = {
 	StormComing = "Sandstorm is coming!",
 	StormStarted = "Sandstorm! Green edges are drying.",
 	StormEnded = "The sandstorm passed",
+	-- G44: hortum
+	NoHose = "Buy a hose in the shop",
+	NoHoseSource = "Stand by the oasis or a connected canal",
+	HoseAttached = "Hose attached!",
+	HoseSnapped = "The hose is too short. It snapped back.",
+	HoseLost = "The canal lost its water",
 }
 
 local HUDController = {}
@@ -327,6 +333,8 @@ local function onNotify(payload)
 	if payload.Type == "Poured" then
 		onPoured(payload.Amount or 0)
 	elseif payload.Type == "Error" then
+		HUDController:Toast(payload.Key)
+	elseif payload.Type == "Info" then -- G44: sessiz bilgi toast'u
 		HUDController:Toast(payload.Key)
 	elseif payload.Type == "ZoneCompleted" then
 		showBanner(payload.ZoneId, payload.Bonus or 0)

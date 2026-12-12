@@ -29,6 +29,7 @@
 -- Dışarıya (G29 akışı, G36 kolları): HeldItemController:IsPouring(owner) -> boolean, :GetTilt(owner) -> 0..1
 --   (eğilme oranı, yumuşatılmış), :GetSpout(owner) -> kabın ağzı (WorldCFrame eğilirken canlı güncellenir).
 --   owner: Player (veya test rig'i Model; rig "Pouring" attribute'uyla döker).
+-- G44: sahibinin HoseOn attribute'u true iken kabın yerine elde hortum nozulu (Util/HoseModels) durur; akış ağzı nozulun ucu.
 -- Test / NPC: "HeldItemRig" etiketli karakter modeli kendi "Container" (ve "Water", "Capacity") attribute'uyla aynı yoldan kap tutar.
 
 local CollectionService = game:GetService("CollectionService")
@@ -40,6 +41,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ContainersConfig = require(Shared.Config:WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared.Config:WaitForChild("UpgradesConfig"))
+local HoseModels = require(Shared:WaitForChild("Util"):WaitForChild("HoseModels"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local InputController = require(script.Parent:WaitForChild("InputController"))
 local CFG = GameConfig.HeldItem
@@ -149,6 +151,7 @@ local HeldItemController = {}
 
 local player = Players.LocalPlayer
 local assets: Folder
+local nozzleTemplate: Model? = nil -- G44
 local worldFolder: Folder
 local entries: { [Instance]: Entry } = {}
 
@@ -382,8 +385,12 @@ end
 local function rebuild(entry: Entry)
 	clearModels(entry)
 	local id = entry.Owner:GetAttribute("Container")
+	-- G44: hortum takılıyken nozul
+	if entry.Owner:GetAttribute("HoseOn") == true and nozzleTemplate then
+		id = "Nozzle"
+	end
 	entry.Id = if type(id) == "string" then id else nil
-	local template = entry.Id and assets:FindFirstChild(entry.Id)
+	local template = if entry.Id == "Nozzle" then nozzleTemplate else entry.Id and assets:FindFirstChild(entry.Id)
 	local cfg = entry.Id and CFG.Containers[entry.Id]
 	if not template or not template:IsA("Model") or not cfg then
 		return
@@ -624,6 +631,12 @@ local function addOwner(owner: Instance)
 	entries[owner] = entry
 	table.insert(entry.Conns, owner:GetAttributeChangedSignal("Container"):Connect(function()
 		onContainerChanged(entry)
+	end))
+	table.insert(entry.Conns, owner:GetAttributeChangedSignal("HoseOn"):Connect(function()
+		-- G44: kap <-> nozul (pop efekti yok)
+		rebuild(entry)
+		entry.LastWater = entry.Water
+		entry.PourActive = false
 	end))
 	table.insert(entry.Conns, owner:GetAttributeChangedSignal("Water"):Connect(function()
 		onWaterChanged(entry)
@@ -1521,6 +1534,7 @@ end
 
 function HeldItemController:Init()
 	assets = ReplicatedStorage:WaitForChild("Assets"):WaitForChild("Containers") :: Folder
+	nozzleTemplate = HoseModels.BuildNozzle() -- G44: DataModel dışında şablon
 	worldFolder = Instance.new("Folder")
 	worldFolder.Name = "HeldItems"
 	worldFolder.Parent = workspace

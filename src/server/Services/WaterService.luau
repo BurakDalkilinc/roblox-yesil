@@ -8,6 +8,11 @@
 -- yüksekliği kendisi belirler. Su sadece fırça izine gider (G39: önceki nişan noktasından bu noktaya ~6 stud
 -- kapsül, ZoneService:AddWater). Dolu ize dökünce su harcanmaz, uyarı çıkmaz, akış yine görünür. Dökme durumu herkese Player attribute'larıyla yayınlanır:
 -- Pouring (bool) ve PourAim (Vector3, zemine oturmuş nokta). PourRequest:FireServer(false) = bıraktım.
+-- G44: hortum. HoseRequest:FireServer(true) takar (vahaya ya da bağlı kanala yakınken), false çıkarır. Takılıyken
+-- dökme aynı yoldan (nişan, fırça, kesir) ama kaptan değil sınırsız kaynaktan, HoseConfig hızıyla akar.
+-- Sunucu her dolum adımında oyuncunun takılma noktasına uzaklığını ve kaynağın (kanal bağlı mı) geçerliliğini
+-- kontrol eder; uzunluk aşılırsa hortum kopar ("HoseSnapped"). Player attribute'ları: HoseOn (bool), HoseAnchor (Vector3).
+-- G44: su kulesi. Kuleye yakın oyuncunun kabı vahayla aynı hızla kuleden dolar, kuledeki su azalır.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,11 +22,14 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
+local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
+local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local PourRequest = Remotes:WaitForChild("PourRequest") :: RemoteEvent
 local Notify = Remotes:WaitForChild("Notify") :: RemoteEvent
+local HoseRequest = Remotes:WaitForChild("HoseRequest") :: RemoteEvent
 
 -- Teknik sabitler (denge sayısı değil)
 local FILL_STEP = 0.2 -- sn; dolum döngüsü aralığı, attribute en fazla 5 kez/sn yazılır
@@ -31,16 +39,25 @@ local AIM_MIN_MOVE = 0.25 -- stud; PourAim bundan az değiştiyse yeniden yazıl
 local AIM_LIMIT = 1e6 -- stud; bundan büyük koordinat geçersiz
 local SPAM_WINDOW = 1 -- sn
 local SPAM_LIMIT = 20 -- bu penceredeki istek sayısı aşılırsa bir kez uyarı
+local HOSE_WATER = 1e6 -- hortumda "kaptaki su" yerine geçen sınırsız miktar (AddWater sınırı)
+local TOWER_NEAR_Y = 10 -- stud; kuleden dolumda dikey tolerans
 
 local WaterService = {}
 -- G40: görev olayları (sadece sunucu)
 WaterService.Filled = Signal.new() -- (player, atCanal: boolean) kap tamamen doldu
-WaterService.Poured = Signal.new() -- (player, charged: number, zoneId: number) kaptan düşülen su
+WaterService.Poured = Signal.new() -- (player, charged: number, zoneId: number) kaptan (G44: ya da hortumdan) düşülen su
+WaterService.HoseAttached = Signal.new() -- G44: (player, source: string) hortum takıldı
 
 local DataService
 local ZoneService
 local StructureService
 local BoostService
+local WaterTowerHandler
+
+-- G44: takılı hortumlar. Source: "Oasis" ya da kanalın yapı Id'si. Anchor: zemindeki takılma noktası.
+type Hose = { Source: string, Anchor: Vector3 }
+local hoses: { [Player]: Hose } = {}
+local lastHoseRequest: { [Player]: number } = {}
 
 type PlayerState = {
 	LastPour: number, -- son işlenen istek
@@ -214,6 +231,37 @@ local function fillStep(waterArea: BasePart, dt: number)
 			end
 		end
 	end
+	-- G44: kaynakta olmayan oyuncular yakındaki bağlı ya da dolu kulelerden dolar (en çok MaxCount = 4 kule).
+	local towers = StructureService:GetStructures("WaterTower")
+	if #towers > 0 and WaterTowerHandler then
+		local reach = StructuresConfig.TowerFillDistance
+		for _, root in roots do
+			local player = owners[root]
+			if inside[player] == nil then
+				local capacity = player:GetAttribute("Capacity") :: number
+				local fillTime = player:GetAttribute("FillTime") :: number
+				local water = player:GetAttribute("Water")
+				water = if type(water) == "number" then water else 0
+				if water < capacity and fillTime > 0 then
+					for _, tower in towers do
+						local d = root.Position - tower.Position
+						if Vector3.new(d.X, 0, d.Z).Magnitude <= reach and math.abs(d.Y) <= TOWER_NEAR_Y then
+							local want = math.min(capacity - water, capacity / fillTime * dt)
+							local taken = WaterTowerHandler.Take(tower, want)
+							if taken > 0 then
+								local newWater = math.min(capacity, water + taken)
+								player:SetAttribute("Water", newWater)
+								if newWater >= capacity - 1e-6 then
+									WaterService.Filled:Fire(player, false)
+								end
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+	end
 	for player, bonus in inside do
 		local capacity = player:GetAttribute("Capacity") :: number
 		local fillTime = player:GetAttribute("FillTime") :: number
@@ -227,6 +275,141 @@ local function fillStep(waterArea: BasePart, dt: number)
 			if newWater >= capacity then
 				WaterService.Filled:Fire(player, bonus > 0)
 			end
+		end
+	end
+end
+
+-- Hortum (G44) ---------------------------------------------------------------
+
+local function hoseLevel(player: Player): number
+	return DataService:GetHoseLevel(player)
+end
+
+local function setHoseAttributes(player: Player, hose: Hose?)
+	if hose then
+		player:SetAttribute("HoseAnchor", hose.Anchor)
+		player:SetAttribute("HoseOn", true)
+	else
+		player:SetAttribute("HoseOn", false)
+		player:SetAttribute("HoseAnchor", nil)
+	end
+end
+
+-- Hortumu çıkarır. reason verilirse oyuncuya bildirilir (kopma, kaynak kayboldu).
+function WaterService:DetachHose(player: Player, reason: string?)
+	if not hoses[player] then
+		return
+	end
+	hoses[player] = nil
+	setHoseAttributes(player, nil)
+	if player:GetAttribute("Pouring") == true then
+		player:SetAttribute("Pouring", false)
+	end
+	if reason and player.Parent then
+		Notify:FireClient(player, { Type = "Error", Key = reason })
+	end
+end
+
+function WaterService:IsHoseAttached(player: Player): boolean
+	return hoses[player] ~= nil
+end
+
+local function flat(v: Vector3): Vector3
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- Oyuncuya en yakın geçerli kaynak ve takılma noktası (sunucudaki konumdan). Yoksa nil.
+local function findHoseSource(root: BasePart): (string?, Vector3?)
+	local P = StructuresConfig.Pipe
+	local pos = root.Position
+	local groundY = HoseConfig.Visual.GroundY
+	local bestSource, bestAnchor, bestGap = nil, nil, math.huge
+	-- Vaha: suyun kenarı (oyuncu suyun içindeyse de olur)
+	local center = Vector3.new(P.OasisX, 0, P.OasisZ)
+	local off = flat(pos) - center
+	local gap = off.Magnitude - P.OasisWaterRadius
+	if gap <= HoseConfig.AttachDistance then
+		local dir = if off.Magnitude > 1e-3 then off.Unit else Vector3.xAxis
+		bestSource = "Oasis"
+		bestAnchor = center + dir * P.OasisWaterRadius + Vector3.yAxis * groundY
+		bestGap = gap
+	end
+	-- Vahaya bağlı kanallar: havuzun kenarı
+	local canalDef = StructuresConfig.ById.Canal
+	for _, canal in StructureService:GetStructures("Canal") do
+		if canal.Connected then
+			local o = flat(pos - canal.Position)
+			local g = o.Magnitude - canalDef.Footprint
+			if g <= HoseConfig.AttachDistance and g < bestGap then
+				local dir = if o.Magnitude > 1e-3 then o.Unit else Vector3.xAxis
+				local edge = canal.Position + dir * (canalDef.Footprint * 0.75)
+				bestSource = canal.Id
+				bestAnchor = Vector3.new(edge.X, groundY, edge.Z)
+				bestGap = g
+			end
+		end
+	end
+	return bestSource, bestAnchor
+end
+
+local function onHoseRequest(player: Player, attach: any)
+	if type(attach) ~= "boolean" then
+		return
+	end
+	local now = os.clock()
+	if now - (lastHoseRequest[player] or -math.huge) < HoseConfig.RequestCooldown then
+		return
+	end
+	lastHoseRequest[player] = now
+	if not attach then
+		WaterService:DetachHose(player)
+		return
+	end
+	if hoses[player] or not player:GetAttribute("DataLoaded") or not workspace:GetAttribute("DesertLoaded") then
+		return
+	end
+	if hoseLevel(player) < 1 then
+		Notify:FireClient(player, { Type = "Error", Key = "NoHose" })
+		return
+	end
+	local root = getRoot(player)
+	if not root then
+		return
+	end
+	local source, anchor = findHoseSource(root)
+	if not source or not anchor then
+		Notify:FireClient(player, { Type = "Error", Key = "NoHoseSource" })
+		return
+	end
+	local hose: Hose = { Source = source, Anchor = anchor }
+	hoses[player] = hose
+	setHoseAttributes(player, hose)
+	Notify:FireClient(player, { Type = "Info", Key = "HoseAttached" })
+	WaterService.HoseAttached:Fire(player, source)
+end
+
+-- Her dolum adımında: uzunluk, kaynak ve karakter kontrolü.
+local function hoseWatch()
+	for player, hose in hoses do
+		local root = getRoot(player)
+		if not root or player.Parent == nil then
+			WaterService:DetachHose(player)
+			continue
+		end
+		if hose.Source ~= "Oasis" then
+			local canal = StructureService:GetStructure(hose.Source)
+			if not canal or not canal.Connected then
+				WaterService:DetachHose(player, "HoseLost")
+				continue
+			end
+		end
+		local stats = HoseConfig.Stats(hoseLevel(player))
+		if not stats then
+			WaterService:DetachHose(player)
+			continue
+		end
+		if flat(root.Position - hose.Anchor).Magnitude > stats.Length + HoseConfig.Slack then
+			WaterService:DetachHose(player, "HoseSnapped")
 		end
 	end
 end
@@ -316,7 +499,10 @@ local function onPourRequest(player: Player, aimArg: any)
 
 	-- 2b. dökme hakkı (G32). Uzun aradan sonra (yeni basış) hak bir tiklik miktarla başlar: kısa basış da
 	-- hemen döker, art arda bas-bırak da PourRate'i geçemez. G35b: hak kesirli harcanır.
-	local rate = GameConfig.PourRate
+	-- G44: hortum takılıysa hız hortum seviyesinden, su sınırsız kaynaktan
+	local hose = hoses[player]
+	local hoseStats = if hose then HoseConfig.Stats(hoseLevel(player)) else nil
+	local rate = if hoseStats then hoseStats.Rate else GameConfig.PourRate
 	local tick = GameConfig.PourTick
 	local elapsed = now - state.CreditTime
 	if elapsed > tick * 2 then
@@ -338,8 +524,8 @@ local function onPourRequest(player: Player, aimArg: any)
 		return
 	end
 
-	-- 4. su var mı
-	local water = player:GetAttribute("Water")
+	-- 4. su var mı (hortumda kaynak sınırsız)
+	local water = if hoseStats then HOSE_WATER else player:GetAttribute("Water")
 	if type(water) ~= "number" or water ~= water or math.floor(water) < 1 then
 		stopPouring(player)
 		-- Kap bu basılı tutuşta boşaldıysa uyarı yok, akış sessizce biter. Boş kapla yeni basışta uyarı çıkar.
@@ -372,7 +558,9 @@ local function onPourRequest(player: Player, aimArg: any)
 	end
 	state.Credit = math.max(state.Credit - poured, 0)
 	if charged > 0 then
-		player:SetAttribute("Water", water - charged)
+		if not hoseStats then
+			player:SetAttribute("Water", water - charged)
+		end
 		DataService:AwardLeaves(player, charged)
 		DataService:AddPoured(player, charged)
 		Notify:FireClient(player, { Type = "Poured", Amount = charged, ZoneId = zone:GetAttribute("ZoneId"), Position = point })
@@ -395,6 +583,7 @@ function WaterService:Init()
 	ZoneService = require(script.Parent:WaitForChild("ZoneService"))
 	StructureService = require(script.Parent:WaitForChild("StructureService"))
 	BoostService = require(script.Parent:WaitForChild("BoostService"))
+	WaterTowerHandler = require(script.Parent:WaitForChild("Structures"):WaitForChild("WaterTower"))
 end
 
 function WaterService:Start()
@@ -432,7 +621,20 @@ function WaterService:Start()
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		hoses[player] = nil
+		lastHoseRequest[player] = nil
 	end)
+	-- G44: ölünce / yeniden doğunca hortum çıkar
+	local function watchHoseCharacter(player: Player)
+		player.CharacterRemoving:Connect(function()
+			WaterService:DetachHose(player)
+		end)
+	end
+	Players.PlayerAdded:Connect(watchHoseCharacter)
+	for _, player in Players:GetPlayers() do
+		watchHoseCharacter(player)
+	end
+	HoseRequest.OnServerEvent:Connect(onHoseRequest) -- argüman: true (tak) / false (çıkar)
 
 	PourRequest.OnServerEvent:Connect(onPourRequest) -- argüman: nişan noktası (Vector3) ya da false (bıraktım)
 
@@ -451,6 +653,7 @@ function WaterService:Start()
 				warn("[WaterService] dolum hatası:", err)
 			end
 			pourWatch()
+			hoseWatch()
 		end
 	end)
 end

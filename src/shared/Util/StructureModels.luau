@@ -209,7 +209,87 @@ local builders = {
 			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.55, 0.55, 0.55) * s, base * CFrame.new(3.6 * s, 2.55 * s, 3.6 * s), GOLD, METALM)
 		end
 	end,
+	WaterTower = function(m: Instance, base: CFrame, s: number, flag: Color3, lv: number, tier: number)
+		-- G44: dört ayaklı kule, üstte depo. Su seviyesi iki parçayla görünür: depodaki su yüzeyi ("Water", yukarıdan)
+		-- ve önde dikey gösterge camındaki su ("Gauge", yerden). Sunucu (Structures/WaterTower) ikisini doluluğa göre
+		-- LevelCF (dip çerçevesi) ve LevelLen (en çok yükseklik) attribute'larıyla yerleştirir.
+		local legC = pick(tier, WOOD, STONE, IRON)
+		local legM = pick(tier, WOODM, SLATE, METALM)
+		local brace = pick(tier, ROPE, IRON, STEEL)
+		local braceM = pick(tier, FABRIC, METALM, METALM)
+		local tankC = pick(tier, WOOD, WOOD_DARK, COPPER)
+		local tankM = pick(tier, WOODM, WOODM, METALM)
+		local legH = 6.2
+		local tankY = legH + 1.6 -- depo merkezi
+		local tankH, tankD = 3.2, 5.2
+		newPart(m, "Base", Enum.PartType.Block, Vector3.new(6, 0.4, 6) * s, base * CFrame.new(0, 0.2 * s, 0), pick(tier, WOOD_DARK, STONE, IRON), pick(tier, WOODM, SLATE, METALM))
+		for k = 0, 3 do
+			local a = CFrame.Angles(0, math.rad(90 * k + 45), 0)
+			newPart(m, "Leg" .. k, Enum.PartType.Block, Vector3.new(0.5, legH, 0.5) * s, base * a * CFrame.new(0, (0.4 + legH / 2) * s, -2.6 * s), legC, legM)
+			newPart(m, "Brace" .. k, Enum.PartType.Block, Vector3.new(3.4, 0.25, 0.25) * s, base * CFrame.Angles(0, math.rad(90 * k), 0) * CFrame.new(0, 3.2 * s, -1.84 * s), brace, braceM)
+		end
+		newPart(m, "Deck", Enum.PartType.Block, Vector3.new(5.6, 0.3, 5.6) * s, base * CFrame.new(0, (legH + 0.4) * s, 0), pick(tier, WOOD_DARK, WOOD_DARK, IRON), pick(tier, WOODM, WOODM, METALM))
+		newPart(m, "Tank", Enum.PartType.Cylinder, Vector3.new(tankH, tankD, tankD) * s, base * CFrame.new(0, tankY * s, 0) * UPRIGHT, tankC, tankM)
+		for i, y in { tankY - 1, tankY + 1 } do
+			newPart(m, "TankBand" .. i, Enum.PartType.Cylinder, Vector3.new(0.3, tankD + 0.2, tankD + 0.2) * s, base * CFrame.new(0, y * s, 0) * UPRIGHT, brace, braceM)
+		end
+		-- Üst: açık ağız (içindeki su yüzeyi yukarıdan görünür), Lv4-5 bakır çatı halkası
+		newPart(m, "Rim", Enum.PartType.Cylinder, Vector3.new(0.25, tankD + 0.3, tankD + 0.3) * s, base * CFrame.new(0, (tankY + tankH / 2) * s, 0) * UPRIGHT, pick(tier, WOOD_DARK, IRON, COPPER), pick(tier, WOODM, METALM, METALM))
+		local bottom = tankY - tankH / 2 + 0.15
+		local top = tankY + tankH / 2 - 0.1
+		local water = newPart(m, "Water", Enum.PartType.Cylinder, Vector3.new(0.12, tankD - 0.25, tankD - 0.25) * s, base * CFrame.new(0, top * s, 0) * UPRIGHT, WATER, Enum.Material.Glass)
+		water.Transparency = 0.15
+		water.CastShadow = false
+		water:SetAttribute("LevelCF", base * CFrame.new(0, bottom * s, 0) * UPRIGHT)
+		water:SetAttribute("LevelLen", (top - bottom) * s)
+		-- Gösterge: önde (-Z) koyu çerçeve + içinde yükselen su
+		local gaugeZ = -(tankD / 2 + 0.12)
+		newPart(m, "GaugeFrame", Enum.PartType.Block, Vector3.new(0.7, tankH, 0.12) * s, base * CFrame.new(0, tankY * s, gaugeZ * s), Color3.fromRGB(45, 45, 50), METALM)
+		local gauge = newPart(m, "Gauge", Enum.PartType.Block, Vector3.new(0.45, tankH - 0.3, 0.14) * s, base * CFrame.new(0, tankY * s, (gaugeZ - 0.02) * s), WATER, Enum.Material.Neon)
+		gauge.CastShadow = false
+		gauge:SetAttribute("LevelCF", base * CFrame.new(0, (tankY - tankH / 2 + 0.15) * s, (gaugeZ - 0.02) * s))
+		gauge:SetAttribute("LevelLen", (tankH - 0.3) * s)
+		-- Doldurma ağzı: depodan aşağı inen boru ve musluk (oyuncu kabını burada doldurur)
+		newPart(m, "DownPipe", Enum.PartType.Cylinder, Vector3.new(legH - 1.5, 0.45, 0.45) * s, base * CFrame.new(2.0 * s, (1.9 + (legH - 1.5) / 2) * s, -2.0 * s) * UPRIGHT, pick(tier, WOOD_DARK, IRON, COPPER), pick(tier, WOODM, METALM, METALM))
+		newPart(m, "Tap", Enum.PartType.Block, Vector3.new(0.6, 0.35, 0.9) * s, base * CFrame.new(2.0 * s, 1.85 * s, -2.35 * s), IRON, METALM)
+		newPart(m, "Basin", Enum.PartType.Cylinder, Vector3.new(0.5, 1.8, 1.8) * s, base * CFrame.new(2.0 * s, 0.65 * s, -2.6 * s) * UPRIGHT, pick(tier, WOOD, STONE, STEEL), pick(tier, WOODM, SLATE, METALM))
+		newFxPoint(m, "FxTap", base * CFrame.new(2.0 * s, 1.6 * s, -2.55 * s))
+		-- Bayrak
+		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.25, 2.2, 0.25) * s, base * CFrame.new(0, (tankY + tankH / 2 + 1.1) * s, 0), pick(tier, WOOD, WOOD, IRON), pick(tier, WOODM, WOODM, METALM))
+		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(1.1, 0.7, 0.1) * s, base * CFrame.new(0.55 * s, (tankY + tankH / 2 + 1.8) * s, 0), flag)
+		if lv >= 5 then
+			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.55, 0.55, 0.55) * s, base * CFrame.new(0, (tankY + tankH / 2 + 2.4) * s, 0), GOLD, METALM)
+		end
+	end,
 }
+
+-- G44: su kulesinin doluluk göstergesi (frac 0..1). Sunucu kule işleyicisinden çağırır; hayalet çağırmaz.
+function StructureModels.SetTowerLevel(visual: Instance, frac: number)
+	frac = math.clamp(frac, 0, 1)
+	for _, name in { "Water", "Gauge" } do
+		local part = visual:FindFirstChild(name)
+		if part and part:IsA("BasePart") then
+			local cf = part:GetAttribute("LevelCF")
+			local len = part:GetAttribute("LevelLen")
+			if typeof(cf) == "CFrame" and type(len) == "number" then
+				local hide = frac < 0.02
+				local want = if hide then 1 elseif name == "Water" then 0.15 else 0
+				if part.Transparency ~= want then
+					part.Transparency = want
+				end
+				if not hide then
+					if name == "Water" then
+						part.CFrame = cf + Vector3.yAxis * (len * frac)
+					else
+						local h = math.max(len * frac, 0.05)
+						part.Size = Vector3.new(part.Size.X, h, part.Size.Z)
+						part.CFrame = cf + Vector3.yAxis * (h / 2)
+					end
+				end
+			end
+		end
+	end
+end
 
 -- Türün modelini parent'a kurar. Bilinmeyen tür: false.
 function StructureModels.Build(kind: string, parent: Instance, base: CFrame, level: number): boolean

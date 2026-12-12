@@ -3,7 +3,8 @@
 -- Metinler İngilizce ve kısa, sayı içermez (hedef ve ödül ayrı etikette gösterilir, kural 4b).
 --
 -- Hikaye adımı Goal türleri (QuestService değerlendirir, ilerleme sadece sunucuda):
---   Event      { Event = "Fill" | "Ride" }            olay sayısı (adımın Count'u)
+--   Event      { Event = "Fill" | "Ride" | "Hose" | "Tour" }  olay sayısı (adımın Count'u)
+--              G44: "Hose" = hortum takıldı. "Tour" = sıradaki halkanın (Count + 1) tamamlanmış bir bölgesine girildi.
 --   Stat       { Stat = "TotalPoured" }               oyuncu istatistiği >= Target
 --   Container  { Id = "Cup" }                         kaba sahip
 --   Upgrades   {}                                     geliştirme seviyeleri toplamı >= Target
@@ -44,7 +45,7 @@ export type DailyDef = {
 
 local QuestsConfig = {}
 
--- Hikaye zinciri: oyunun doğal sırası (PLAN 4, 5.5.21 fiyat sırası). Ödüller toplamı 450 Leaves.
+-- Hikaye zinciri: oyunun doğal sırası (PLAN 4, 5.5.21 fiyat sırası). Ödüller toplamı 620 Leaves (G40: 450, G44: +170).
 QuestsConfig.Story = {
 	{ Id = "FillSpoon", Text = "Fill your spoon at the oasis", Goal = { Type = "Event", Event = "Fill" }, Target = 1, Reward = 5, SkipIf = "HasPoured", Guide = "Oasis" },
 	{ Id = "FirstPour", Text = "Pour water on the sand", Goal = { Type = "Stat", Stat = "TotalPoured" }, Target = 10, Reward = 5, Guide = "Zone" },
@@ -57,12 +58,25 @@ QuestsConfig.Story = {
 	{ Id = "BuyBucket", Text = "Buy a bucket", Goal = { Type = "Container", Id = "Bucket" }, Reward = 20, Guide = "Shop" },
 	{ Id = "RideCamel", Text = "Get a camel and ride it", Goal = { Type = "Event", Event = "Ride" }, Target = 1, Reward = 25, SkipIf = "HasCamel", Guide = "Shop" },
 	{ Id = "PlaceSprinkler", Text = "Place a sprinkler", Goal = { Type = "Structure", Kind = "Sprinkler" }, Reward = 30, Guide = "Shop" },
+	{ Id = "AttachHose", Text = "Buy a hose and attach it at the oasis", Goal = { Type = "Event", Event = "Hose" }, Target = 1, Reward = 30, Guide = "Shop" }, -- G44
 	{ Id = "Ring2", Text = "Green the second ring", Goal = { Type = "Zones", Ring = 2 }, Reward = 40, Guide = "Zone" },
+	{ Id = "PlaceTower", Text = "Place a water tower", Goal = { Type = "Structure", Kind = "WaterTower" }, Reward = 40, Guide = "Shop" }, -- G44
 	{ Id = "Ring3", Text = "Green the third ring", Goal = { Type = "Zones", Ring = 3 }, Reward = 50, Guide = "Zone" },
 	{ Id = "Ring4", Text = "Green the fourth ring", Goal = { Type = "Zones", Ring = 4 }, Reward = 60, Guide = "Zone" },
 	{ Id = "TankCart", Text = "Get the Tank Cart", Goal = { Type = "Container", Id = "TankCart" }, Reward = 50, Guide = "Shop" },
 	{ Id = "AllZones", Text = "Green the whole desert", Goal = { Type = "Zones" }, Reward = 80, Guide = "Zone" },
+	-- G44: son adım. Yeşil çölü gez: her halkanın (içten dışa) tamamlanmış bir bölgesine gir.
+	{ Id = "DesertAlive", Text = "See the desert come alive", Goal = { Type = "Event", Event = "Tour" }, Target = 5, Reward = 100 },
 } :: { StoryStep }
+
+-- G44: zincirin sürümü. Kayıttaki Story.Step bir sıra numarasıdır; adımlar eklenince eski numara Id ile yeni yere taşınır
+-- (QuestService.sanitizeStory). Eski zincirin Id sırası burada durur. Eklenen adımların gerisinde kalan oyuncu
+-- onları normal yapar; aradaki zaten yapılmış eski adımlar ödülsüz geçilir (Story.Replay).
+QuestsConfig.StoryVersion = 2
+QuestsConfig.StoryV1 = {
+	"FillSpoon", "FirstPour", "BuyCup", "BuyUpgrade", "FirstZone", "Ring1", "PlacePump", "ConnectPipe",
+	"BuyBucket", "RideCamel", "PlaceSprinkler", "Ring2", "Ring3", "Ring4", "TankCart", "AllZones",
+}
 
 QuestsConfig.StoryDoneText = "The desert is green!" -- zincir bitince kartta
 
