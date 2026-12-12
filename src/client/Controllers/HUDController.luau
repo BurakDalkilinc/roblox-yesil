@@ -20,6 +20,7 @@ local TOAST_TIME = 1.5
 local FLOAT_MERGE = 0.25 -- "+N" birleştirme penceresi
 local FLOAT_TIME = 0.9
 local BANNER_TIME = 2.5
+local HOSE_NAME = "Hose" -- G44b: hortum takılıyken kap panelinin başlığı
 local HINT_HIDE_POURED = 50 -- bu kadar su dökülünce ipucu gizlenir (TotalPoured)
 local ZONE_POLL = 0.1
 local POP_INTERVAL = 1.2 -- Leaves sayacı pop'unun en sık tekrarı (pasif gelir her saniye gelir)
@@ -136,18 +137,21 @@ end
 
 -- ===== Kap paneli =====
 local function updateContainer()
+	-- G44b: hortum takılıyken panel kabı değil hortumu gösterir (su sınırsız: sayı yok, çubuk dolu)
+	local hose = player:GetAttribute("HoseOn") == true
 	local id = player:GetAttribute("Container")
 	local def = if id then ContainersConfig.ById[id] else nil
-	ui.ContainerName.Text = if def then def.DisplayName else ""
+	ui.ContainerName.Text = if hose then HOSE_NAME elseif def then def.DisplayName else ""
+	ui.WaterCount.Visible = not hose
 	local capacity = player:GetAttribute("Capacity") or 0
 	local water = player:GetAttribute("Water") or 0
 	-- G41: yağmur bitince kapta kalan fazla su sayıda "kapasite / kapasite" görünür (su yine de dökülebilir)
 	ui.WaterCount.Text = Format.Number(math.floor(math.min(water, capacity))) .. " / " .. Format.Number(capacity)
-	local ratio = if capacity > 0 then math.clamp(water / capacity, 0, 1) else 0
+	local ratio = if hose then 1 elseif capacity > 0 then math.clamp(water / capacity, 0, 1) else 0
 	UIAnim.Tween(ui.WaterFill, FILL_TWEEN, { Size = UDim2.fromScale(ratio, 1) }, Enum.EasingStyle.Linear)
 
-	local full = capacity > 0 and water >= capacity
-	ui.Hint.Text = if full then "Pour it on a zone" else "Fill up at the oasis or a canal"
+	local full = not hose and capacity > 0 and water >= capacity
+	ui.Hint.Text = if hose or full then "Pour it on a zone" else "Fill up at the oasis or a canal"
 	ui.Hint.Visible = (player:GetAttribute("TotalPoured") or 0) < HINT_HIDE_POURED
 
 	-- Dolunca nabız
@@ -162,7 +166,7 @@ local function updateContainer()
 
 	-- Pour butonu: boşken soluk
 	if ui.PourButton then
-		local empty = water < 1
+		local empty = not hose and water < 1
 		ui.PourButton.BackgroundTransparency = if empty then 0.55 else 0
 		ui.PourButton.TextTransparency = if empty then 0.4 else 0
 	end
@@ -383,7 +387,7 @@ function HUDController:Start()
 		updateContainer()
 		checkNewContainer()
 	end)
-	for _, attr in { "Container", "Capacity", "Water", "TotalPoured" } do
+	for _, attr in { "Container", "Capacity", "Water", "TotalPoured", "HoseOn" } do
 		player:GetAttributeChangedSignal(attr):Connect(updateContainer)
 	end
 	updateIncome()

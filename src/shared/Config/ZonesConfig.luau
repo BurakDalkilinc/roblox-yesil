@@ -1,7 +1,7 @@
 --!strict
 -- Bölge tanımları (PLAN.md 4.3, 8.2). Vaha merkez hücrededir (0,0).
 -- Hücre koordinatı: X = dünya X ekseni, Y = dünya Z ekseni. Halka = vahaya Manhattan uzaklığı.
--- G24 (PLAN 9.7): her bölge 150 su ister, her yer aynıdır (halka çarpanı yok). Yayından sonra düşürülmemeli (PLAN 5.5.6).
+-- G24 (PLAN 9.7): halka 1-5 bölgeleri 150 su ister. G44b: halka 6-7 RingRequired'dan. Yayından sonra düşürülmemeli (PLAN 5.5.6).
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 
@@ -83,6 +83,52 @@ ZonesConfig.List = ({
 	{ Id = 59, DisplayName = "Zone 59", Ring = 5, Cell = Vector2.new(3, -2), Required = 150 },
 	{ Id = 60, DisplayName = "Zone 60", Ring = 5, Cell = Vector2.new(4, -1), Required = 150 },
 } :: any) :: { Zone } -- Income aşağıda GameConfig.ZoneIncome'dan doldurulur
+
+-- G44b: halka 6-7 (Id 61-112) kuralla üretilir: halka n (n,0)'dan başlar, halka 2-5 ile aynı yönde döner
+-- ((n,0) -> (0,n) -> (-n,0) -> (0,-n) -> (n-1,-1)). Eski Id'ler (1-60) yukarıda, değişmez.
+-- Yeni halkaların su ihtiyacı (oyuncu burada hortum, kule ve otomasyonla oynar; G44b ölçümü). Yayından sonra düşürülmemeli.
+ZonesConfig.RingRequired = {
+	[6] = 200,
+	[7] = 250,
+}
+ZonesConfig.GeneratedRings = { 6, 7 }
+
+local function ringCells(n: number): { Vector2 }
+	local cells = {}
+	for k = 0, n - 1 do -- (n,0) -> (1,n-1)
+		table.insert(cells, Vector2.new(n - k, k))
+	end
+	for k = 0, n - 1 do -- (0,n) -> (-n+1,1)
+		table.insert(cells, Vector2.new(0 - k, n - k)) -- 0 - k: -0 olmasın
+	end
+	for k = 0, n - 1 do -- (-n,0) -> (-1,-n+1)
+		table.insert(cells, Vector2.new(-n + k, 0 - k))
+	end
+	for k = 0, n - 1 do -- (0,-n) -> (n-1,-1)
+		table.insert(cells, Vector2.new(k, -n + k))
+	end
+	return cells
+end
+ZonesConfig.GetRingCells = ringCells
+
+for _, ring in ZonesConfig.GeneratedRings do
+	for _, cell in ringCells(ring) do
+		local id = #ZonesConfig.List + 1
+		table.insert(ZonesConfig.List, {
+			Id = id,
+			DisplayName = "Zone " .. id,
+			Ring = ring,
+			Cell = cell,
+			Required = ZonesConfig.RingRequired[ring],
+		} :: any)
+	end
+end
+
+-- En dış halka (G44b: 7). Halka sayısına bağlı yerler (tur adımı, bitki ve hayvan setleri) bunu kullanır.
+ZonesConfig.RingCount = 0
+for _, z in ZonesConfig.List do
+	ZonesConfig.RingCount = math.max(ZonesConfig.RingCount, z.Ring)
+end
 
 -- Pasif gelir (G22, G24): tamamlanmış her bölge aynı, küçük miktarı verir (Leaves/sn, çöldeki herkese).
 for _, z in ZonesConfig.List do

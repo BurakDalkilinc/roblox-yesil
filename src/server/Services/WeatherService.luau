@@ -13,6 +13,7 @@
 -- DebugStorm / DebugStormNow dinlenir.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
@@ -124,11 +125,21 @@ local function erodeStep(final: boolean)
 		return
 	end
 	local t0 = os.clock()
+	local chunkStart = t0
+	local perFrame = stormConfig.Erosion.ZonesPerFrame
+	local done = 0
 	local ratio = if final then 1 else math.clamp((now() - stormStart) / stormLength, 0, 1)
-	for _, plan in erosion do
+	for _, plan in table.clone(erosion) do
 		local due = math.floor(plan.Budget * ratio + 1e-6)
 		local take = due - plan.Taken
 		if take > 0 then
+			-- G44b: çok bölgede tek kare uzamasın, iş karelere bölünür (bölge sayısı 112)
+			if done > 0 and done % perFrame == 0 then
+				WeatherService.Stats.ErodeMaxMs = math.max(WeatherService.Stats.ErodeMaxMs, (os.clock() - chunkStart) * 1000)
+				RunService.Heartbeat:Wait()
+				chunkStart = os.clock()
+			end
+			done += 1
 			plan.Taken = due -- alınamasa da (bölge bitti, su yok) pay tükenir: sınır aşılmaz
 			if plan.Zone.Parent and plan.Zone:GetAttribute("Completed") ~= true then
 				local got = ZoneService:ErodeEdges(plan.Zone, take)
@@ -138,9 +149,8 @@ local function erodeStep(final: boolean)
 			end
 		end
 	end
-	local ms = (os.clock() - t0) * 1000
-	WeatherService.Stats.ErodeMs = ms
-	WeatherService.Stats.ErodeMaxMs = math.max(WeatherService.Stats.ErodeMaxMs, ms)
+	WeatherService.Stats.ErodeMs = (os.clock() - t0) * 1000 -- karelere bölünmüş adımın toplam süresi (bekleme dahil)
+	WeatherService.Stats.ErodeMaxMs = math.max(WeatherService.Stats.ErodeMaxMs, (os.clock() - chunkStart) * 1000) -- en uzun kare parçası
 end
 
 -- Fırtına ---------------------------------------------------------------------

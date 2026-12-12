@@ -42,18 +42,27 @@ local WaterService
 local PipeService
 
 local STORY_COUNT = #QuestsConfig.Story
--- G44: Id -> sıra ve eski zincirde olmayan (yeni) adımlar
+-- G44: Id -> sıra. G44b: eski zincir sürümlerinin Id kümeleri (bir adım o sürümde yoksa oyuncu için yenidir).
 local STORY_INDEX: { [string]: number } = {}
-local NEW_STEP: { [string]: boolean } = {}
-do
-	local old = {}
-	for _, id in QuestsConfig.StoryV1 do
-		old[id] = true
+local HISTORY_SET: { [number]: { [string]: boolean } } = {}
+for i, step in QuestsConfig.Story do
+	STORY_INDEX[step.Id] = i
+end
+for ver, list in QuestsConfig.StoryHistory do
+	local set = {}
+	for _, id in list do
+		set[id] = true
 	end
-	for i, step in QuestsConfig.Story do
-		STORY_INDEX[step.Id] = i
-		NEW_STEP[step.Id] = not old[step.Id]
+	HISTORY_SET[ver] = set
+end
+
+-- Replay sırasında adım ödül verir mi? G44b: taşımada zaten yapılmış adımların Id'leri Story.ReplaySkip'te durur.
+-- (G44'ün v1 -> v2 taşımasından kalan kayıtlarda ReplaySkip yoktur: o zaman v1 zincirinde olmayan adım yenidir.)
+local function isNewStep(story, id: string): boolean
+	if type(story.ReplaySkip) == "table" then
+		return not table.find(story.ReplaySkip, id)
 	end
+	return not HISTORY_SET[1][id]
 end
 local PUMP_STEP = 0
 for i, step in QuestsConfig.Story do
@@ -240,6 +249,7 @@ local function evaluateStory(player: Player)
 		return
 	end
 	local story = data.Quests.Story
+	local gained, advanced = 0, false
 	for _ = 1, STORY_COUNT do
 		local step = QuestsConfig.Story[story.Step]
 		if not step then
@@ -250,13 +260,21 @@ local function evaluateStory(player: Player)
 			break
 		end
 		-- G44: zincir taşınırken geri gelinen oyuncunun zaten yaptığı eski adımları ödülsüz geçilir
-		local replaying = story.Replay > 0 and story.Step < story.Replay and not NEW_STEP[step.Id]
+		local replaying = story.Replay > 0 and story.Step < story.Replay and not isNewStep(story, step.Id)
 		story.Step += 1
 		story.Count = 0
 		if story.Replay > 0 and story.Step >= story.Replay then
 			story.Replay = 0
+			story.ReplaySkip = nil
 		end
-		grant(player, "Story", step.Id, if replaying then 0 else step.Reward)
+		local reward = if replaying then 0 else step.Reward
+		gained += reward
+		advanced = true
+		grant(player, "Story", step.Id, reward)
+	end
+	if advanced then
+		-- G44b: istemcinin kutlaması gerçek ödülü gösterir (QuestStep'ten önce yazılır, aynı sırayla çoğalır)
+		player:SetAttribute("QuestStoryGain", gained)
 	end
 	dirty[player] = true
 end
@@ -466,6 +484,13 @@ local function publish(player: Player)
 		progress, target = storyProgress(player, data, step)
 		progress = math.clamp(math.floor(progress), 0, target)
 	end
+	-- G44b: aktif adımın gerçekten verilecek ödülü (Replay sırasında eski adımlar 0)
+	local reward = 0
+	if step then
+		local replaying = story.Replay > 0 and story.Step < story.Replay and not isNewStep(story, step.Id)
+		reward = if replaying then 0 else step.Reward
+	end
+	setIfChanged(player, "QuestReward", reward)
 	setIfChanged(player, "QuestStep", story.Step)
 	setIfChanged(player, "QuestProgress", progress)
 	setIfChanged(player, "QuestTarget", target)
@@ -481,41 +506,62 @@ end
 -- Yaşam döngüsü
 ------------------------------------------------------------------------
 
--- G44: zincir sürüm 1'den 2'ye. Eski sıra numarası Id ile yeni yerine taşınır. Oyuncu bir yeni adımın gerisindeyse
+-- G44: zincir sürümü değişince eski sıra numarası Id ile yeni yerine taşınır. Oyuncu bir yeni adımın gerisindeyse
 -- (yeni adım eski yerinden önce) o yeni adıma döner; aradaki eski adımlar Replay ile ödülsüz geçilir.
+-- G44b: genel hâli (StoryHistory). Zaten yapılmış (ödülü alınmış) adımların Id'leri ReplaySkip'e yazılır: eski
+-- zincirde oyuncunun gerisindeki adımlar ve süren bir Replay'in henüz geçilmemiş eski adımları.
 local function migrateStory(story)
 	local ver = if isFinite(story.Ver) then story.Ver else 1
 	if ver >= QuestsConfig.StoryVersion then
 		return
 	end
 	story.Ver = QuestsConfig.StoryVersion
+	local list = QuestsConfig.StoryHistory[ver]
 	local old = story.Step
-	if old <= 0 then
+	if old <= 0 or not list then
+		story.Replay = 0
+		story.ReplaySkip = nil
 		return -- henüz sisteme girmedi: catch-up yeni zincirle yapılır
 	end
-	local oldCount = #QuestsConfig.StoryV1
-	local target -- eski adımın yeni sıra numarası (bitmiş zincir: eski son adımdan sonrası)
-	if old > oldCount then
-		target = STORY_INDEX[QuestsConfig.StoryV1[oldCount]] + 1
-	else
-		target = STORY_INDEX[QuestsConfig.StoryV1[old]] or 1
-	end
-	local firstNew = nil
-	for i = 1, target - 1 do
-		if NEW_STEP[QuestsConfig.Story[i].Id] then
-			firstNew = i
-			break
+	-- zaten ödüllendirilmiş adımlar
+	local skip: { string } = {}
+	local function add(id: string)
+		if not table.find(skip, id) then
+			table.insert(skip, id)
 		end
 	end
-	if firstNew then
-		story.Step = firstNew
-		story.Count = 0
-		story.Replay = target
-	else
-		story.Step = target
-		if old > oldCount then
-			story.Count = 0
+	for k = 1, math.min(old - 1, #list) do
+		add(list[k])
+	end
+	if story.Replay > 0 then
+		-- süren Replay: eski zincirde oyuncunun önündeki, ödülsüz geçilecek adımlar
+		for k = math.max(old, 1), math.min(story.Replay - 1, #list) do
+			if not isNewStep(story, list[k]) then
+				add(list[k])
+			end
 		end
+	end
+	-- yeni zincirde ilk yapılmamış adım ve son yapılmış adımın arkası
+	local first, last = nil, 0
+	for k, step in QuestsConfig.Story do
+		if table.find(skip, step.Id) then
+			last = k
+		elseif first == nil then
+			first = k
+		end
+	end
+	first = first or (STORY_COUNT + 1)
+	local mapped = if old <= #list then STORY_INDEX[list[old]] else nil
+	if mapped ~= first then
+		story.Count = 0 -- başka adıma geçti: eski adımın sayacı taşınmaz
+	end
+	story.Step = first
+	if last + 1 > first then
+		story.Replay = last + 1
+		story.ReplaySkip = skip
+	else
+		story.Replay = 0
+		story.ReplaySkip = nil
 	end
 end
 
@@ -526,6 +572,18 @@ local function sanitizeStory(data)
 	end
 	if not isFinite(story.Replay) or story.Replay < 0 then
 		story.Replay = 0
+	end
+	if story.ReplaySkip ~= nil then
+		-- sadece Id dizisi (kayıttan gelir)
+		local clean = {}
+		if type(story.ReplaySkip) == "table" then
+			for _, id in story.ReplaySkip do
+				if type(id) == "string" and QuestsConfig.StoryById[id] then
+					table.insert(clean, id)
+				end
+			end
+		end
+		story.ReplaySkip = clean
 	end
 	story.Step = math.clamp(math.floor(story.Step), 0, STORY_COUNT + 1)
 	if not isFinite(story.Count) or story.Count < 0 then

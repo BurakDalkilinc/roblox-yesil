@@ -61,8 +61,13 @@ local function renderStory()
 	local progress = player:GetAttribute("QuestProgress") or 0
 	local target = player:GetAttribute("QuestTarget") or 1
 	ui.Label.Text = def.Text
-	ui.Reward.Visible = def.Reward > 0
-	ui.Reward.Text = "+" .. fmt(def.Reward)
+	-- G44b: sunucunun yayınladığı gerçek ödül (Replay sırasında eski adımlar ödülsüz: etiket gizli)
+	local reward = player:GetAttribute("QuestReward")
+	if type(reward) ~= "number" then
+		reward = def.Reward
+	end
+	ui.Reward.Visible = reward > 0
+	ui.Reward.Text = "+" .. fmt(reward)
 	ui.Count.Visible = true
 	ui.Count.Text = fmt(progress) .. " / " .. fmt(target)
 	local ratio = if target > 0 then math.clamp(progress / target, 0, 1) else 0
@@ -105,11 +110,15 @@ local function onStepChanged()
 		return
 	end
 	if knownStep and knownStep >= 1 and step > knownStep then
-		-- Arada biten adımların ödülü (art arda birden çok adım bitebilir)
-		local reward = 0
-		for i = knownStep, step - 1 do
-			local def = QuestsConfig.Story[i]
-			reward += if def then def.Reward else 0
+		-- Arada biten adımların gerçekten verilen ödülü (art arda birden çok adım bitebilir; G44b: sunucu yazar,
+		-- Replay ile ödülsüz geçilen adımlar 0)
+		local reward = player:GetAttribute("QuestStoryGain")
+		if type(reward) ~= "number" then
+			reward = 0
+			for i = knownStep, step - 1 do
+				local def = QuestsConfig.Story[i]
+				reward += if def then def.Reward else 0
+			end
 		end
 		celebrate(ui.Card, ui.CardPop, reward)
 	end
@@ -320,7 +329,7 @@ function QuestController:Start()
 	ui.Holder.Visible = false
 	setPanelOpen(false)
 
-	for _, attr in { "QuestStep", "QuestProgress", "QuestTarget" } do
+	for _, attr in { "QuestStep", "QuestProgress", "QuestTarget", "QuestReward" } do
 		player:GetAttributeChangedSignal(attr):Connect(renderStory)
 	end
 	player:GetAttributeChangedSignal("QuestStep"):Connect(onStepChanged)

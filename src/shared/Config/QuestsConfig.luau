@@ -43,9 +43,11 @@ export type DailyDef = {
 	RewardScale: number?,
 }
 
+local ZonesConfig = require(script.Parent:WaitForChild("ZonesConfig"))
+
 local QuestsConfig = {}
 
--- Hikaye zinciri: oyunun doğal sırası (PLAN 4, 5.5.21 fiyat sırası). Ödüller toplamı 620 Leaves (G40: 450, G44: +170).
+-- Hikaye zinciri: oyunun doğal sırası (PLAN 4, 5.5.21 fiyat sırası). Ödüller toplamı 750 Leaves (G40: 450, G44: +170, G44b: +130).
 QuestsConfig.Story = {
 	{ Id = "FillSpoon", Text = "Fill your spoon at the oasis", Goal = { Type = "Event", Event = "Fill" }, Target = 1, Reward = 5, SkipIf = "HasPoured", Guide = "Oasis" },
 	{ Id = "FirstPour", Text = "Pour water on the sand", Goal = { Type = "Stat", Stat = "TotalPoured" }, Target = 10, Reward = 5, Guide = "Zone" },
@@ -64,18 +66,29 @@ QuestsConfig.Story = {
 	{ Id = "Ring3", Text = "Green the third ring", Goal = { Type = "Zones", Ring = 3 }, Reward = 50, Guide = "Zone" },
 	{ Id = "Ring4", Text = "Green the fourth ring", Goal = { Type = "Zones", Ring = 4 }, Reward = 60, Guide = "Zone" },
 	{ Id = "TankCart", Text = "Get the Tank Cart", Goal = { Type = "Container", Id = "TankCart" }, Reward = 50, Guide = "Shop" },
+	-- G44b: halka 6-7 (dış çöl)
+	{ Id = "Ring6Zone", Text = "Turn a zone green in the sixth ring", Goal = { Type = "Zones", Ring = 6 }, Target = 1, Reward = 60, Guide = "Zone" },
+	{ Id = "Ring7Zone", Text = "Turn a zone green in the seventh ring", Goal = { Type = "Zones", Ring = 7 }, Target = 1, Reward = 70, Guide = "Zone" },
 	{ Id = "AllZones", Text = "Green the whole desert", Goal = { Type = "Zones" }, Reward = 80, Guide = "Zone" },
-	-- G44: son adım. Yeşil çölü gez: her halkanın (içten dışa) tamamlanmış bir bölgesine gir.
-	{ Id = "DesertAlive", Text = "See the desert come alive", Goal = { Type = "Event", Event = "Tour" }, Target = 5, Reward = 100 },
+	-- G44: son adım. Yeşil çölü gez: her halkanın (içten dışa) tamamlanmış bir bölgesine gir. Target = halka sayısı (aşağıda).
+	{ Id = "DesertAlive", Text = "See the desert come alive", Goal = { Type = "Event", Event = "Tour" }, Reward = 100 },
 } :: { StoryStep }
 
 -- G44: zincirin sürümü. Kayıttaki Story.Step bir sıra numarasıdır; adımlar eklenince eski numara Id ile yeni yere taşınır
--- (QuestService.sanitizeStory). Eski zincirin Id sırası burada durur. Eklenen adımların gerisinde kalan oyuncu
+-- (QuestService.sanitizeStory). Eski zincirlerin Id sırası StoryHistory'de durur. Eklenen adımların gerisinde kalan oyuncu
 -- onları normal yapar; aradaki zaten yapılmış eski adımlar ödülsüz geçilir (Story.Replay).
-QuestsConfig.StoryVersion = 2
-QuestsConfig.StoryV1 = {
-	"FillSpoon", "FirstPour", "BuyCup", "BuyUpgrade", "FirstZone", "Ring1", "PlacePump", "ConnectPipe",
-	"BuyBucket", "RideCamel", "PlaceSprinkler", "Ring2", "Ring3", "Ring4", "TankCart", "AllZones",
+-- G44b: sürüm 3 (halka 6-7 adımları). Zincir değişince yeni sürüm eklenir, eski listeler silinmez.
+QuestsConfig.StoryVersion = 3
+QuestsConfig.StoryHistory = {
+	[1] = {
+		"FillSpoon", "FirstPour", "BuyCup", "BuyUpgrade", "FirstZone", "Ring1", "PlacePump", "ConnectPipe",
+		"BuyBucket", "RideCamel", "PlaceSprinkler", "Ring2", "Ring3", "Ring4", "TankCart", "AllZones",
+	},
+	[2] = {
+		"FillSpoon", "FirstPour", "BuyCup", "BuyUpgrade", "FirstZone", "Ring1", "PlacePump", "ConnectPipe",
+		"BuyBucket", "RideCamel", "PlaceSprinkler", "AttachHose", "Ring2", "PlaceTower", "Ring3", "Ring4",
+		"TankCart", "AllZones", "DesertAlive",
+	},
 }
 
 QuestsConfig.StoryDoneText = "The desert is green!" -- zincir bitince kartta
@@ -107,8 +120,12 @@ QuestsConfig.Guide = {
 	Height = 8, -- stud; işaretin hedefin üstündeki yüksekliği
 }
 
+-- G44b: tur adımı bölgeleri olan her halkayı ister (halka sayısı ZonesConfig'ten)
 QuestsConfig.StoryById = {} :: { [string]: StoryStep }
 for i, step in QuestsConfig.Story do
+	if step.Goal.Type == "Event" and step.Goal.Event == "Tour" and step.Target == nil then
+		step.Target = ZonesConfig.RingCount
+	end
 	QuestsConfig.StoryById[step.Id] = step
 	assert(step.Reward >= 0, "QuestsConfig: ödül eksi olamaz: " .. step.Id)
 end

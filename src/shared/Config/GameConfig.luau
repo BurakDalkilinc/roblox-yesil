@@ -470,6 +470,7 @@ local GameConfig = {
 				MaxWater = 5, -- bölge başına fırtınada en çok bu kadar su
 				MinProgress = 1,
 				StepInterval = 3, -- sn
+				ZonesPerFrame = 8, -- G44b: bir karede en çok bu kadar bölge aşınır, kalanı sonraki karelere (sunucu tiki)
 			},
 			-- Görsel (istemci)
 			FadeTime = 5, -- sn; fırtına seviyesi bu sürede 0 <-> 1 olur
@@ -542,12 +543,13 @@ local GameConfig = {
 		IntroDelay = 2.5, -- sn; bitkiler büyürken hayvanlar bu kadar sonra yola çıkar (kurulum gecikmesi)
 		IntroOutside = 16, -- zıplayan ve yürüyen hayvanlar bölge kenarının bu kadar dışından başlar
 		IntroBirdOutside = 60, -- kuşlar bu kadar dışından, yüksekten gelir
-		-- Halkaya göre bölge başına sayı (indeks = halka 1..5; 5'ten sonrası son değeri kullanır). 0 = yok.
+		-- Halkaya göre bölge başına sayı (indeks = halka 1..7; sonrası son değeri kullanır). 0 = yok.
+		-- G44b: halka 6-7 halka 5 kadar (görünür sayı MaxAnimals ile sınırlı, bölge sayısı maliyeti artırmaz)
 		Counts = {
-			Bird = { 2, 2, 3, 3, 3 },
-			Butterfly = { 2, 3, 3, 4, 4 },
-			Rabbit = { 1, 2, 2, 2, 3 },
-			Deer = { 0, 0, 1, 1, 2 }, -- ceylan dış halkalarda
+			Bird = { 2, 2, 3, 3, 3, 3, 3 },
+			Butterfly = { 2, 3, 3, 4, 4, 4, 4 },
+			Rabbit = { 1, 2, 2, 2, 3, 3, 3 },
+			Deer = { 0, 0, 1, 1, 2, 2, 2 }, -- ceylan dış halkalarda
 		},
 		-- Hava uyumu (WeatherController seviyeleri 0..1). From: gizle/uyu, Back: geri dön (titreşim olmasın)
 		Weather = {
@@ -648,7 +650,7 @@ local GameConfig = {
 	},
 
 	-- Bitkiler (G04, sunucuda oluşur). G12: halka başına karışım (Ring attribute'u).
-	-- Weights: tür ağırlıkları (Tree, Bush, Flower, Palm, FruitTree). Halka 3 (M3) için buraya [3] eklenir.
+	-- Weights: tür ağırlıkları (Tree, Bush, Flower, Palm, FruitTree, ...). Yeni halka için buraya [n] eklenir.
 	PlantSets = {
 		[1] = {
 			Count = { Min = 12, Max = 19 },
@@ -674,6 +676,18 @@ local GameConfig = {
 			Count = { Min = 20, Max = 26 },
 			Weights = { Tree = 0.4, Bush = 0.2, Flower = 0.8, Palm = 1.8, FruitTree = 1.8, TallGrass = 0.8, Shrub = 0.6, Bloom = 0.8 },
 			SizeScale = 2.0,
+		},
+		-- G44b: dış çöl. Halka 6 vaha bahçesi (meyve, çiçek), halka 7 palmiye kıyısı (uzaktan görünen iri palmiyeler).
+		-- Bitki sayısı halka 5'ten fazla değil (akış ve telefon bütçesi).
+		[6] = {
+			Count = { Min = 20, Max = 26 },
+			Weights = { Tree = 0.5, Bush = 0.3, Flower = 1.2, Palm = 1.3, FruitTree = 2.0, TallGrass = 0.9, Shrub = 0.6, Bloom = 1.2 },
+			SizeScale = 2.05,
+		},
+		[7] = {
+			Count = { Min = 20, Max = 26 },
+			Weights = { Tree = 0.3, Bush = 0.3, Flower = 0.7, Palm = 2.4, FruitTree = 1.3, TallGrass = 1.0, Shrub = 0.8, Bloom = 0.7 },
+			SizeScale = 2.1,
 		},
 	},
 	FruitColors = {

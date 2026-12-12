@@ -92,7 +92,8 @@ local function playerTemplate()
 		-- G40: görevler. Story.Step 0 = sisteme henüz girmedi (QuestService ilk girişte yapılmış adımları atlar).
 		-- Daily.List = { { Id, Target, Count, Reward, Done } }. reconcile ekler, Version artmaz.
 		-- G44: Story.Ver = zincir sürümü (eski kayıtta yok -> 1, QuestService taşır), Story.Replay = bu adım numarasına kadar
-		-- eski (zaten yapılmış) adımlar ödülsüz geçilir (0 = yok).
+		-- eski (zaten yapılmış) adımlar ödülsüz geçilir (0 = yok). G44b: Story.ReplaySkip = o adımların Id'leri
+		-- (QuestService yazar, Replay yoksa nil).
 		Quests = { Story = { Step = 0, Count = 0, Ver = 1, Replay = 0 }, Daily = { Day = 0, List = {} } },
 	}
 end
