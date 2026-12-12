@@ -983,6 +983,143 @@ function ZoneService:AddAutoWater(zone: Model, amount: number, origin: Vector3, 
 	return accepted
 end
 
+-- G42: kum fırtınası. Bitmemiş bölgenin yeşilini kenardan geri alır.
+-- amount: alınacak su (tam sayı). En çok bölgenin Progress'i kadar alınır.
+-- Kenar = ıslak hücre (fill > 0) ve bölge içindeki 4 komşusundan biri kuru (fill = 0). Alınacak su o anki kenar
+-- hücrelerine EŞİT paylaştırılır (azı olan sıfıra iner, kalan tekrar paylaşılır); kenar biterse bir sonraki halka
+-- kenar olur. Böylece iz bütün çevresi boyunca biraz incelir, iç kısım korunur, bölge kare kare kaybolmaz.
+-- Kuru komşusu olan hücre yoksa (iz bölgeyi kaplıyor) en az dolu ıslak hücreler kenar sayılır.
+-- Tutarlılık: hücrelerden tam "removed" su alınır ve Progress removed kadar azalır (tam sayı), state.Frac
+-- değişmez: Σ fill × q = Progress + Frac korunur, kesir sızıntısı yok, hücre 0'ın altına inmez.
+-- Kayıt ve yayın applyWater ile (otomasyon yolu: veri ve kayıt hemen, hücre yayını G18b aralığıyla).
+-- Tamamlanmış bölgeye dokunmaz. Leaves'e dokunmaz. Dönüş: alınan su (tam sayı).
+function ZoneService:ErodeEdges(zone: Model, amount: number): number
+	if
+		type(amount) ~= "number"
+		or amount ~= amount
+		or amount < 1
+		or amount == math.huge
+		or typeof(zone) ~= "Instance"
+		or not zone.Parent
+		or zone:GetAttribute("Completed") == true
+	then
+		return 0
+	end
+	local state = getState(zone)
+	local progress = zone:GetAttribute("Progress")
+	if not state or type(progress) ~= "number" or progress < 1 then
+		return 0
+	end
+	local removed = math.min(math.floor(amount), math.floor(progress))
+	if removed <= 0 then
+		return 0
+	end
+	local fill, n = state.Fill, state.Count
+	local q = cellNeed(zone, state)
+	local G = CellCodec.GridSize
+	local touched: { [number]: boolean } = {}
+	local remaining = removed
+	local guard = 0
+	while remaining > WATER_EPS and guard < 200 do
+		guard += 1
+		-- Kenar hücreleri
+		local edge = {}
+		for i = 1, n do
+			if fill[i] > 0 then
+				local row, col = (i - 1) // G, (i - 1) % G
+				if (row > 0 and fill[i - G] <= 0)
+					or (row < G - 1 and fill[i + G] <= 0)
+					or (col > 0 and fill[i - 1] <= 0)
+					or (col < G - 1 and fill[i + 1] <= 0)
+				then
+					table.insert(edge, i)
+				end
+			end
+		end
+		if #edge == 0 then
+			-- Kuru komşu yok: en az dolu ıslak hücreler
+			local low = math.huge
+			for i = 1, n do
+				if fill[i] > 0 and fill[i] < low then
+					low = fill[i]
+				end
+			end
+			if low == math.huge then
+				break -- hiç su yok (olmamalı: Σ = Progress + Frac >= removed)
+			end
+			for i = 1, n do
+				if fill[i] > 0 and fill[i] <= low + 1e-6 then
+					table.insert(edge, i)
+				end
+			end
+		end
+		-- Eşit paylaşım (su doldurmanın tersi): payından azı olan hücre sıfırlanır, kalan yeniden paylaşılır.
+		local active = edge
+		while remaining > WATER_EPS and #active > 0 do
+			local share = remaining / #active
+			local rest = {}
+			local zeroed = false
+			for _, i in active do
+				if fill[i] * q <= share + WATER_EPS then
+					zeroed = true
+				end
+			end
+			if not zeroed then
+				for _, i in active do
+					fill[i] = math.max(fill[i] - share / q, 0)
+					touched[i] = true
+				end
+				remaining = 0
+			else
+				for _, i in active do
+					local has = fill[i] * q
+					if has <= share + WATER_EPS then
+						remaining -= has
+						fill[i] = 0
+						touched[i] = true
+					else
+						table.insert(rest, i)
+					end
+				end
+				active = rest
+			end
+		end
+	end
+	-- Kayan nokta artığı: removed tam alınamadıysa (pratikte olmaz) alınan kadar say. Progress yine tam sayı kalır;
+	-- fark (< 1 su) normalize ile hücrelere geri yazılır.
+	local taken = removed
+	if remaining > 1e-6 then
+		taken = removed - math.ceil(remaining - 1e-6)
+		normalize(zone, state, progress - taken)
+		for i = 1, n do
+			touched[i] = true -- normalize başka hücrelere de dokunmuş olabilir: hepsi yayınlansın
+		end
+	end
+	local changed = {}
+	for i in touched do
+		table.insert(changed, i)
+	end
+	if taken <= 0 then
+		if remaining > 1e-6 then
+			publishCells(zone, state, nil)
+		end
+		return 0
+	end
+	local center = clampToZone(zone, nil)
+	applyWater(zone, state, center, -taken, false, changed)
+	return taken
+end
+
+-- G42 (test / teşhis, salt okunur): hücre doluluklarının kopyası, bölgenin kesirli birikimi ve hücre ihtiyacı q.
+-- Σ fill × q = Progress + Frac kontrolü ve aşınmanın hangi hücrelere değdiğini görmek için.
+function ZoneService:GetCellSnapshot(zone: Model): ({ number }?, number, number)
+	local state = typeof(zone) == "Instance" and getState(zone)
+	if not state then
+		return nil, 0, 0
+	end
+	return table.clone(state.Fill), state.Frac, cellNeed(zone, state)
+end
+
 -- G19: (x, z) merkezli radius dairesine düşen tamamlanmış bölge bitkilerini siler (yapı konunca).
 -- Kayıttan yüklemede buildPlants aynı bitkileri atar. Dönüş: silinen bitki sayısı.
 function ZoneService:ClearPlantsAround(x: number, z: number, radius: number): number

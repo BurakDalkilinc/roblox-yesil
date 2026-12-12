@@ -112,6 +112,10 @@ function WaterService:ApplyWalkSpeed(player: Player)
 	if player:GetAttribute("Mounted") == true then
 		speed *= MountsConfig.GetSpeedMultiplier("Camel", player:GetAttribute(MountsConfig.AttributeName("Camel")))
 	end
+	-- G42: hava çarpanı (kum fırtınasında yavaşlama); binekte de aynı oran
+	if BoostService then
+		speed *= BoostService:GetSpeedMultiplier(player)
+	end
 	humanoid.WalkSpeed = speed
 end
 

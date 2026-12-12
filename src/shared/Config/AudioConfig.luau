@@ -146,6 +146,15 @@ AudioConfig.Sounds = {
 		Speed = 1,
 		Loop = true,
 	},
+	-- G42: kum fırtınası rüzgâr uğultusu (2D döngü). Rüzgâr ambiyansıyla aynı kayıt, sadece fırtınada ve daha yüksek.
+	-- Düzey AudioController.SetStorm ile fırtına seviyesine (0..1) göre kayar.
+	Storm = {
+		Id = 9113286969,
+		Source = "Barstow Wind Light Blustery Low Howl 2 (SFX), ProSoundEffects",
+		Volume = 0.6,
+		Speed = 0.9,
+		Loop = true,
+	},
 	-- Vaha ambiyansı: akan su (3D döngü, vaha merkezinde)
 	OasisWater = {
 		Id = 9120552671,

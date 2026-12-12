@@ -144,6 +144,39 @@ local function playPourFx(point: Vector3, amount: number)
 	tween:Play()
 end
 
+-- G42: kum fırtınasında aşınan kenarda kısa kum savrulması. Tek yayıcı, noktadan noktaya taşınıp Emit edilir.
+local erodeDust: { Part: Part, Emitter: ParticleEmitter }? = nil
+
+local function playErodeDust(points: { Vector3 })
+	local storm = GameConfig.Weather.Storm
+	if not fxFolder then
+		return
+	end
+	if not erodeDust then
+		local part = hiddenPart("ErodeDust", Vector3.new(2, 0.4, 2))
+		part.Transparency = 1
+		local e = makeEmitter(part)
+		e.Color = ColorSequence.new(storm.Particles.Color)
+		e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		e.LightInfluence = 1
+		e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 3.5) })
+		e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) })
+		e.Lifetime = NumberRange.new(0.8, 1.4)
+		e.Speed = NumberRange.new(4, 9)
+		e.SpreadAngle = Vector2.new(30, 30)
+		e.EmissionDirection = Enum.NormalId.Top
+		local w = storm.WindDirection
+		e.Acceleration = Vector3.new(w.X, 0, w.Z).Unit * 14 + Vector3.new(0, -2, 0)
+		e.Drag = 1.5
+		erodeDust = { Part = part, Emitter = e }
+	end
+	local dust = erodeDust :: { Part: Part, Emitter: ParticleEmitter }
+	for _, point in points do
+		dust.Part.Position = Vector3.new(point.X, SURFACE_TOP + 0.3, point.Z)
+		dust.Emitter:Emit(storm.ErodeDustPerPoint)
+	end
+end
+
 -- Tamamlanma kutlaması: bölge ortasında yaprak + ışıltı patlaması (bölge başına tembel kurulur).
 local function playCompleteBurst(zoneId: number, center: Vector3)
 	local cfg = GameConfig.CompleteFx
@@ -1188,7 +1221,7 @@ local function setupZone(zone: Model)
 						flashing += 1
 					end
 				end
-				local t = math.min((now - a.Start) / tweenTime, 1)
+				local t = math.min((now - a.Start) / (a.Dur or tweenTime), 1)
 				disp[i] = (from :: number) + (a.To - (from :: number)) * easeOut(t)
 				if a.Flash then
 					flash[i] = if t < 0.4 then t / 0.4 else 1 - (t - 0.4) / 0.6
@@ -1220,7 +1253,8 @@ local function setupZone(zone: Model)
 	end
 
 	-- delay nil: anında (ilk çizim, kayıt yükleme, otomasyon). growTuft: dolan hücrenin öbeği büyüyerek çıkar.
-	local function paint(i: number, level: number, delay: number?, growTuft: boolean?)
+	-- dur: geçiş süresi (nil = TileTweenTime). G42: aşınan hücre daha yavaş kuma döner.
+	local function paint(i: number, level: number, delay: number?, growTuft: boolean?, dur: number?)
 		local old = shown[i]
 		local wasFull = old >= FULL
 		if old > 0 then wetCount -= 1 end
@@ -1259,7 +1293,7 @@ local function setupZone(zone: Model)
 		else
 			animCount += 1
 		end
-		anim[i] = { Start = os.clock() + delay, To = ratio, Flash = level >= FULL and not wasFull }
+		anim[i] = { Start = os.clock() + delay, To = ratio, Flash = level >= FULL and not wasFull, Dur = dur }
 	end
 
 	-- G25: eşik geçilince (veya geri inince) kuru yerler tek seferde yeniden çizilir.
@@ -1375,8 +1409,35 @@ local function setupZone(zone: Model)
 					lastStroke = { X = ox, Z = oz, T = now }
 				end
 			end
+			-- G42: kum fırtınası aşınması (otomasyon yolu, seviye düştü): yakındaysa hücre yavaşça kuma döner ve
+			-- birkaç noktada kum savrulur. Kayıt yükleme (instant) ve uzak bölge anında çizilir.
+			local erodeNear = false
+			if not instant and not animate and not completed then
+				local cam = workspace.CurrentCamera
+				erodeNear = cam ~= nil and (cam.CFrame.Position - zoneCenter).Magnitude <= GameConfig.Weather.Storm.ErodeDustDistance
+			end
+			local eroded = {}
+			local storm = GameConfig.Weather.Storm
 			for _, i in changed do
-				paint(i, if completed then FULL else levels[i], if animate then delays[i] else nil, growTufts)
+				local level = if completed then FULL else levels[i]
+				if erodeNear and shown[i] >= 0 and level < shown[i] then
+					table.insert(eroded, i)
+					paint(i, level, math.random() * storm.ErodeSpread, false, storm.ErodeFadeTime)
+				else
+					paint(i, level, if animate then delays[i] else nil, growTufts)
+				end
+			end
+			if #eroded > 0 and workspace:GetAttribute("StormState") == "Storm" then
+				local points = {}
+				local stepK = math.max(1, #eroded // storm.ErodeDustPoints)
+				for k = 1, #eroded, stepK do
+					local i = eroded[k]
+					table.insert(points, Vector3.new(cellX[i], 0, cellZ[i]))
+					if #points >= storm.ErodeDustPoints then
+						break
+					end
+				end
+				playErodeDust(points)
 			end
 			updateRubbleNear(changed)
 			applyTexture()

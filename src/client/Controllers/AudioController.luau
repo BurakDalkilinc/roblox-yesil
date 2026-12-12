@@ -292,6 +292,28 @@ function AudioController.SetRain(level: number)
 	end
 end
 
+-- G42: kum fırtınası uğultusu (2D). level 0..1, SetRain ile aynı kural. WeatherController çağırır.
+local stormVoice: Voice? = nil
+
+function AudioController.SetStorm(level: number)
+	local voice = stormVoice
+	if not voice then
+		return
+	end
+	if level <= 0.01 then
+		if voice.Player.IsPlaying then
+			voice.Player:Stop()
+		end
+		return
+	end
+	voice.Player.Volume = AudioConfig.Sounds.Storm.Volume * AudioConfig.MasterVolume * level
+	if not voice.Player.IsPlaying then
+		voice.Player.TimePosition = 0
+		voice.Player:Play()
+		bump("Played", "Storm")
+	end
+end
+
 -- Fıskiye / pompa: çalışan ve yakın yapılar için (tür başına en çok MaxLoops) 3D döngü.
 local structuresFolder: Instance? = nil
 local structureLoops: { [string]: { [Instance]: Voice } } = { Sprinkler = {}, Pump = {} }
@@ -386,6 +408,9 @@ function AudioController:Init()
 	rainVoice = makeVoice("Rain", AudioConfig.Sounds.Rain)
 	rainVoice.Player.Volume = 0
 	table.insert(toPreload, rainVoice.Player)
+	stormVoice = makeVoice("Storm", AudioConfig.Sounds.Storm)
+	stormVoice.Player.Volume = 0
+	table.insert(toPreload, stormVoice.Player)
 	for kind, pool in loopPool do
 		for _ = 1, AudioConfig.StructureLoops.MaxLoops do
 			local voice = makeVoice(kind, AudioConfig.Sounds[kind])

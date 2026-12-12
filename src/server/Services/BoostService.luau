@@ -1,6 +1,7 @@
 -- BoostService (G41): kazanç ve kapasite çarpanlarının TEK yeri (sadece sunucu).
--- Kaynaklar RegisterSource ile kaydolur: fn(player) -> { Capacity: number?, Leaves: number? }? (nil = etkisiz).
--- Şu an tek kaynak: yağmur (WeatherService). G46 Robux paketi de buraya kaynak olarak eklenecek.
+-- Kaynaklar RegisterSource ile kaydolur: fn(player) -> { Capacity: number?, Leaves: number?, Speed: number? }? (nil = etkisiz).
+-- Kaynaklar: yağmur ve kum fırtınası (WeatherService). G46 Robux paketi de buraya kaynak olarak eklenecek.
+-- G42: Speed = yürüyüş/binek hızı çarpanı (fırtınada < 1), WaterService:ApplyWalkSpeed uygular.
 --
 -- Birleşme kuralı:
 --   * Kaynaklar birbirleriyle ÇARPILIR (yağmur 2x x paket 4x = 8x). Bir kaynak kendi içinde (paket kademeleri) en yükseğini seçer.
@@ -17,9 +18,9 @@ local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local BoostService = {}
 BoostService.Changed = Signal.new() -- () çarpanlar değişti
 
-local sources: { [string]: (Player) -> { Capacity: number?, Leaves: number? }? } = {}
+local sources: { [string]: (Player) -> { Capacity: number?, Leaves: number?, Speed: number? }? } = {}
 
-function BoostService:RegisterSource(name: string, fn: (Player) -> { Capacity: number?, Leaves: number? }?)
+function BoostService:RegisterSource(name: string, fn: (Player) -> { Capacity: number?, Leaves: number?, Speed: number? }?)
 	sources[name] = fn
 end
 
@@ -44,6 +45,10 @@ end
 
 function BoostService:GetLeavesMultiplier(player: Player): number
 	return product(player, "Leaves")
+end
+
+function BoostService:GetSpeedMultiplier(player: Player): number
+	return product(player, "Speed")
 end
 
 function BoostService:GetCapacityMultiplier(player: Player): number

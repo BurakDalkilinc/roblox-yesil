@@ -3,7 +3,10 @@
 --   * Gündüz değerleri Start'ta Studio'daki G33 ışığından okunur, gece değerleri GameConfig.DayNight.Night'tadır.
 --   * Gece ışıkları (fener, kamp ateşi) ve ateş böcekleri istemcide kurulur: gölgesiz PointLight, kameraya yakın az sayıda yayıcı.
 --   * Yağmur: sunucu workspace attribute'ları (RainState, RainEndsAt). Parçacık kameranın üstünde tek yayıcı, ses AudioController.SetRain.
---   * HUD: StarterGui/HUD/RainBadge (Title, Multiplier, Time).
+--   * HUD: StarterGui/HUD/LeavesCounter/RainBadge (Title, Multiplier, Time).
+--   * G42 kum fırtınası: StormState / StormEndsAt. Sis yaklaşır ve kum rengine döner, kameranın çevresinde rüzgâr
+--     yönünde savrulan kum ve toz bulutu (tek parça, iki yayıcı, telefonda az), uğultu (AudioController.SetStorm),
+--     HUD: LeavesCounter/StormBadge (Title, Time). WindController sertliği StormLevel'dan okur.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,8 +19,10 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 
 local dn = GameConfig.DayNight
 local rainCfg = GameConfig.Weather.Rain
+local stormCfg = GameConfig.Weather.Storm
 
 local WeatherController = {}
+WeatherController.StormLevel = 0 -- 0..1, yumuşatılmış (WindController okur)
 
 local player = Players.LocalPlayer
 local HUDController
@@ -46,7 +51,16 @@ local nightFactor = 0
 local rainPart: Part? = nil
 local rainEmitter: ParticleEmitter? = nil
 
+-- G42: kum fırtınası
+local stormLevel = 0
+local lastStormState = nil
+local stormPart: Part? = nil
+local sandEmitter: ParticleEmitter? = nil
+local dustEmitter: ParticleEmitter? = nil
+local windDir = Vector3.new(stormCfg.WindDirection.X, 0, stormCfg.WindDirection.Z).Unit
+
 local badge: Frame? = nil
+local stormBadge: Frame? = nil
 
 local function smooth(x: number): number
 	x = math.clamp(x, 0, 1)
@@ -134,6 +148,33 @@ local function applyLighting(hour: number)
 		clouds.Cover = lerp(lerp(N.CloudCover, base.CloudCover, d), rainCfg.CloudCover, r)
 		clouds.Density = lerp(base.CloudDensity, rainCfg.CloudDensity, r)
 		clouds.Color = N.CloudColor:Lerp(base.CloudColor, d):Lerp(rainCfg.CloudColor, r)
+	end
+
+	-- G42: kum fırtınası, yağmur ve gecenin üstüne eklenir (ikisi aynı anda olmaz). Gece kum rengi koyulaşır.
+	local s = stormLevel
+	if s > 0.001 then
+		local sand = stormCfg.SandColor
+		local sandLit = Color3.new(0, 0, 0):Lerp(sand, lerp(0.3, 1, d))
+		Lighting.Brightness *= 1 - stormCfg.Darken * s
+		Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(sandLit, 0.3 * s)
+		if atmosphere then
+			atmosphere.Color = atmosphere.Color:Lerp(sandLit, 0.85 * s)
+			atmosphere.Decay = atmosphere.Decay:Lerp(sandLit, 0.75 * s)
+			atmosphere.Density += stormCfg.DensityAdd * s
+			atmosphere.Haze += stormCfg.HazeAdd * s
+			atmosphere.Glare *= 1 - s
+		end
+		if colorCorrection then
+			colorCorrection.Saturation -= stormCfg.SaturationDrop * s
+			colorCorrection.TintColor = colorCorrection.TintColor:Lerp(stormCfg.TintColor, 0.6 * s)
+		end
+		if sunRays then
+			sunRays.Intensity *= 1 - s
+		end
+		if clouds then
+			clouds.Cover = lerp(clouds.Cover, stormCfg.CloudCover, s)
+			clouds.Color = clouds.Color:Lerp(stormCfg.CloudColor:Lerp(Color3.new(0, 0, 0), 1 - lerp(0.3, 1, d)), s)
+		end
 	end
 end
 
@@ -379,6 +420,66 @@ local function buildRain()
 	rainPart, rainEmitter = part, e
 end
 
+-- ===== Kum fırtınası (G42) =====
+
+local function buildStorm()
+	local cfg = stormCfg.Particles
+	local part = Instance.new("Part")
+	part.Name = "StormEmitter"
+	part.Size = cfg.Area
+	part.Transparency = 1
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanTouch = false
+	part.CanQuery = false
+	part.CastShadow = false
+	part.Parent = workspace
+	-- Kum taneleri: parçanın hacminden rüzgâr yönünde (parça rüzgâra bakar, Front)
+	local e = Instance.new("ParticleEmitter")
+	e.Rate = 0
+	e.Shape = Enum.ParticleEmitterShape.Box
+	e.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	e.EmissionDirection = Enum.NormalId.Front
+	e.Lifetime = NumberRange.new(cfg.Lifetime.Min, cfg.Lifetime.Max)
+	e.Speed = NumberRange.new(cfg.Speed.Min, cfg.Speed.Max)
+	e.SpreadAngle = Vector2.new(8, 4)
+	e.Orientation = Enum.ParticleOrientation.VelocityParallel
+	e.Size = NumberSequence.new(cfg.Size.Min, cfg.Size.Max)
+	e.Squash = NumberSequence.new(-2)
+	e.Color = ColorSequence.new(cfg.Color)
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.25), NumberSequenceKeypoint.new(0.85, 0.35), NumberSequenceKeypoint.new(1, 1) })
+	e.LightInfluence = 0.8
+	e.Acceleration = Vector3.new(0, -3, 0)
+	e.Parent = part
+	-- Toz bulutları: büyük, yavaş, saydam
+	local dust = Instance.new("ParticleEmitter")
+	dust.Rate = 0
+	dust.Shape = Enum.ParticleEmitterShape.Box
+	dust.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	dust.EmissionDirection = Enum.NormalId.Front
+	dust.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	dust.Lifetime = NumberRange.new(2.2, 3.4)
+	dust.Speed = NumberRange.new(cfg.Speed.Min * 0.35, cfg.Speed.Max * 0.35)
+	dust.SpreadAngle = Vector2.new(10, 6)
+	dust.Rotation = NumberRange.new(0, 360)
+	dust.RotSpeed = NumberRange.new(-25, 25)
+	dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, cfg.DustSize.Min), NumberSequenceKeypoint.new(1, cfg.DustSize.Max) })
+	dust.Color = ColorSequence.new(cfg.Color)
+	dust.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, cfg.DustTransparency), NumberSequenceKeypoint.new(0.7, cfg.DustTransparency), NumberSequenceKeypoint.new(1, 1) })
+	dust.LightInfluence = 1
+	dust.Parent = part
+	stormPart, sandEmitter, dustEmitter = part, e, dust
+end
+
+local function stormTarget(state: string): number
+	if state == "Storm" then
+		return 1
+	elseif state == "Warning" then
+		return stormCfg.WarningLevel -- ufukta hafif toz
+	end
+	return 0
+end
+
 local function formatTime(seconds: number): string
 	seconds = math.max(0, math.ceil(seconds))
 	return string.format("%d:%02d", seconds // 60, seconds % 60)
@@ -404,6 +505,27 @@ local function updateBadge(state: string)
 	if mult then
 		mult.Visible = state == "Rain"
 		mult.Text = tostring(rainCfg.LeavesMultiplier) .. "x"
+	end
+	if time then
+		time.Text = formatTime(remaining)
+	end
+end
+
+local function updateStormBadge(state: string)
+	local frame = stormBadge
+	if not frame then
+		return
+	end
+	frame.Visible = state ~= "Clear"
+	if state == "Clear" then
+		return
+	end
+	local ends = workspace:GetAttribute("StormEndsAt")
+	local remaining = if type(ends) == "number" then ends - workspace:GetServerTimeNow() else 0
+	local title = frame:FindFirstChild("Title") :: TextLabel?
+	local time = frame:FindFirstChild("Time") :: TextLabel?
+	if title then
+		title.Text = if state == "Storm" then "Sandstorm!" else "Sandstorm is coming!"
 	end
 	if time then
 		time.Text = formatTime(remaining)
@@ -451,6 +573,28 @@ local function tick(dt: number)
 	local maxStep = dt / rainCfg.FadeTime
 	rainLevel += math.clamp(target - rainLevel, -maxStep, maxStep)
 
+	-- G42: kum fırtınası durumu, bildirimler ve seviye
+	local sState = workspace:GetAttribute("StormState")
+	if type(sState) ~= "string" then
+		sState = "Clear"
+	end
+	if lastStormState ~= nil and sState ~= lastStormState and HUDController then
+		if sState == "Warning" then
+			HUDController:Toast("StormComing")
+		elseif sState == "Storm" then
+			HUDController:Toast("StormStarted")
+		elseif lastStormState == "Storm" and sState == "Clear" then
+			HUDController:Toast("StormEnded")
+		end
+	end
+	if lastStormState == nil then
+		stormLevel = stormTarget(sState :: string) -- geç giren: hemen hedefe
+	end
+	lastStormState = sState :: string
+	local sMax = dt / stormCfg.FadeTime
+	stormLevel += math.clamp(stormTarget(sState :: string) - stormLevel, -sMax, sMax)
+	WeatherController.StormLevel = stormLevel
+
 	if dn.Enabled then
 		applyLighting(currentHour())
 		if dn.Lights.Enabled then
@@ -464,10 +608,20 @@ local function tick(dt: number)
 		local rate = if isTouch then cfg.RateTouch else cfg.Rate
 		rainEmitter.Rate = if rainLevel > 0.05 and state == "Rain" then rate * rainLevel else 0
 	end
+	if sandEmitter and dustEmitter then
+		local cfg = stormCfg.Particles
+		local on = stormLevel > 0.05
+		sandEmitter.Rate = if on then (if isTouch then cfg.RateTouch else cfg.Rate) * stormLevel else 0
+		dustEmitter.Rate = if on then (if isTouch then cfg.DustRateTouch else cfg.DustRate) * stormLevel else 0
+	end
 	if AudioController then
 		AudioController.SetRain(rainLevel * rainCfg.Volume)
+		if AudioController.SetStorm then
+			AudioController.SetStorm(stormLevel * stormCfg.Volume)
+		end
 	end
 	updateBadge(state :: string)
+	updateStormBadge(sState :: string)
 end
 
 function WeatherController:Init()
@@ -488,9 +642,14 @@ function WeatherController:Start()
 		if badge then
 			badge.Visible = false
 		end
+		stormBadge = if counter then counter:FindFirstChild("StormBadge") :: Frame? else nil
+		if stormBadge then
+			stormBadge.Visible = false
+		end
 	end)
 
 	buildRain()
+	buildStorm()
 
 	-- Vaha: ışıklar ve ilk ateş böceği yayıcısı
 	task.spawn(function()
@@ -520,6 +679,11 @@ function WeatherController:Start()
 		if rainPart and camera and rainLevel > 0.05 then
 			local p = camera.CFrame.Position
 			rainPart.Position = Vector3.new(p.X, p.Y + rainCfg.Particles.Height, p.Z)
+		end
+		-- G42: kum yayıcısı kameranın çevresinde, rüzgâra bakar; tanecikler rüzgârın geldiği yandan girer
+		if stormPart and camera and stormLevel > 0.05 then
+			local p = camera.CFrame.Position + stormCfg.Particles.Offset - windDir * (stormCfg.Particles.Area.Z * 0.35)
+			stormPart.CFrame = CFrame.lookAt(p, p + windDir)
 		end
 		sinceTick += dt
 		acc += dt

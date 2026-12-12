@@ -64,6 +64,10 @@ local TOAST_TEXT = {
 	RainComing = "Rain is coming!",
 	RainStarted = "It's raining!",
 	RainEnded = "The rain stopped",
+	-- G42: kum fırtınası
+	StormComing = "Sandstorm is coming!",
+	StormStarted = "Sandstorm! Green edges are drying.",
+	StormEnded = "The sandstorm passed",
 }
 
 local HUDController = {}

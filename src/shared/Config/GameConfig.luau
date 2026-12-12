@@ -451,6 +451,66 @@ local GameConfig = {
 			},
 			Volume = 0.7, -- yağmur sesi düzeyi (AudioConfig'teki Volume ile çarpılır)
 		},
+		-- G42: kum fırtınası. Nadir sunucu olayı, yağmurla aynı anda olmaz (biri sürerken öbürü ertelenir).
+		Storm = {
+			Enabled = true,
+			FirstDelay = { Min = 1200, Max = 2400 }, -- sn; sunucu açılınca ilk fırtınaya kadar (20-40 dk)
+			Gap = { Min = 2100, Max = 3600 }, -- sn; fırtına bitince sonrakine kadar (35-60 dk)
+			Duration = { Min = 60, Max = 90 }, -- sn
+			WarnTime = 20, -- sn; "Sandstorm is coming!" uyarısı
+			ClashDelay = 90, -- sn; öbür hava olayı sürerken başlama zamanı gelirse, o bittikten bu kadar sonraya ertelenir
+			SpeedMultiplier = 0.85, -- fırtınada yürüyüş ve binek hızı çarpanı (sunucuda, BoostService)
+			-- Yeşili geri alma (ZoneService:ErodeEdges). Sadece fırtına başında bitmemiş ve Progress >= MinProgress olan bölgeler.
+			-- Bölge başına fırtına payı = min(floor(Progress x MaxFraction), MaxWater) su. Pay fırtına boyunca
+			-- StepInterval'da bir, süreyle orantılı küçük tam sayı adımlarla alınır. Leaves geri alınmaz.
+			Erosion = {
+				Enabled = true,
+				MaxFraction = 0.04, -- bölgenin fırtına başındaki Progress'inin en çok bu oranı
+				MaxWater = 5, -- bölge başına fırtınada en çok bu kadar su
+				MinProgress = 1,
+				StepInterval = 3, -- sn
+			},
+			-- Görsel (istemci)
+			FadeTime = 5, -- sn; fırtına seviyesi bu sürede 0 <-> 1 olur
+			WarningLevel = 0.15, -- uyarıda hafif toz
+			SandColor = Color3.fromRGB(214, 168, 108),
+			DensityAdd = 0.42, -- Atmosphere.Density artışı (sis yaklaşır)
+			HazeAdd = 2.2,
+			Darken = 0.18,
+			SaturationDrop = 0.12,
+			TintColor = Color3.fromRGB(255, 220, 170),
+			CloudCover = 0.85,
+			CloudColor = Color3.fromRGB(205, 165, 115),
+			WindDirection = Vector3.new(1, 0, 0.35), -- kumun savrulduğu yön (yatay)
+			-- Parçacık: kameranın çevresinde, rüzgâr yönünde savrulan kum ve toz bulutu
+			Particles = {
+				Rate = 320, -- kum taneleri / sn
+				RateTouch = 110,
+				DustRate = 14, -- büyük toz bulutları / sn
+				DustRateTouch = 5,
+				Area = Vector3.new(70, 14, 70),
+				Offset = Vector3.new(0, 2, 0), -- kameranın konumuna göre
+				Speed = { Min = 45, Max = 70 },
+				Lifetime = { Min = 0.9, Max = 1.5 },
+				Size = { Min = 0.2, Max = 0.45 },
+				DustSize = { Min = 9, Max = 16 },
+				DustTransparency = 0.72,
+				Color = Color3.fromRGB(226, 186, 128),
+			},
+			Volume = 1, -- rüzgâr uğultusu düzeyi (AudioConfig.Sounds.Storm.Volume ile çarpılır)
+			-- Rüzgâr (WindController): fırtınada bitkiler sertçe sallanır, yakındaki çimen öbekleri de katılır
+			WindAmplitude = 0.13, -- radyan (normalde Visuals.Wind.Amplitude)
+			WindSpeed = 3.2, -- dalga hızı (normalde Visuals.Wind.Speed)
+			TuftDistance = 40, -- stud; kameraya bu kadar yakın öbekler de sallanır
+			MaxTufts = 70,
+			MaxTuftsTouch = 25,
+			-- Aşınan kenar (ZoneController): hücre rengi yavaşça kuma döner, yakında kum savrulması
+			ErodeFadeTime = 1.6, -- sn
+			ErodeSpread = 1.2, -- sn; hücrelerin başlama gecikmesi 0..bu kadar
+			ErodeDustDistance = 160, -- stud; bölge merkezi kameraya bu kadar yakınsa efekt
+			ErodeDustPoints = 6, -- değişiklik başına en çok bu kadar noktada savrulma
+			ErodeDustPerPoint = 5,
+		},
 	},
 
 	-- G41: çarpan katmanı (BoostService). Kaynaklar (yağmur, G46 Robux paketi) birbirleriyle ÇARPILIR.
@@ -461,6 +521,7 @@ local GameConfig = {
 
 	-- G41: test kancası. Sadece Studio testinde true yapılır, yayında KAPALI kalmalı.
 	-- Açıkken sunucu workspace attribute'larını dinler: DebugHour (saat 0-24), DebugRain (sn; 0 = bitir), DebugRainNow (sn; uyarısız).
+	-- G42: DebugStorm (sn; 0 = bitir), DebugStormNow (sn; uyarısız).
 	Debug = {
 		Enabled = false,
 	},
