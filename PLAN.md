@@ -788,6 +788,35 @@ Workspace
 - **Açık (G34):** gerçek telefon, iki istemci, bineğin üstünde kaçma.
 - **Bulunan hata (G44'e eklendi):** canlı tamamlanmada `growPlants` bitkiyi iki yoldan büyütüyor olabilir (Zone 13'te 10 ağaçtan 8'i ~1 stud kaldı).
 
+### 5.5.40 Hortum ve su kulesi (G44'te kuruldu)
+- **Hortum:**
+  - **Dosyalar:** `HoseConfig`, `HoseModels`, `HoseController`, `WaterService` (sunucu tarafı).
+  - **Studio nesneleri:** `Remotes.BuyHose` (RemoteFunction), `Remotes.HoseRequest` (RemoteEvent), `InputContexts/Gameplay/Hose` (H, D-pad yukarı, dokunmatik `StarterGui.HoseButton`).
+  - **Satın alma:** mağaza Upgrades sekmesinde "Hose" kartı, 5 seviye. Fiyat 300 / 450 / 675 / 1.012 / 1.518.
+  - **Takma:** vahada ya da bağlı kanalda. Kuleye takılmaz. Kanal kaybolursa hortum düşer.
+  - **Dökme:** G35b/G39 kuralları aynen, kap suyu harcanmaz. Akış Seviye 1'de 1.5, Seviye 5'te 2.7 su/sn. `BoostService` kapasite çarpanından etkilenmez, Leaves çarpanı her zamanki gibi.
+  - **Uzunluk:** oyuncu `Length + 2` stud'dan uzaklaşınca sunucu hortumu çıkarır ("snapped back"). %85'ten sonra hortum kırmızılaşır.
+  - **Görünüş:** hortum başına 12 parça, `BulkMoveTo`. 50 stud ötesinde 4 karede bir, 150 stud ötesinde gizli.
+  - **Kayıt:** oyuncu kaydına `reconcile` ile eklendi.
+- **Su kulesi (`Structures/WaterTower`):**
+  - 5 seviye, en çok 4 kule, `BaseCost` 600.
+  - Borudan dolar (40–150 su). Yanında kap ~1.9 su/sn dolar, kule aynı hızda azalır.
+  - Durumlar: "Filling", "Full", "Empty", "Not connected".
+  - Su `desert.Structures[Id].Water`'da, çöl `Version` artmadı.
+- **Hikaye:** zincir 16 → 19 adım.
+  - Yeni adımlar: 12 "Buy a hose and attach it at the oasis", 14 "Place a water tower", 19 "See the desert come alive" (5 halkadan birer bitmiş bölgeyi gezme turu).
+  - Taşıma: `Story.Ver = 2` ve `Replay` alanı. Yeni adımın gerisindeki oyuncu o adıma döner, eski adımları ödülsüz yeniden geçer.
+- **Bitki hatası düzeldi:** canlı tamamlanmada bitki `ChildAdded` ve `Completed` yollarından iki kez büyütülüyordu. Şimdi her bitki bir kez büyür.
+- **Denge:**
+  - Hortum kanallı bölgeleri ~2 kat hızlandırır.
+  - Oyun süresi tahmini ~170–180 dk → ~145–160 dk.
+  - Öneri: hortum `BasePrice` 400, `PriceGrowth` 1.6 (400 / 640 / 1.024 / 1.638 / 2.621) ya da Seviye 5 hızı 2.4. Kule `BaseCost` 400. **Karar bekliyor (kullanıcı).**
+- **Açık:**
+  - `Replay` sırasında görev kartı verilmeyecek ödülü gösteriyor;
+  - hortum takılıyken alt panel hâlâ kabı gösteriyor;
+  - kanal boru ucuna yakın konunca boru çekmeden bağlı sayılıyor (G20'den gelen kural);
+  - iki oyunculu hortum görünüşü test edilmedi (G34).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -852,7 +881,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ⏳ sırada |
+| G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ✅ bitti (kullanıcı onayladı; fiyat önerisi kararda) |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
