@@ -85,7 +85,7 @@ Her birinin seviyeleri vardır, fiyat her seviyede 1.6x artar (G24: `PriceGrowth
 - **Çevrimdışı kazanç yok.** Yapılar sadece sunucu açıkken çalışır.
 
 ### 4.5 Uzun vade (M5)
-- Tüm çöl yeşilince **Yeniden Doğuş (Rebirth)**: çöl ve kaplar sıfırlanır, kalıcı Yaprak çarpanı + yeni, daha büyük bir çöl haritası.
+- **(2026-12-12: kullanıcı oyun sonu olarak Rebirth yerine "yeşil çölü yaşat"ı seçti, bkz. 11.)** Tüm çöl yeşilince **Yeniden Doğuş (Rebirth)**: çöl ve kaplar sıfırlanır, kalıcı Yaprak çarpanı + yeni, daha büyük bir çöl haritası.
 
 ## 5. Teknik mimari
 
@@ -724,7 +724,7 @@ Workspace
 - **M2 — İlerleme:** Rojo, elmas harita (halka 1-2, 12 bitişik bölge), döküldüğü yerde yeşillenme, 8 kap, karakter geliştirmeleri, yeşillenme efektleri, bitkiler. Hedef: 12 bölge ~1.5 saat.
 - **M3 — Otomasyon:** tek parça low-poly zemin, halka 3 (12 bölge), yapı altyapısı, pompa, fıskiye, deve taşıyıcı, kanal, pasif gelir, Tank Cart. Çevrimdışı kazanç yok. Hedef: M3 aktif oyun ~2 saat.
 - **M4 — Lobi ve cila:** lobi place'i, parti pedleri, teleport, ses, parçacıklar, UI cilası, Party API.
-- **M5 — Rebirth** ve sonraki çöller. Sonra gelir modeli.
+- **M5 — Rebirth** ve sonraki çöller. Sonra gelir modeli. **(2026-12-12 güncellemesi: M5 "Yaşayan çöl" oldu, bkz. 11. Rebirth ve yeni çöller şimdilik yok.)**
 
 ## 7. Görev listesi
 Görev dosyaları `GOREVLER/` klasöründedir. Sırayla yapılır.
@@ -771,6 +771,13 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı, kayıt v4) |
+| G40 | Görevler: hikaye/ilerleme görevleri + günlük görevler (11.2) | Opus 5.5 | ⏳ sırada |
+| G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | bekliyor |
+| G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | bekliyor |
+| G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | bekliyor |
+| G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5) | Opus 5.5 | bekliyor |
+| G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
+| G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
@@ -786,6 +793,80 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - [ ] (G13) Efektlere gözle bak: sıçrama, ıslak disk, çimen öbekleri, tamamlanma kutlaması (MCP ekran görüntüsünde 3D sahne siyah çıktı)
 - [ ] Gerçek telefonda deneme: Pour butonunu basılı tutma, mağaza (G11'den Upgrades sekmesi, `"10 / 10"` gibi küçük etiketler) ve (G09'dan) 4.800 karolu haritada FPS
 - [ ] (G10) 2 oyunculu testte ayrıca: iki oyuncu aynı bölgenin farklı yerlerine döküyor, ikisi de iki lekeyi görüyor
+
+## 11. M5 planı: yaşayan çöl (2026-12-12)
+### 11.1 Kullanıcı kararları ve sıra
+- **Oyun sonu:** 60 bölge bitince oyun bitmez, çöl yaşar. Hayvanlar bölge bittikçe gelir. Rebirth ve yeni çöller şimdilik yok (4.5 eski fikir).
+- **Sıra:**
+  1. G40 görevler
+  2. G41 gün-gece + yağmur
+  3. G42 kum fırtınası
+  4. G43 hayvanlar
+  5. G44 hortum + su kulesi
+  6. G45 ortak görevler
+  7. G46 Robux paketleri
+  8. G34 herkese açmadan önce
+- **Genel kurallar:**
+  - Sunucu otoriter.
+  - Yeni sayılar Config'te.
+  - Oyuncunun gördüğü metinler İngilizce.
+  - Her yeni sistem telefonda hafif kalır.
+  - Kayıt biçimi değişirse kayıpsız taşıma (G39'daki gibi: yedek, kopyada doğrulama).
+
+### 11.2 Görevler (G40)
+- **Hikaye/ilerleme görevleri:** baştan sona yol gösteren, sıralı, tek seferlik görevler. Örnek: "Fill your spoon at the oasis", "Buy a bucket", "Complete Zone 4", "Place your first sprinkler", "Connect a pipe".
+  - Ekranda her an bir aktif görev görünür.
+  - Ödül Leaves (ve gerekirse sonraki adımı gösteren ipucu ya da ok).
+- **Günlük görevler:** her gün 3 görev (havuzdan seçilir), bitirince Leaves.
+  - Gün sınırı UTC gece yarısı ya da rehberdeki öneri.
+  - Kayıtta tutulur, sıfırlama sunucuda olur.
+- Görev ilerlemesi sunucuda mevcut olaylardan sayılır: döküm, satın alma, yapı, tamamlanma. İstemci ilerleme yazamaz.
+- G45 günlük görevlere "ortak" türü ekleyecek. Tasarım buna açık olsun.
+
+### 11.3 Hava (G41, G42)
+- **Gün-gece:** ~15–20 dk'lık gün (Config). Gece yıldızlar, vahada fenerler ve ateş böcekleri. Sadece görsel, oynanışa etkisi yok. G33 ışık ayarları gündüz ve gece arasında yumuşak geçer.
+- **Yağmur (G41):**
+  - Nadir sunucu olayı (Config: sıklık, süre ~2–3 dk).
+  - Yağmur süresince herkesin **kap kapasitesi 2x** ve **Leaves kazancı 2x**.
+  - Bütün bölgeler kendiliğinden **yeşillenmez** (kullanıcı kararı).
+  - Görsel: yağmur, bulut, ıslak ışık. Ses. HUD'da "Rain! 2x" göstergesi.
+- **Kum fırtınası (G42):**
+  - Nadir olay: görüş azalır, kum uçuşur, rüzgâr sesi, oyuncu hafif yavaşlar.
+  - **Bitmemiş bölgelerde yeşili biraz geri alır** (kullanıcı kararı). Kuru kumla komşu kenar hücreleri biraz azalır.
+  - Tamamlanmış bölgeye dokunulmaz.
+  - Kayıp sınırlı olmalı (Config: fırtına başına bölgenin en çok %X'i).
+  - Leaves geri alınmaz. `Progress` hücrelerle tutarlı azalır.
+  - Can sıkmayacak kadar hafif. Denge etkisi ölçülür.
+
+### 11.4 Hayvanlar (G43)
+- Bölge bittikçe o bölgeye birkaç hayvan gelir: kuşlar, kelebekler, tavşanlar, ceylanlar (halkaya göre çeşit).
+- Hepsi istemcide, low-poly, basit gezinme ya da uçuş. Yakında canlı, uzakta yok (performans).
+- Oyun sonunda (60 bölge) bütün çöl canlı.
+
+### 11.5 Hortum ve su kulesi (G44)
+- **Hortum:**
+  - Vahaya ya da bağlı bir kanala takılır, ~30–40 stud uzanır.
+  - Hortum elindeyken kap gerekmez, nişanlı dökme sürekli akar (G35b/G39 kuralları).
+  - Uzunluğun ötesine gidilemez ya da hortum bırakılır.
+  - Hortum seviyesi uzunluk ve hızı artırır. Fiyat ve sayılar Config'te, denge ölçülür.
+- **Su kulesi:**
+  - Yeni yapı. Yere konur, borudan vahaya bağlanınca yavaşça dolar (sınırlı kapasite).
+  - Oyuncu kabını oradan doldurur. Boşalan kule tekrar dolmayı bekler.
+  - Uzak bölgelere yürüme derdini çözer.
+
+### 11.6 Ortak görevler (G45)
+- Günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler ("Pour 2,000 water together"). Bitince çöldeki herkes ödül alır.
+
+### 11.7 Robux paketleri (G46)
+- **Üç kalıcı game pass:**
+  - 2x Leaves ve 2x kap kapasitesi: ~3–5 Robux;
+  - 4x: 10 Robux;
+  - 8x: 50 Robux.
+- **Sıralı:** 4x için 2x'e, 8x için 4x'e sahip olunmalı.
+- **Sadece en yüksek çarpan geçerli**, çarpılmaz.
+- Yağmur 2x'i ve Leaf Bonus geliştirmesiyle nasıl birleşeceği G46'da netleşir. Öneri: çarpılır, ama kap kapasitesi bir üst sınırla.
+- Başka gelir yok (kullanıcı kararı).
+- Fiyatları kullanıcı Creator Hub'da girer. Satın alma `MarketplaceService` ile sunucuda doğrulanır.
 
 ## 10. M4 planı (2026-12-11)
 ### 10.1 Kullanıcı kararları
