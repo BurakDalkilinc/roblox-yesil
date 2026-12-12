@@ -767,6 +767,27 @@ Workspace
   - rozet kum rengi istenebilir.
   - DataStore'da yedek anahtarı `DesertBackup_G42/desert_<userId>` duruyor (silinebilir).
 
+### 5.5.39 Hayvanlar (G43'te kuruldu)
+- `AnimalController` (istemci), `GameConfig.Animals`. Yeni remote, fizik ve Humanoid yok. `WeatherController` `NightLevel` ve `RainLevel`'i dışarı açar.
+- **Modeller:** koddan kurulan düz renkli low-poly modeller. Tavşan 7 parça, ceylan 15, kuş 6, kelebek 3.
+- **Davranış:**
+  - kuşlar bölge üstünde daire çizer, ara sıra ağaca konar;
+  - kelebekler çiçekler arasında dolaşır;
+  - tavşan ve ceylan oyuncudan kaçar.
+  - Ceylan halka 3'ten itibaren. Bölge başına sayılar halkaya göre Config'te.
+- **Geliş:** canlı tamamlanmada hayvanlar kenardan girer, kuşlar yüksekten gelir. Kayıttan yüklenen bölgede hazır. Bölge sınırında kalır (60 bölgede ~4.700 örnekte taşma yok).
+- **Hava:**
+  - gece kelebek yok, kuşlar ağaçta;
+  - yağmurda kuşlar sığınır;
+  - fırtınada kuş ve kelebek gizlenir, yerdekiler çömelir.
+- **Performans:**
+  - yakında canlı, 900 stud'da 0;
+  - masaüstünde 32 hayvanla 0.25–0.29 ms, en kötü ~0.44 ms;
+  - dokunmatik yolunda 14 hayvan;
+  - maliyet 0.4 ms'yi aşınca güncelleme aralığı kendiliğinden uzar.
+- **Açık (G34):** gerçek telefon, iki istemci, bineğin üstünde kaçma.
+- **Bulunan hata (G44'e eklendi):** canlı tamamlanmada `growPlants` bitkiyi iki yoldan büyütüyor olabilir (Zone 13'te 10 ağaçtan 8'i ~1 stud kaldı).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -830,8 +851,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G40 | Görevler: hikaye/ilerleme görevleri + günlük görevler (11.2) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ⏳ sırada |
-| G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5) | Opus 5.5 | bekliyor |
+| G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ⏳ sırada |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
