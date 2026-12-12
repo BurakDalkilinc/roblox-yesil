@@ -58,6 +58,8 @@ local TOAST_TEXT = {
 	-- G30: lobiye dönüş
 	NoLobby = "Not available here",
 	TeleportFailed = "Teleport failed. Try again.",
+	-- G40: görevler
+	QuestDone = "Quest complete!",
 }
 
 local HUDController = {}

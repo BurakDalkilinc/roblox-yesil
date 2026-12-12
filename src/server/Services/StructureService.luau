@@ -46,6 +46,7 @@ local STATUS_NOT_CONNECTED = "Not connected" -- G20: boruyla vahaya bağlı değ
 local StructureService = {}
 StructureService.StructureChanged = Signal.new() -- (structure) konunca / yükseltilince / yüklenince
 StructureService.StructureRemoved = Signal.new() -- (id, kind)
+StructureService.PlayerBuilt = Signal.new() -- G40: (player, kind, action: "Place" | "Upgrade") oyuncu bir yapı kurdu / yükseltti
 
 export type Structure = {
 	Id: string,
@@ -318,6 +319,7 @@ local function doPlace(player: Player, request: any, root: BasePart)
 		structure.Model:SetAttribute("BornAt", workspace:GetServerTimeNow()) -- G37: istemci kurulma animasyonu (kayıt yüklemede yok)
 		setLevel(structure, 1)
 		notifyHandler(structure)
+		StructureService.PlayerBuilt:Fire(player, kind, "Place")
 		return { Ok = true, Id = id, Level = 1 }
 	end)
 	placeBusy = false
@@ -366,6 +368,7 @@ local function doUpgrade(player: Player, request: any, root: BasePart)
 	structure.Model:SetAttribute("UpgradedAt", workspace:GetServerTimeNow()) -- G37: istemci dönüşüm animasyonu
 	setLevel(structure, level + 1)
 	notifyHandler(structure)
+	StructureService.PlayerBuilt:Fire(player, structure.Kind, "Upgrade")
 	return { Ok = true, Id = id, Level = level + 1 }
 end
 

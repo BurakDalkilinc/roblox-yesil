@@ -86,6 +86,9 @@ local function playerTemplate()
 		Upgrades = upgrades,
 		Mounts = mounts, -- G21: { Camel = seviye }, 0 = yok. reconcile ekler, Version artmaz
 		Stats = { TotalPoured = 0 },
+		-- G40: görevler. Story.Step 0 = sisteme henüz girmedi (QuestService ilk girişte yapılmış adımları atlar).
+		-- Daily.List = { { Id, Target, Count, Reward, Done } }. reconcile ekler, Version artmaz.
+		Quests = { Story = { Step = 0, Count = 0 }, Daily = { Day = 0, List = {} } },
 	}
 end
 
@@ -357,6 +360,7 @@ end
 
 local DataService = {}
 DataService.ProfileLoaded = Signal.new()
+DataService.LeavesAwarded = Signal.new() -- G40: (player, whole) kazanılan Leaves (AwardLeaves; iade ve görev ödülü değil)
 
 local profiles = {} -- [Player] = { Data, Dirty, LastSave, Saving, Released }
 local loading = {} -- [Player] = true
@@ -540,6 +544,7 @@ function DataService:AwardLeaves(player, amount)
 	profile.Dirty = true
 	if whole > 0 then
 		DataService:AddLeaves(player, whole)
+		DataService.LeavesAwarded:Fire(player, whole)
 	end
 	return whole
 end

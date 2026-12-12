@@ -15,11 +15,13 @@ local BuyContainer = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Buy
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
 local BuyMount = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyMount") :: RemoteFunction
 local BuyUpgrade = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyUpgrade") :: RemoteFunction
+local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 
 -- Teknik sabit (denge sayısı değil)
 local BUY_COOLDOWN = 0.5 -- sn; oyuncu başına satın alma aralığı
 
 local ShopService = {}
+ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount", id) başarılı satın alma
 
 local DataService
 local WaterService
@@ -100,6 +102,7 @@ local function tryBuy(player: Player, containerId: any)
 		DataService:MarkDirty(player)
 		DataService:PublishOwned(player)
 		WaterService:EquipBest(player)
+		ShopService.Purchased:Fire(player, "Container", def.Id)
 		return { Ok = true, ContainerId = def.Id }
 	end)
 end
@@ -126,6 +129,7 @@ local function tryBuyUpgrade(player: Player, upgradeId: any)
 		DataService:SetUpgradeLevel(player, def.Id, level + 1)
 		-- etki hemen: kapasite, dolum süresi, yürüyüş hızı
 		WaterService:EquipBest(player)
+		ShopService.Purchased:Fire(player, "Upgrade", def.Id)
 		return { Ok = true, UpgradeId = def.Id, Level = level + 1 }
 	end)
 end
@@ -151,6 +155,7 @@ local function tryBuyMount(player: Player, mountId: any)
 		DataService:SetMountLevel(player, def.Id, level + 1)
 		-- binmişse hız hemen yenilenir
 		WaterService:ApplyWalkSpeed(player)
+		ShopService.Purchased:Fire(player, "Mount", def.Id)
 		return { Ok = true, MountId = def.Id, Level = level + 1 }
 	end)
 end

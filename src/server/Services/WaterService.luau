@@ -17,6 +17,7 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
+local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local PourRequest = Remotes:WaitForChild("PourRequest") :: RemoteEvent
@@ -32,6 +33,9 @@ local SPAM_WINDOW = 1 -- sn
 local SPAM_LIMIT = 20 -- bu penceredeki istek sayısı aşılırsa bir kez uyarı
 
 local WaterService = {}
+-- G40: görev olayları (sadece sunucu)
+WaterService.Filled = Signal.new() -- (player, atCanal: boolean) kap tamamen doldu
+WaterService.Poured = Signal.new() -- (player, charged: number, zoneId: number) kaptan düşülen su
 
 local DataService
 local ZoneService
@@ -209,7 +213,11 @@ local function fillStep(waterArea: BasePart, dt: number)
 			water = 0
 		end
 		if water < capacity and fillTime > 0 then
-			player:SetAttribute("Water", math.min(capacity, water + capacity / fillTime * (1 + bonus) * dt))
+			local newWater = math.min(capacity, water + capacity / fillTime * (1 + bonus) * dt)
+			player:SetAttribute("Water", newWater)
+			if newWater >= capacity then
+				WaterService.Filled:Fire(player, bonus > 0)
+			end
 		end
 	end
 end
@@ -359,6 +367,7 @@ local function onPourRequest(player: Player, aimArg: any)
 		DataService:AwardLeaves(player, charged)
 		DataService:AddPoured(player, charged)
 		Notify:FireClient(player, { Type = "Poured", Amount = charged, ZoneId = zone:GetAttribute("ZoneId"), Position = point })
+		WaterService.Poured:Fire(player, charged, zone:GetAttribute("ZoneId"))
 	end
 end
 

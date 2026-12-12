@@ -1,0 +1,689 @@
+-- QuestService (G40, PLAN 11.2): hikaye görevleri ve günlük görevler.
+-- İlerleme SADECE sunucudaki olaylardan ve sunucu durumundan sayılır; istemci hiçbir şey istemez (remote yok).
+-- Ödül otomatik verilir: durum önce "bitti" yapılır, sonra Leaves eklenir (aynı yield'siz adımda), iki kez verilmez.
+-- Ödül DataService:AddLeaves ile verilir (Leaf Bonus yok, "Earn Leaves" görevini beslemez).
+--
+-- Kayıt: data.Quests = { Story = { Step, Count }, Daily = { Day, List = { { Id, Target, Count, Reward, Done, Seen? } } } }
+--   Story.Step 0 = oyuncu sisteme ilk kez geliyor: yapılmış adımlar sessizce ve ödülsüz atlanır (catch-up).
+--   Story.Step = #Story + 1: zincir bitti.
+-- İstemciye Player attribute'larıyla gider (en çok ~0.5 sn'de bir yazılır):
+--   QuestStep, QuestProgress, QuestTarget (hikaye), QuestDaily (JSON liste), QuestResetAt (sonraki gün sınırı, unix sn).
+-- G45 için: günlük tanımında Scope alanı var. "Server" kapsamlı görevler ileride çöldeki herkesin olaylarıyla
+-- ortak bir sayaçta ilerleyecek (bkz. onDailyEvent); bu görevde sadece "Player" seçilir.
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = Shared:WaitForChild("Config")
+local QuestsConfig = require(Config:WaitForChild("QuestsConfig"))
+local ContainersConfig = require(Config:WaitForChild("ContainersConfig"))
+local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
+local MountsConfig = require(Config:WaitForChild("MountsConfig"))
+local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
+local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
+
+-- Teknik sabitler (denge sayısı değil)
+local PUBLISH_INTERVAL = 0.5 -- sn; görev attribute'ları en çok bu sıklıkla yazılır
+local DAY_CHECK_INTERVAL = 15 -- sn; açık oyunda gün dönümü kontrolü
+local MINUTE = 60
+local MAX_SEEN = 16 -- PourZones görevinde tutulan en çok bölge
+
+local QuestService = {}
+QuestService.QuestCompleted = Signal.new() -- (player, kind: "Story" | "Daily", id, reward)
+
+local DataService
+local ZoneService
+local StructureService
+local ShopService
+local WaterService
+local PipeService
+
+local STORY_COUNT = #QuestsConfig.Story
+local PUMP_STEP = 0
+for i, step in QuestsConfig.Story do
+	if step.Id == "PlacePump" then
+		PUMP_STEP = i
+	end
+end
+
+local timeOffset = 0 -- sadece test (SetTimeOffset); istemciden erişilemez
+local ready: { [Player]: boolean } = {} -- görev verisi hazırlandı (çöl yüklendi, catch-up bitti)
+local dirty: { [Player]: boolean } = {}
+local rideState: { [Player]: { Pos: Vector3?, Acc: number } } = {}
+
+local function nowTime(): number
+	return os.time() + timeOffset
+end
+
+local function dayNumber(): number
+	return math.floor(nowTime() / QuestsConfig.DayLength)
+end
+
+local function isFinite(x: any): boolean
+	return type(x) == "number" and x == x and x > -math.huge and x < math.huge
+end
+
+------------------------------------------------------------------------
+-- Durum okuma (sadece sunucu verisi)
+------------------------------------------------------------------------
+
+local function bestContainer(data): ContainersConfig.Container
+	local best = ContainersConfig.ById[ContainersConfig.List[1].Id]
+	for _, id in data.OwnedContainers do
+		local def = ContainersConfig.ById[id]
+		if def and def.Order > best.Order then
+			best = def
+		end
+	end
+	return best
+end
+
+local previewing = false -- PreviewCatchUp sırasında çöl yüklü sayılır (sahte bağımlılıklar)
+
+local function desertLoaded(): boolean
+	return previewing or workspace:GetAttribute("DesertLoaded") == true
+end
+
+-- (tamamlanmış, toplam) halka filtresiyle; çöl yüklü değilse (0, toplam)
+local function zoneCounts(ring: number?): (number, number)
+	local done, total = 0, 0
+	local loaded = desertLoaded()
+	for _, def in ZonesConfig.List do
+		if ring == nil or def.Ring == ring then
+			total += 1
+			if loaded then
+				local zone = ZoneService:GetZoneById(def.Id)
+				if zone and zone:GetAttribute("Completed") == true then
+					done += 1
+				end
+			end
+		end
+	end
+	return done, total
+end
+
+local function ownsStructure(player: Player, kind: string?, needConnected: boolean): boolean
+	for _, s in StructureService:GetStructures(kind) do
+		if s.OwnerUserId == player.UserId and (not needConnected or s.Connected) then
+			return true
+		end
+	end
+	return false
+end
+
+local function upgradeTotal(data): number
+	local total = 0
+	for _, u in UpgradesConfig.List do
+		total += UpgradesConfig.ClampLevel(u.Id, data.Upgrades[u.Id])
+	end
+	return total
+end
+
+-- Hikaye adımının (ilerleme, hedef) değeri.
+local function storyProgress(player: Player, data, step: QuestsConfig.StoryStep): (number, number)
+	local goal = step.Goal
+	local t = goal.Type
+	if t == "Event" then
+		return data.Quests.Story.Count, step.Target or 1
+	elseif t == "Stat" then
+		local v = data.Stats[goal.Stat]
+		return if isFinite(v) then v else 0, step.Target or 1
+	elseif t == "Container" then
+		return if table.find(data.OwnedContainers, goal.Id) then 1 else 0, 1
+	elseif t == "Upgrades" then
+		return upgradeTotal(data), step.Target or 1
+	elseif t == "Zones" then
+		local done, total = zoneCounts(goal.Ring)
+		return done, step.Target or total
+	elseif t == "Structure" then
+		return if ownsStructure(player, goal.Kind, false) then 1 else 0, 1
+	elseif t == "Connected" then
+		return if ownsStructure(player, nil, true) then 1 else 0, 1
+	end
+	warn("[QuestService] bilinmeyen hedef türü:", t)
+	return 0, 1
+end
+
+local function skipCondition(data, name: string?): boolean
+	if name == "HasPoured" then
+		return (data.Stats.TotalPoured or 0) > 0
+	elseif name == "HasCamel" then
+		return MountsConfig.ClampLevel("Camel", data.Mounts.Camel) >= 1
+	end
+	return false
+end
+
+-- Günlük görev uygunluğu (seçim anında)
+local function eligible(player: Player, data, name: string?): boolean
+	if name == nil then
+		return true
+	end
+	if name == "OpenZones" or name == "ThreeOpenZones" or name == "ZoneReady" then
+		local done, total = zoneCounts(nil)
+		local open = total - done
+		if name == "OpenZones" then
+			return open >= 1
+		elseif name == "ThreeOpenZones" then
+			return open >= 3
+		end
+		return open >= 1 and bestContainer(data).Order >= 2
+	elseif name == "HasCamel" then
+		return MountsConfig.ClampLevel("Camel", data.Mounts.Camel) >= 1
+	elseif name == "CanBuy" then
+		if ContainersConfig.GetNext(bestContainer(data).Id) then
+			return true
+		end
+		for _, u in UpgradesConfig.List do
+			if UpgradesConfig.ClampLevel(u.Id, data.Upgrades[u.Id]) < u.MaxLevel then
+				return true
+			end
+		end
+		for _, m in MountsConfig.List do
+			if MountsConfig.ClampLevel(m.Id, data.Mounts[m.Id]) < m.MaxLevel then
+				return true
+			end
+		end
+		return false
+	elseif name == "KnowsBuilding" then
+		return data.Quests.Story.Step > PUMP_STEP
+	elseif name == "HasCanal" then
+		for _, s in StructureService:GetStructures("Canal") do
+			if s.Connected then
+				return true
+			end
+		end
+		return false
+	end
+	warn("[QuestService] bilinmeyen koşul:", name)
+	return false
+end
+
+------------------------------------------------------------------------
+-- Ödül
+------------------------------------------------------------------------
+
+local function grant(player: Player, kind: string, id: string, reward: number)
+	if reward > 0 then
+		DataService:AddLeaves(player, reward)
+	end
+	DataService:MarkDirty(player)
+	QuestService.QuestCompleted:Fire(player, kind, id, reward)
+end
+
+------------------------------------------------------------------------
+-- Hikaye
+------------------------------------------------------------------------
+
+-- Aktif adım tamamlandıysa ödülü verip ilerler (yield yok). Birden çok adım art arda bitebilir.
+local function evaluateStory(player: Player)
+	if not ready[player] then
+		return
+	end
+	local data = DataService:GetData(player)
+	if not data then
+		return
+	end
+	local story = data.Quests.Story
+	for _ = 1, STORY_COUNT do
+		local step = QuestsConfig.Story[story.Step]
+		if not step then
+			break
+		end
+		local progress, target = storyProgress(player, data, step)
+		if progress < target then
+			break
+		end
+		story.Step += 1
+		story.Count = 0
+		grant(player, "Story", step.Id, step.Reward)
+	end
+	dirty[player] = true
+end
+
+-- İlk giriş: yapılmış adımlar ödülsüz atlanır. Çöl yüklü olmalı (bölge ve yapı adımları için).
+local function catchUpStory(player: Player, data)
+	local story = data.Quests.Story
+	if story.Step ~= 0 then
+		return
+	end
+	story.Count = 0
+	local stepIndex = 1
+	for i, step in QuestsConfig.Story do
+		local progress, target = storyProgress(player, data, step)
+		if progress >= target or skipCondition(data, step.SkipIf) then
+			stepIndex = i + 1
+		else
+			break
+		end
+	end
+	story.Step = stepIndex
+	DataService:MarkDirty(player)
+end
+
+local function storyEvent(player: Player, data, eventName: string, amount: number)
+	local story = data.Quests.Story
+	local step = QuestsConfig.Story[story.Step]
+	if step and step.Goal.Type == "Event" and step.Goal.Event == eventName then
+		story.Count = math.min(story.Count + amount, step.Target or 1)
+		DataService:MarkDirty(player)
+		evaluateStory(player)
+	end
+end
+
+------------------------------------------------------------------------
+-- Günlük
+------------------------------------------------------------------------
+
+local function seededRandom(userId: number, day: number): Random
+	return Random.new((math.abs(userId) % 1000003) * 100003 + day)
+end
+
+local function generateDaily(player: Player, data, day: number)
+	local tier = bestContainer(data).Order
+	local capacity = bestContainer(data).Capacity
+	local camel = MountsConfig.ClampLevel("Camel", data.Mounts.Camel)
+	-- Uygun tanımlar Config sırasıyla (tohumlu seçim sırası sabit kalsın)
+	local pool = {}
+	for _, def in QuestsConfig.Daily do
+		if def.Scope == "Player" and eligible(player, data, def.Requires) then
+			table.insert(pool, def)
+		end
+	end
+	local rng = seededRandom(player.UserId, day)
+	local list = {}
+	while #list < QuestsConfig.DailyCount and #pool > 0 do
+		local totalWeight = 0
+		for _, def in pool do
+			totalWeight += def.Weight
+		end
+		local roll = rng:NextNumber() * totalWeight
+		local pick = #pool
+		for i, def in pool do
+			roll -= def.Weight
+			if roll < 0 then
+				pick = i
+				break
+			end
+		end
+		local def = table.remove(pool, pick) :: QuestsConfig.DailyDef
+		table.insert(list, {
+			Id = def.Id,
+			Target = QuestsConfig.DailyTarget(def, capacity, tier, camel),
+			Count = 0,
+			Reward = QuestsConfig.DailyReward(def, tier),
+			Done = false,
+		})
+	end
+	data.Quests.Daily.Day = day
+	data.Quests.Daily.List = list
+	DataService:MarkDirty(player)
+	dirty[player] = true
+end
+
+-- Kayıttan gelen listeyi doğrular: bilinmeyen / bozuk girdiler atılır.
+local function sanitizeDaily(data)
+	local daily = data.Quests.Daily
+	if not isFinite(daily.Day) then
+		daily.Day = 0
+	end
+	local clean = {}
+	for _, e in daily.List do
+		if
+			type(e) == "table"
+			and QuestsConfig.DailyById[e.Id]
+			and isFinite(e.Target)
+			and e.Target >= 1
+			and isFinite(e.Count)
+			and isFinite(e.Reward)
+			and e.Reward >= 0
+			and #clean < QuestsConfig.DailyCount
+		then
+			e.Count = math.clamp(e.Count, 0, e.Target)
+			e.Done = e.Done == true
+			if type(e.Seen) ~= "string" then
+				e.Seen = nil
+			end
+			table.insert(clean, e)
+		end
+	end
+	daily.List = clean
+end
+
+local function ensureDaily(player: Player, data)
+	local day = dayNumber()
+	if data.Quests.Daily.Day ~= day then
+		generateDaily(player, data, day)
+	end
+end
+
+-- Günlük olay: aynı Event'li, bitmemiş görevleri ilerletir. extra: PourZone için bölge Id'si.
+-- G45: Scope "Server" görevleri burada değil, çöl genelinde tek sayaçta ilerleyecek.
+local function dailyEvent(player: Player, data, eventName: string, amount: number, extra: any?)
+	for _, e in data.Quests.Daily.List do
+		local def = QuestsConfig.DailyById[e.Id]
+		if def and not e.Done and def.Event == eventName and def.Scope == "Player" then
+			local add = amount
+			if eventName == "PourZone" then
+				local key = tostring(extra)
+				local seen = if type(e.Seen) == "string" and e.Seen ~= "" then string.split(e.Seen, ",") else {}
+				if table.find(seen, key) or #seen >= MAX_SEEN then
+					add = 0
+				else
+					table.insert(seen, key)
+					e.Seen = table.concat(seen, ",")
+				end
+			end
+			if add > 0 then
+				e.Count = math.min(e.Count + add, e.Target)
+				DataService:MarkDirty(player)
+				dirty[player] = true
+				if e.Count >= e.Target then
+					e.Done = true
+					grant(player, "Daily", e.Id, e.Reward)
+				end
+			end
+		end
+	end
+end
+
+local function hasDailyEvent(data, eventName: string): boolean
+	for _, e in data.Quests.Daily.List do
+		local def = QuestsConfig.DailyById[e.Id]
+		if def and not e.Done and def.Event == eventName then
+			return true
+		end
+	end
+	return false
+end
+
+------------------------------------------------------------------------
+-- Olay girişi
+------------------------------------------------------------------------
+
+-- Tek giriş noktası: hem hikaye hem günlük. Sadece sunucu servisleri çağırır.
+local function onEvent(player: Player, storyName: string?, dailyName: string?, amount: number, extra: any?)
+	if not ready[player] or not isFinite(amount) or amount <= 0 then
+		return
+	end
+	local data = DataService:GetData(player)
+	if not data then
+		return
+	end
+	if storyName then
+		storyEvent(player, data, storyName, amount)
+	end
+	if dailyName then
+		dailyEvent(player, data, dailyName, amount, extra)
+	end
+end
+
+local function evaluateAll()
+	for player in ready do
+		evaluateStory(player)
+	end
+end
+
+------------------------------------------------------------------------
+-- Yayın
+------------------------------------------------------------------------
+
+local function setIfChanged(player: Player, name: string, value: any)
+	if player:GetAttribute(name) ~= value then
+		player:SetAttribute(name, value)
+	end
+end
+
+local function publish(player: Player)
+	local data = DataService:GetData(player)
+	if not data or not ready[player] then
+		return
+	end
+	local story = data.Quests.Story
+	local step = QuestsConfig.Story[story.Step]
+	local progress, target = 0, 0
+	if step then
+		progress, target = storyProgress(player, data, step)
+		progress = math.clamp(math.floor(progress), 0, target)
+	end
+	setIfChanged(player, "QuestStep", story.Step)
+	setIfChanged(player, "QuestProgress", progress)
+	setIfChanged(player, "QuestTarget", target)
+	local list = {}
+	for _, e in data.Quests.Daily.List do
+		table.insert(list, { Id = e.Id, Target = e.Target, Count = math.floor(e.Count), Reward = e.Reward, Done = e.Done })
+	end
+	setIfChanged(player, "QuestDaily", HttpService:JSONEncode(list))
+	setIfChanged(player, "QuestResetAt", (data.Quests.Daily.Day + 1) * QuestsConfig.DayLength - timeOffset)
+end
+
+------------------------------------------------------------------------
+-- Yaşam döngüsü
+------------------------------------------------------------------------
+
+local function sanitizeStory(data)
+	local story = data.Quests.Story
+	if not isFinite(story.Step) then
+		story.Step = 0
+	end
+	story.Step = math.clamp(math.floor(story.Step), 0, STORY_COUNT + 1)
+	if not isFinite(story.Count) or story.Count < 0 then
+		story.Count = 0
+	end
+end
+
+local setting: { [Player]: boolean } = {}
+
+local function setupPlayer(player: Player, data)
+	if ready[player] or setting[player] then
+		return
+	end
+	setting[player] = true
+	sanitizeStory(data)
+	sanitizeDaily(data)
+	-- Bölge ve yapı adımları çöle bakar: çöl yüklenmeden catch-up ve günlük seçim yapılmaz.
+	while not desertLoaded() and player.Parent == Players do
+		task.wait(0.5)
+	end
+	setting[player] = nil
+	if player.Parent ~= Players or DataService:GetData(player) ~= data then
+		return
+	end
+	catchUpStory(player, data)
+	ensureDaily(player, data)
+	ready[player] = true
+	rideState[player] = { Pos = nil, Acc = 0 }
+	evaluateStory(player)
+	publish(player)
+	dirty[player] = nil
+end
+
+local function getRootPosition(player: Player): Vector3?
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and root:IsA("BasePart") then
+		return root.Position
+	end
+	return nil
+end
+
+-- Deve yolu: binmişken yatay yol, ışınlanma sıçramaları sayılmaz.
+local function sampleRides()
+	for player, st in rideState do
+		local data = DataService:GetData(player)
+		if data and player:GetAttribute("Mounted") == true and hasDailyEvent(data, "RideStuds") then
+			local pos = getRootPosition(player)
+			if pos and st.Pos then
+				local d = Vector3.new(pos.X - st.Pos.X, 0, pos.Z - st.Pos.Z).Magnitude
+				if d <= QuestsConfig.RideMaxStep then
+					st.Acc += d
+				end
+			end
+			st.Pos = pos
+			if st.Acc >= 1 then
+				local whole = math.floor(st.Acc)
+				st.Acc -= whole
+				onEvent(player, nil, "RideStuds", whole)
+			end
+		else
+			st.Pos = nil
+		end
+	end
+end
+
+function QuestService:Init()
+	DataService = require(script.Parent:WaitForChild("DataService"))
+	ZoneService = require(script.Parent:WaitForChild("ZoneService"))
+	StructureService = require(script.Parent:WaitForChild("StructureService"))
+	ShopService = require(script.Parent:WaitForChild("ShopService"))
+	WaterService = require(script.Parent:WaitForChild("WaterService"))
+	PipeService = require(script.Parent:WaitForChild("PipeService"))
+end
+
+function QuestService:Start()
+	DataService.ProfileLoaded:Connect(function(player, data)
+		setupPlayer(player, data)
+	end)
+	for _, player in Players:GetPlayers() do
+		local data = DataService:GetData(player)
+		if data then
+			task.spawn(setupPlayer, player, data)
+		end
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		ready[player] = nil
+		dirty[player] = nil
+		rideState[player] = nil
+	end)
+
+	-- Olaylar (hepsi sunucu kaynaklı)
+	WaterService.Filled:Connect(function(player, atCanal)
+		onEvent(player, "Fill", "Fill", 1)
+		if atCanal then
+			onEvent(player, nil, "CanalFill", 1)
+		end
+	end)
+	WaterService.Poured:Connect(function(player, charged, zoneId)
+		onEvent(player, nil, "Pour", charged)
+		onEvent(player, nil, "PourZone", 1, zoneId)
+		evaluateStory(player) -- TotalPoured adımı
+	end)
+	DataService.LeavesAwarded:Connect(function(player, whole)
+		onEvent(player, nil, "Earn", whole)
+	end)
+	ShopService.Purchased:Connect(function(player)
+		onEvent(player, nil, "Buy", 1)
+		evaluateStory(player)
+	end)
+	StructureService.PlayerBuilt:Connect(function(player)
+		onEvent(player, nil, "Build", 1)
+		evaluateStory(player)
+	end)
+	StructureService.StructureRemoved:Connect(evaluateAll)
+	PipeService.NetworkChanged:Connect(evaluateAll)
+	ZoneService.ZoneCompleted:Connect(function()
+		-- Bölge bitince o an çöldeki herkes "yardım etti" sayılır (bonus da herkese gider)
+		for player in ready do
+			onEvent(player, nil, "ZoneDone", 1)
+		end
+		evaluateAll()
+	end)
+
+	-- Deveye binme (Mounted attribute'unu MountService yazar; istemci yazamaz)
+	local function watchMount(player: Player)
+		player:GetAttributeChangedSignal("Mounted"):Connect(function()
+			if player:GetAttribute("Mounted") == true then
+				onEvent(player, "Ride", nil, 1)
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(watchMount)
+	for _, player in Players:GetPlayers() do
+		watchMount(player)
+	end
+
+	-- Seyrek yayın
+	task.spawn(function()
+		while true do
+			task.wait(PUBLISH_INTERVAL)
+			for player in dirty do
+				dirty[player] = nil
+				publish(player)
+			end
+		end
+	end)
+
+	-- Deve yolu örnekleme
+	task.spawn(function()
+		while true do
+			task.wait(QuestsConfig.RideSampleInterval)
+			sampleRides()
+		end
+	end)
+
+	-- Oyun süresi ve gün dönümü
+	task.spawn(function()
+		local minuteAcc = 0
+		while true do
+			task.wait(DAY_CHECK_INTERVAL)
+			minuteAcc += DAY_CHECK_INTERVAL
+			local minute = minuteAcc >= MINUTE
+			if minute then
+				minuteAcc -= MINUTE
+			end
+			for player in ready do
+				local data = DataService:GetData(player)
+				if data then
+					if minute then
+						onEvent(player, nil, "Minute", 1)
+					end
+					ensureDaily(player, data)
+				end
+			end
+		end
+	end)
+end
+
+-- Test yardımcıları (sadece sunucu kodu çağırabilir; remote yok) ------------------
+
+-- Gün değişimini denemek için saati öne alır (sn). 0 = gerçek saat.
+function QuestService:SetTimeOffset(seconds: number)
+	timeOffset = if isFinite(seconds) then seconds else 0
+	for player in ready do
+		local data = DataService:GetData(player)
+		if data then
+			ensureDaily(player, data)
+			dirty[player] = true
+		end
+	end
+end
+
+function QuestService:IsReady(player: Player): boolean
+	return ready[player] == true
+end
+
+-- Kopya testi (G40): ilk giriş atlamasını verilen veri kopyası üzerinde çalıştırır, hiçbir şey kaydetmez.
+-- deps: { ZoneService, StructureService, DataService } sahte bağımlılıklar (Edit'te gerçek servisler çalışmaz).
+-- Dönüş: atlamadan sonraki adım ve ilk 3 günlük görev.
+function QuestService:PreviewCatchUp(fakePlayer: any, data: any, deps: any)
+	local saved = { DataService, ZoneService, StructureService }
+	DataService, ZoneService, StructureService = deps.DataService, deps.ZoneService, deps.StructureService
+	previewing = true
+	local ok, result = pcall(function()
+		sanitizeStory(data)
+		sanitizeDaily(data)
+		catchUpStory(fakePlayer, data)
+		generateDaily(fakePlayer, data, dayNumber())
+		return { Step = data.Quests.Story.Step, Daily = data.Quests.Daily.List }
+	end)
+	DataService, ZoneService, StructureService = saved[1], saved[2], saved[3]
+	previewing = false
+	dirty[fakePlayer] = nil
+	if not ok then
+		error(result)
+	end
+	return result
+end
+
+return QuestService
