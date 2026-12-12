@@ -40,6 +40,7 @@ WaterService.Poured = Signal.new() -- (player, charged: number, zoneId: number) 
 local DataService
 local ZoneService
 local StructureService
+local BoostService
 
 type PlayerState = {
 	LastPour: number, -- son işlenen istek
@@ -116,7 +117,8 @@ end
 
 -- Oyuncunun sahip olduğu en yüksek Order'lı kabı kuşanır, Carry ve FillSpeed etkisini uygular
 -- ve yürüyüş hızını yeniler. Kaptaki su yeni kapasiteye göre kısılır.
-function WaterService:EquipBest(player: Player)
+-- G41: keepExcess = true (çarpan değişince): kapta kalan fazla su korunur, yeni dolum normal sınıra kadar.
+function WaterService:EquipBest(player: Player, keepExcess: boolean?)
 	local data = DataService:GetData(player)
 	if not data then
 		return
@@ -138,11 +140,14 @@ function WaterService:EquipBest(player: Player)
 	player:SetAttribute("Container", best.Id)
 	local carryLevel = DataService:GetUpgradeLevel(player, "Carry")
 	local fillLevel = DataService:GetUpgradeLevel(player, "FillSpeed")
-	local capacity = UpgradesConfig.FloorScaled(best.Capacity, UpgradesConfig.GetMultiplier("Carry", carryLevel))
+	-- G41: Carry geliştirmesi x BoostService kapasite çarpanı (yağmur, ileride Robux paketi). Dolum süresi aynı kalır:
+	-- su/sn da çarpanla artar (kap daha büyük, aynı sürede dolar).
+	local boost = BoostService:GetCapacityMultiplier(player)
+	local capacity = UpgradesConfig.FloorScaled(best.Capacity, UpgradesConfig.GetMultiplier("Carry", carryLevel) * boost)
 	local fillTime = best.FillTime * UpgradesConfig.GetMultiplier("FillSpeed", fillLevel)
 	player:SetAttribute("Capacity", capacity)
 	player:SetAttribute("FillTime", fillTime)
-	player:SetAttribute("Water", math.min(water, capacity))
+	player:SetAttribute("Water", if keepExcess then water else math.min(water, capacity))
 	WaterService:ApplyWalkSpeed(player)
 end
 
@@ -385,6 +390,7 @@ function WaterService:Init()
 	DataService = require(script.Parent:WaitForChild("DataService"))
 	ZoneService = require(script.Parent:WaitForChild("ZoneService"))
 	StructureService = require(script.Parent:WaitForChild("StructureService"))
+	BoostService = require(script.Parent:WaitForChild("BoostService"))
 end
 
 function WaterService:Start()
@@ -398,6 +404,14 @@ function WaterService:Start()
 			WaterService:EquipBest(player)
 		end
 	end
+	-- G41: çarpan değişince (yağmur başladı/bitti) kapasite yenilenir, kaptaki su korunur
+	BoostService.Changed:Connect(function()
+		for _, player in Players:GetPlayers() do
+			if DataService:GetData(player) then
+				WaterService:EquipBest(player, true)
+			end
+		end
+	end)
 	-- Yeniden doğunca yürüyüş hızı korunur
 	local function watchCharacters(player: Player)
 		player.CharacterAdded:Connect(function(character)

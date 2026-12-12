@@ -14,6 +14,7 @@ local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Config:WaitForChild("MountsConfig"))
 local CellCodec = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("CellCodec"))
+local BoostService = require(script.Parent:WaitForChild("BoostService")) -- G41: Leaves çarpanı
 
 -- Teknik sabitler (denge sayısı değil)
 local PLAYER_STORE_NAME = "PlayerData_v1"
@@ -533,13 +534,16 @@ end
 
 -- Oyuncunun KAZANDIĞI Leaves için tek yol (döküm, bölge bonusu): Leaf Bonus çarpanı uygulanır.
 -- Kesirli kısım LeafFraction'da birikir, kaybolmaz. Dönüş: eklenen tam Leaves miktarı.
+-- G41: ayrıca BoostService çarpanı uygulanır (yağmur 2x).
 function DataService:AwardLeaves(player, amount)
 	local profile = profiles[player]
 	if not profile or not isValidAmount(amount) then
 		return 0
 	end
 	local level = profile.Data.Upgrades.LeafBonus
-	local whole, fraction = UpgradesConfig.ApplyLeafBonus(math.floor(amount), level, profile.Data.LeafFraction)
+	-- G41: BoostService çarpanı (yağmur, ileride Robux paketi) Leaf Bonus ile çarpılır. Görev ödülü ve iadeler buradan geçmez.
+	local boost = BoostService:GetLeavesMultiplier(player)
+	local whole, fraction = UpgradesConfig.ApplyLeafBonus(math.floor(amount) * boost, level, profile.Data.LeafFraction)
 	profile.Data.LeafFraction = fraction
 	profile.Dirty = true
 	if whole > 0 then

@@ -270,6 +270,28 @@ local function updateWind()
 	TweenService:Create(voice.Player, TweenInfo.new(AudioConfig.Wind.FadeTime, Enum.EasingStyle.Linear), { Volume = windTarget() }):Play()
 end
 
+-- G41: yağmur döngüsü (2D). level 0..1: düzey = Volume x level, 0'da durur. WeatherController çağırır.
+local rainVoice: Voice? = nil
+
+function AudioController.SetRain(level: number)
+	local voice = rainVoice
+	if not voice then
+		return
+	end
+	if level <= 0.01 then
+		if voice.Player.IsPlaying then
+			voice.Player:Stop()
+		end
+		return
+	end
+	voice.Player.Volume = AudioConfig.Sounds.Rain.Volume * AudioConfig.MasterVolume * level
+	if not voice.Player.IsPlaying then
+		voice.Player.TimePosition = 0
+		voice.Player:Play()
+		bump("Played", "Rain")
+	end
+end
+
 -- Fıskiye / pompa: çalışan ve yakın yapılar için (tür başına en çok MaxLoops) 3D döngü.
 local structuresFolder: Instance? = nil
 local structureLoops: { [string]: { [Instance]: Voice } } = { Sprinkler = {}, Pump = {} }
@@ -361,6 +383,9 @@ function AudioController:Init()
 	windVoice = makeVoice("Wind", AudioConfig.Sounds.Wind)
 	windVoice.Player.Volume = 0
 	table.insert(toPreload, windVoice.Player)
+	rainVoice = makeVoice("Rain", AudioConfig.Sounds.Rain)
+	rainVoice.Player.Volume = 0
+	table.insert(toPreload, rainVoice.Player)
 	for kind, pool in loopPool do
 		for _ = 1, AudioConfig.StructureLoops.MaxLoops do
 			local voice = makeVoice(kind, AudioConfig.Sounds[kind])

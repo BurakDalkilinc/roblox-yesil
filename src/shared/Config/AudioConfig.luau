@@ -138,6 +138,14 @@ AudioConfig.Sounds = {
 		Speed = 1,
 		Loop = true,
 	},
+	-- G41: yağmur (2D döngü). Düzey AudioController.SetRain ile yağmur seviyesine (0..1) göre kayar.
+	Rain = {
+		Id = 6657181480,
+		Source = "Rain loop (Creator Store 8803148010, ROGIRL_ROCATMYTH)",
+		Volume = 0.5,
+		Speed = 1,
+		Loop = true,
+	},
 	-- Vaha ambiyansı: akan su (3D döngü, vaha merkezinde)
 	OasisWater = {
 		Id = 9120552671,

@@ -60,6 +60,10 @@ local TOAST_TEXT = {
 	TeleportFailed = "Teleport failed. Try again.",
 	-- G40: görevler
 	QuestDone = "Quest complete!",
+	-- G41: hava
+	RainComing = "Rain is coming!",
+	RainStarted = "It's raining!",
+	RainEnded = "The rain stopped",
 }
 
 local HUDController = {}
@@ -127,7 +131,8 @@ local function updateContainer()
 	ui.ContainerName.Text = if def then def.DisplayName else ""
 	local capacity = player:GetAttribute("Capacity") or 0
 	local water = player:GetAttribute("Water") or 0
-	ui.WaterCount.Text = Format.Number(math.floor(water)) .. " / " .. Format.Number(capacity)
+	-- G41: yağmur bitince kapta kalan fazla su sayıda "kapasite / kapasite" görünür (su yine de dökülebilir)
+	ui.WaterCount.Text = Format.Number(math.floor(math.min(water, capacity))) .. " / " .. Format.Number(capacity)
 	local ratio = if capacity > 0 then math.clamp(water / capacity, 0, 1) else 0
 	UIAnim.Tween(ui.WaterFill, FILL_TWEEN, { Size = UDim2.fromScale(ratio, 1) }, Enum.EasingStyle.Linear)
 

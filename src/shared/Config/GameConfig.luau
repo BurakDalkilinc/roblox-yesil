@@ -350,6 +350,121 @@ local GameConfig = {
 		},
 	},
 
+	-- G41: gün-gece döngüsü (sadece görsel, istemci). Saat sunucu saatinden (GetServerTimeNow) hesaplanır, herkeste aynıdır.
+	-- Gündüz değerleri Studio'daki G33 ışığından (Lighting / Atmosphere / ColorCorrection / Clouds) okunur, burada sadece gece değerleri durur.
+	DayNight = {
+		Enabled = true,
+		DayLength = 1080, -- sn; bir günün gerçek süresi (18 dk)
+		StartHourShift = 0, -- saat; 0 = sunucu saatine göre sabit (tüm sunucular aynı saati görür)
+		UpdateInterval = 0.15, -- sn; ışık güncelleme aralığı (kare başına değil)
+		-- Güneş yüksekliği (sin) bu aralıkta gündüzden geceye geçer
+		NightFrom = -0.12,
+		DayFrom = 0.30,
+		DuskWidth = 0.28, -- alacakaranlık (turuncu) bandının genişliği (güneş yüksekliği birimi)
+		Night = {
+			Brightness = 0.1,
+			Ambient = Color3.fromRGB(62, 78, 124),
+			OutdoorAmbient = Color3.fromRGB(76, 96, 150),
+			ExposureCompensation = 0.2,
+			AtmosphereColor = Color3.fromRGB(70, 90, 140),
+			AtmosphereDecay = Color3.fromRGB(34, 44, 84),
+			AtmosphereDensity = 0.28,
+			AtmosphereHaze = 0.6,
+			AtmosphereGlare = 0,
+			Saturation = 0.05,
+			Contrast = 0.1,
+			Brightness_CC = 0.04,
+			TintColor = Color3.fromRGB(205, 225, 255),
+			CloudColor = Color3.fromRGB(70, 82, 120),
+			CloudCover = 0.35,
+		},
+		Dusk = {
+			AtmosphereColor = Color3.fromRGB(240, 170, 130),
+			AtmosphereDecay = Color3.fromRGB(235, 120, 90),
+			TintColor = Color3.fromRGB(255, 225, 200),
+			Amount = 0.7, -- alacakaranlık renginin en yüksek karışımı
+		},
+		-- Gece ışıkları (oasis çevresinde istemcide kurulur; gölgesiz PointLight)
+		Lights = {
+			Enabled = true,
+			LampCount = 6,
+			LampRadius = 31, -- stud (vaha merkezinden)
+			LampHeight = 7,
+			LampColor = Color3.fromRGB(255, 200, 120),
+			LampBrightness = 0.5,
+			LampRange = 22,
+			FirePosition = Vector3.new(34, 0, 14), -- kamp ateşi (vaha merkezine göre XZ)
+			FireBrightness = 0.9,
+			FireRange = 26,
+			FireColor = Color3.fromRGB(255, 150, 70),
+			FlickerAmount = 0.22,
+			MinNight = 0.04, -- gecelik bu değerin altında ışıklar kapalı
+		},
+		-- Ateş böcekleri: vaha + kameraya en yakın tamamlanmış bölgeler (bütçeli)
+		Fireflies = {
+			Enabled = true,
+			MaxZones = 3, -- vaha dışında en çok bu kadar bölgede
+			Distance = 170, -- bölge merkezi kameraya bu kadar yakınsa
+			Rate = 7, -- bölge/vaha başına parçacık/sn
+			RateTouch = 3, -- dokunmatik cihazda
+			Area = Vector3.new(52, 5, 52),
+			Color = Color3.fromRGB(215, 255, 120),
+			ScanInterval = 1,
+		},
+		-- Telefonda ışık ve parçacık sayısı azalır
+		TouchLampCount = 4,
+	},
+
+	-- G41: nadir hava olayları. Yağmur sunucu olayıdır, istemci başlatamaz.
+	Weather = {
+		Rain = {
+			Enabled = true,
+			FirstDelay = { Min = 480, Max = 900 }, -- sn; sunucu açılınca ilk yağmura kadar
+			Gap = { Min = 1500, Max = 2400 }, -- sn; yağmur bitince sonrakine kadar (25-40 dk)
+			Duration = { Min = 120, Max = 180 }, -- sn
+			WarnTime = 20, -- sn; "Rain is coming!" uyarısı süresi
+			CapacityMultiplier = 2, -- kap kapasitesi çarpanı (sadece yağmurda)
+			LeavesMultiplier = 2, -- kazanılan Leaves çarpanı (görev ödülleri ve iadeler hariç)
+			-- Görsel (istemci)
+			FadeTime = 6, -- sn; yağmur seviyesi bu sürede 0 <-> 1 olur
+			Darken = 0.2, -- yağmurda ışığın karartılma oranı
+			CloudCover = 0.92,
+			CloudDensity = 0.75,
+			CloudColor = Color3.fromRGB(120, 128, 140),
+			HazeAdd = 1.2,
+			DensityAdd = 0.22,
+			SaturationDrop = 0.3,
+			SpecularAdd = 0.5, -- ıslak parlaklık (EnvironmentSpecularScale)
+			TintColor = Color3.fromRGB(215, 228, 245),
+			-- Parçacık: kameranın üstünde tek yayıcı, kameraya bağlı
+			Particles = {
+				Rate = 480,
+				RateTouch = 180,
+				Height = 38, -- kameranın üstü (stud)
+				Area = Vector3.new(70, 1, 70),
+				Speed = 85,
+				Lifetime = 0.8,
+				Color = Color3.fromRGB(190, 215, 240),
+				Transparency = 0.3,
+				Size = 0.5,
+				Squash = -4,
+			},
+			Volume = 0.7, -- yağmur sesi düzeyi (AudioConfig'teki Volume ile çarpılır)
+		},
+	},
+
+	-- G41: çarpan katmanı (BoostService). Kaynaklar (yağmur, G46 Robux paketi) birbirleriyle ÇARPILIR.
+	-- Kap kapasitesi için bu çarpanların çarpımı MaxCapacityBoost ile sınırlanır (geliştirme seviyesi bunun dışındadır).
+	Boost = {
+		MaxCapacityBoost = 16,
+	},
+
+	-- G41: test kancası. Sadece Studio testinde true yapılır, yayında KAPALI kalmalı.
+	-- Açıkken sunucu workspace attribute'larını dinler: DebugHour (saat 0-24), DebugRain (sn; 0 = bitir), DebugRainNow (sn; uyarısız).
+	Debug = {
+		Enabled = false,
+	},
+
 	-- Tamamlanma kutlaması ve bitkilerin büyüyerek çıkışı (G12, istemci)
 	CompleteFx = {
 		LeafCount = 40,
