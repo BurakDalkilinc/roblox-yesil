@@ -737,6 +737,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
+| G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ⏳ sırada |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
@@ -778,6 +779,24 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - Herkese açma (kullanıcının kararı).
   - G33'ten: lobiye çölün ışık ayarlarını kopyalamak (istenirse); gerçek telefonda grafik maliyeti (`Visuals`); harita kenarı duvarı (istenirse).
 - Küçük: çöl place'inin adı "Green the desert" (küçük d).
+
+### 10.8 Kullanıcı isteği: fırça izi yeşillenme (2026-12-12)
+- **İstek:** yeşillik kare kare (4 stud karo, 8x8 leke) değil, akışın gittiği yolda yuvarlak uçlu, kesintisiz bir iz olarak yayılsın. Referans: kullanıcının gösterdiği temizlik oyunu, fırçanın geçtiği yerde organik bir iz.
+- **Kullanıcı kararları:**
+  - nişanı gezdirdikçe fırça gibi yuvarlak uçlu, kesintisiz şerit; durunca yuvarlak leke büyür;
+  - kenar doğal, hafif düzensiz (dalgalı), yeşilden ıslak kuma yumuşak geçiş;
+  - iz çapı **~6 stud** (8x8 leke yerine, daha hassas, oyun biraz uzar);
+  - çimen öbekleri ve kuru kum detayları (taş, dal) ize uyar, kare düzeni hiç görünmez.
+- **Değişmeyenler:**
+  - dökme kuralı (G35b): nişan, `PourRate = 3`, sığmayan su harcanmaz, sunucu otoriter;
+  - bölge `Required`, %90 eşik, bonus, Leaves;
+  - otomasyon kuralları (yarıçaplı daire doldurma). Görünüşleri de yeni ize uyar.
+- **Teknik yön (G39'da kesinleşir):**
+  - Mantık ızgarası 4 stud'dan **2 stud**'a iner (bölge başına 1.600 hücre). Fırça hücrelere merkezden uzaklıkla azalan şekilde su yazar.
+  - Görünüş hücre değerlerinden yumuşatılmış ve gürültülü bir eşikle çizilir (EditableImage dokusu ya da başka yol). EditableMesh köşe sayısı bütçesi buna izin vermez (5.5.11).
+  - Kayıt biçimi değişir (`Version` artar, eski karo verisi hücrelere taşınır).
+  - Çoğaltma maliyeti artar (buffer ile).
+- **Denge:** 6 stud iz daha ince olduğu için efektif dökme hızı düşer, oyun uzar. G39 ölçer ve raporlar, karar planlamada.
 
 ### 10.7 Kullanıcı kararı: nişanlı dökme (2026-12-12)
 - **Sıra:** G35b, G36'dan önce yapılır. İkisi de kap görsellerine (`HeldItemController`) dokunduğu için aynı anda yapılmaz.
