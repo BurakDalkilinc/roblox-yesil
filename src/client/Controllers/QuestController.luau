@@ -1,6 +1,6 @@
 -- QuestController (G40): görev kartı, günlük görev paneli, kutlama ve hafif yön işareti.
 -- Sadece gösterir: durum sunucunun yazdığı Player attribute'larından okunur (QuestStep, QuestProgress,
--- QuestTarget, QuestDaily, QuestResetAt). İstemci hiçbir istek göndermez.
+-- QuestTarget, QuestDaily, QuestResetAt, G45: QuestShared = ortak görev JSON'u). İstemci hiçbir istek göndermez.
 -- UI: StarterGui/Quests (Studio'da kurulur) > Holder > Card, DailyButton, DailyPanel.
 -- Girdi: Gameplay/Quests (J, gamepad L1) ve DailyButton (fare / dokunma) paneli açar-kapatır.
 
@@ -24,6 +24,7 @@ local BAR_TWEEN = 0.25
 local FLOAT_TIME = 1.1
 local TIMER_STEP = 1 -- sn; "Resets in" güncellemesi
 local GUIDE_STEP = 0.5 -- sn; işaret hedefi ve uzaklık kontrolü
+local ROW_HEIGHT = 0.235 -- günlük satırlar + ortak görev satırı panele sığsın diye (şablon 0.31)
 
 local QuestController = {}
 
@@ -35,6 +36,8 @@ local knownStep: number? = nil -- ilk okumada kutlama yok
 local knownDaily: { [string]: boolean }? = nil -- [Id] = Done (aynı gün)
 local knownReset: number? = nil
 local dailyList = {}
+local togetherRow: Frame? = nil
+local knownShared: { Id: string, Claimed: boolean }? = nil -- G45: önceki ortak görev durumu (kutlama için)
 local guide: BillboardGui? = nil
 local guideTween: Tween? = nil
 
@@ -95,12 +98,12 @@ local function floatReward(anchor: GuiObject, amount: number)
 	end)
 end
 
-local function celebrate(anchor: GuiObject, scale: UIScale?, reward: number)
+local function celebrate(anchor: GuiObject, scale: UIScale?, reward: number, toastKey: string?)
 	if scale and not GuiService.ReducedMotionEnabled then
 		UIAnim.Pop(scale, 0.12)
 	end
 	floatReward(anchor, reward)
-	HUDController:Toast("QuestDone")
+	HUDController:Toast(toastKey or "QuestDone")
 	AudioController.Purchase()
 end
 
@@ -158,6 +161,7 @@ local function renderDaily()
 			row = ui.RowTemplate:Clone()
 			row.Name = "Row" .. i
 			row.LayoutOrder = i
+			row.Size = UDim2.fromScale(1, ROW_HEIGHT)
 			row.Parent = ui.Rows
 			rows[i] = row
 		end
@@ -189,6 +193,56 @@ local function renderDaily()
 	end
 	knownDaily = newKnown
 	knownReset = resetAt
+end
+
+-- ===== Ortak görev (G45) =====
+local function renderShared()
+	local raw = player:GetAttribute("QuestShared")
+	local ok, info = pcall(function()
+		return if type(raw) == "string" and raw ~= "" then HttpService:JSONDecode(raw) else nil
+	end)
+	local def = if ok and type(info) == "table" then QuestsConfig.DailyById[info.Id] else nil
+	if not def then
+		if togetherRow then
+			togetherRow.Visible = false
+		end
+		knownShared = nil
+		return
+	end
+	if not togetherRow then
+		local row = ui.RowTemplate:Clone()
+		row.Name = "TogetherRow"
+		row.LayoutOrder = 100
+		row.Size = UDim2.fromScale(1, ROW_HEIGHT)
+		row.Label.Size = UDim2.fromScale(0.62, row.Label.Size.Y.Scale)
+		-- katkı yapan oyuncu sayısı (Count etiketinin kopyası: aynı stil)
+		local players = row.Count:Clone()
+		players.Name = "Players"
+		players.Position = UDim2.fromScale(0.67, row.Label.Position.Y.Scale)
+		players.Size = UDim2.fromScale(0.28, row.Label.Size.Y.Scale)
+		players.TextXAlignment = Enum.TextXAlignment.Right
+		players.Parent = row
+		row.Parent = ui.Rows
+		togetherRow = row
+	end
+	local row = togetherRow :: Frame
+	row.Visible = true
+	local title = string.gsub(def.Text, " together$", "")
+	row.Label.Text = "Together: " .. title
+	local target = math.max(info.Target or 1, 1)
+	local count = math.clamp(info.Count or 0, 0, target)
+	row.Count.Text = if info.Done then "Done" else fmt(count) .. " / " .. fmt(target)
+	row.Players.Text = if info.Players == 1 then "1 player" else fmt(info.Players or 0) .. " players"
+	local claimed = info.Claimed == true
+	row.Reward.Text = "+" .. fmt(info.Reward or 0)
+	row.Reward.TextTransparency = if claimed then 0.5 else 0
+	UIAnim.Tween(row.Bar.Fill, BAR_TWEEN, { Size = UDim2.fromScale(if info.Done then 1 else count / target, 1) })
+
+	-- Kutlama: aynı görevde ödül yeni verildi
+	if knownShared and knownShared.Id == info.Id and not knownShared.Claimed and claimed then
+		celebrate(if panelOpen then ui.Panel else ui.DailyButton, ui.DailyPop, info.Gain or 0, "TeamQuestDone")
+	end
+	knownShared = { Id = info.Id, Claimed = claimed }
 end
 
 local function setPanelOpen(open: boolean)
@@ -335,9 +389,11 @@ function QuestController:Start()
 	player:GetAttributeChangedSignal("QuestStep"):Connect(onStepChanged)
 	player:GetAttributeChangedSignal("QuestDaily"):Connect(renderDaily)
 	player:GetAttributeChangedSignal("QuestResetAt"):Connect(renderTimer)
+	player:GetAttributeChangedSignal("QuestShared"):Connect(renderShared)
 	renderStory()
 	onStepChanged()
 	renderDaily()
+	renderShared()
 
 	ui.DailyButton.Activated:Connect(function()
 		setPanelOpen(not panelOpen)

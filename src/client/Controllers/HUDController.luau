@@ -61,6 +61,7 @@ local TOAST_TEXT = {
 	TeleportFailed = "Teleport failed. Try again.",
 	-- G40: görevler
 	QuestDone = "Quest complete!",
+	TeamQuestDone = "Team quest complete!", -- G45
 	-- G41: hava
 	RainComing = "Rain is coming!",
 	RainStarted = "It's raining!",

@@ -131,6 +131,14 @@ function SessionService:IsHost(player)
 	return hostUserId ~= nil and player.UserId == hostUserId
 end
 
+-- G45: lobiden birlikte gelen davetli sayısı (reserved sunucuda; yoksa 0). Ortak görev hedefi için.
+function SessionService:GetInvitedCount(): number
+	if session and type(session.Invited) == "table" then
+		return #session.Invited
+	end
+	return 0
+end
+
 function SessionService:IsReserved()
 	return isReserved
 end

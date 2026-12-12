@@ -8,8 +8,12 @@
 --   Story.Step = #Story + 1: zincir bitti.
 -- İstemciye Player attribute'larıyla gider (en çok ~0.5 sn'de bir yazılır):
 --   QuestStep, QuestProgress, QuestTarget (hikaye), QuestDaily (JSON liste), QuestResetAt (sonraki gün sınırı, unix sn).
--- G45 için: günlük tanımında Scope alanı var. "Server" kapsamlı görevler ileride çöldeki herkesin olaylarıyla
--- ortak bir sayaçta ilerleyecek (bkz. onDailyEvent); bu görevde sadece "Player" seçilir.
+-- G45 ortak görev: Scope = "Server" tanımlarından günde 1 tane, ÇÖL kaydında (desert.SharedQuest) durur. Seçim host + gün
+-- tohumlu, hedef kurulurken oyuncu sayısına göre sabitlenir. Çöldeki herkesin olayları tek sayaçta toplanır. Bitince o an
+-- çöldeki herkes ödül alır (Leaves oyuncunun KENDİ kaydına, çarpansız). Katkı yapıp o an çölde olmayan, aynı gün sonradan
+-- aynı çöle girerse ödülünü alır. Oyuncu günde bir ödül alır: kendi kaydındaki Quests.SharedClaimDay ile (başka çölde de
+-- ikinci kez alınamaz). Çöl salt okunursa ortak görev kapalıdır (ilerleme ve ödül yok, arayüzde görünmez).
+-- İstemciye Player attribute'u QuestShared (JSON) ile gider.
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -40,6 +44,7 @@ local StructureService
 local ShopService
 local WaterService
 local PipeService
+local SessionService
 
 local STORY_COUNT = #QuestsConfig.Story
 -- G44: Id -> sıra. G44b: eski zincir sürümlerinin Id kümeleri (bir adım o sürümde yoksa oyuncu için yenidir).
@@ -436,6 +441,266 @@ local function hasDailyEvent(data, eventName: string): boolean
 end
 
 ------------------------------------------------------------------------
+-- Ortak görev (G45)
+------------------------------------------------------------------------
+
+local sharedClean = false -- çöl kaydı bu sunucuda doğrulandı
+local sharedWasActive = false
+local sharedGain: { [Player]: number } = {} -- bu oturumda verilen ödül (istemci kutlaması için)
+local sharedFirstReady: number? = nil -- sunucuda ilk oyuncunun hazır olduğu an (os.clock); yeni görev SettleTime sonra kurulur
+
+local function sharedRecord()
+	local d = DataService:GetDesert()
+	return d and d.SharedQuest or nil
+end
+
+-- Çöl yüklü ve yazılabilir mi? (salt okunur çölde ortak görev kapalı)
+local function sharedActive(): boolean
+	return not previewing and desertLoaded() and DataService:GetDesert() ~= nil and not DataService:IsDesertReadOnly()
+end
+
+local function markSharedDirty()
+	for player in ready do
+		dirty[player] = true
+	end
+end
+
+local function countKeys(t): number
+	local n = 0
+	for _ in t do
+		n += 1
+	end
+	return n
+end
+
+-- Kayıttan gelen ortak görevi doğrular (bozuk alanlar sıfırlanır).
+local function sanitizeShared(rec)
+	if not isFinite(rec.Day) then
+		rec.Day = 0
+	end
+	local def = if type(rec.Id) == "string" then QuestsConfig.DailyById[rec.Id] else nil
+	if not def or def.Scope ~= "Server" or not isFinite(rec.Target) or rec.Target < 1 then
+		rec.Id, rec.Target, rec.Count, rec.Reward = "", 0, 0, 0
+	end
+	if not isFinite(rec.Count) or rec.Count < 0 then
+		rec.Count = 0
+	end
+	rec.Count = math.min(rec.Count, rec.Target)
+	if not isFinite(rec.Reward) or rec.Reward < 0 then
+		rec.Reward = 0
+	end
+	if not isFinite(rec.Players) or rec.Players < 1 then
+		rec.Players = 1
+	end
+	for _, field in { "Claimed", "Contributors" } do
+		local clean = {}
+		if type(rec[field]) == "table" then
+			for k, v in rec[field] do
+				if type(k) == "string" and tonumber(k) ~= nil then
+					if field == "Claimed" and v == true then
+						clean[k] = true
+					elseif field == "Contributors" and isFinite(v) and v > 0 then
+						clean[k] = v
+					end
+				end
+			end
+		end
+		rec[field] = clean
+	end
+end
+
+-- Ortak görev uygunluğu: çöl durumuna bakar (oyuncuya değil).
+local function eligibleShared(name: string?): boolean
+	if name == nil then
+		return true
+	end
+	if name == "OpenZones" then
+		local done, total = zoneCounts(nil)
+		return total - done >= 1
+	end
+	warn("[QuestService] bilinmeyen ortak koşul:", name)
+	return false
+end
+
+-- Yeni günün ortak görevini kurar. Seçim host + gün tohumlu; oyuncu sayısı ve kap bu andaki durumdan alınır.
+local function generateShared(rec, day: number)
+	local players = 0
+	local tier, capacity = 1, ContainersConfig.List[1].Capacity
+	for _, p in Players:GetPlayers() do
+		players += 1
+		local data = DataService:GetData(p)
+		if data then
+			local best = bestContainer(data)
+			if best.Order > tier then
+				tier = best.Order
+			end
+			if best.Capacity > capacity then
+				capacity = best.Capacity
+			end
+		end
+	end
+	-- Lobiden birlikte gelenler sırayla girer: davetli sayısı da hesaba katılır
+	players = math.clamp(math.max(players, SessionService:GetInvitedCount()), 1, QuestsConfig.Shared.MaxPlayers)
+
+	local pool = {}
+	for _, def in QuestsConfig.Daily do
+		if def.Scope == "Server" and eligibleShared(def.Requires) then
+			table.insert(pool, def)
+		end
+	end
+	local host = SessionService:GetHostUserId() or 0
+	local rng = Random.new((math.abs(host) % 1000003) * 100003 + day + 4513)
+	local pick = nil
+	if #pool > 0 then
+		local totalWeight = 0
+		for _, def in pool do
+			totalWeight += def.Weight
+		end
+		local roll = rng:NextNumber() * totalWeight
+		pick = pool[#pool]
+		for _, def in pool do
+			roll -= def.Weight
+			if roll < 0 then
+				pick = def
+				break
+			end
+		end
+	end
+
+	rec.Day = day
+	rec.Claimed = {}
+	rec.Contributors = {}
+	rec.Count = 0
+	rec.Players = players
+	if pick then
+		local shared = QuestsConfig.Shared
+		local raw = QuestsConfig.DailyTarget(pick, capacity, tier, 0) * shared.TargetScale * (1 + shared.PerExtraPlayer * (players - 1))
+		local round = pick.Round or 1
+		rec.Id = pick.Id
+		rec.Target = math.max(1, math.floor(raw / round + 0.5) * round)
+		rec.Reward = math.max(1, math.floor(QuestsConfig.DailyReward(pick, tier) * shared.RewardScale + 0.5))
+	else
+		rec.Id, rec.Target, rec.Reward = "", 0, 0
+	end
+	DataService:MarkDesertDirty()
+	markSharedDirty()
+end
+
+-- Çöl kaydındaki ortak görevi bugüne getirir (gün dönünce yeniler). Çöldeki oyuncu hazırken çağrılır.
+local function ensureShared()
+	if not sharedActive() then
+		return
+	end
+	local rec = sharedRecord()
+	if not rec then
+		return
+	end
+	if not sharedClean then
+		sanitizeShared(rec)
+		sharedClean = true
+	end
+	local day = dayNumber()
+	if rec.Day ~= day and next(ready) ~= nil then
+		-- Sunucunun ilk dakikasında bekle: lobiden birlikte gelenler sırayla girer (oyuncu sayısı kurulurken sabitlenir)
+		local first = sharedFirstReady or os.clock()
+		sharedFirstReady = first
+		if os.clock() - first >= QuestsConfig.Shared.SettleTime then
+			generateShared(rec, day)
+		end
+	end
+end
+
+-- Oyuncunun ödülünü verir (günde bir; çöl kaydında Claimed, oyuncu kaydında SharedClaimDay). Yield yok.
+local function claimShared(player: Player, rec)
+	local key = tostring(player.UserId)
+	local data = DataService:GetData(player)
+	if rec.Claimed[key] or not data then
+		return
+	end
+	rec.Claimed[key] = true
+	DataService:MarkDesertDirty()
+	dirty[player] = true
+	if data.Quests.SharedClaimDay == rec.Day then
+		sharedGain[player] = 0 -- bugün başka çölde zaten aldı
+		return
+	end
+	data.Quests.SharedClaimDay = rec.Day
+	sharedGain[player] = rec.Reward
+	grant(player, "Shared", rec.Id, rec.Reward)
+end
+
+local function completeShared(rec)
+	for player in ready do
+		claimShared(player, rec)
+	end
+	markSharedDirty()
+end
+
+-- Ortak sayaca ekler. credit: katkı yazılan oyuncular. Hedef dolunca ödüller verilir.
+local function sharedAdd(eventName: string, amount: number, credit: { Player })
+	if not sharedActive() then
+		return
+	end
+	ensureShared()
+	local rec = sharedRecord()
+	if not rec or rec.Id == "" or rec.Day ~= dayNumber() or rec.Count >= rec.Target then
+		return
+	end
+	local def = QuestsConfig.DailyById[rec.Id]
+	if not def or def.Event ~= eventName then
+		return
+	end
+	local add = math.min(amount, rec.Target - rec.Count)
+	if add <= 0 then
+		return
+	end
+	rec.Count += add
+	for _, p in credit do
+		local key = tostring(p.UserId)
+		rec.Contributors[key] = (rec.Contributors[key] or 0) + add
+	end
+	DataService:MarkDesertDirty()
+	markSharedDirty()
+	if rec.Count >= rec.Target then
+		completeShared(rec)
+	end
+end
+
+-- Aynı gün sonradan çöle giren katkıcı ödülünü alır.
+local function lateClaimShared(player: Player)
+	local rec = sharedRecord()
+	if
+		sharedActive()
+		and rec
+		and rec.Id ~= ""
+		and rec.Day == dayNumber()
+		and rec.Count >= rec.Target
+		and rec.Contributors[tostring(player.UserId)]
+	then
+		claimShared(player, rec)
+	end
+end
+
+local function sharedJson(player: Player): string
+	local rec = sharedRecord()
+	if not sharedActive() or not rec or rec.Id == "" or rec.Day ~= dayNumber() then
+		return ""
+	end
+	local key = tostring(player.UserId)
+	return HttpService:JSONEncode({
+		Id = rec.Id,
+		Target = rec.Target,
+		Count = math.floor(rec.Count),
+		Reward = rec.Reward,
+		Players = countKeys(rec.Contributors),
+		Mine = math.floor(rec.Contributors[key] or 0),
+		Done = rec.Count >= rec.Target,
+		Claimed = rec.Claimed[key] == true,
+		Gain = sharedGain[player] or 0,
+	})
+end
+
+------------------------------------------------------------------------
 -- Olay girişi
 ------------------------------------------------------------------------
 
@@ -453,6 +718,10 @@ local function onEvent(player: Player, storyName: string?, dailyName: string?, a
 	end
 	if dailyName then
 		dailyEvent(player, data, dailyName, amount, extra)
+		-- G45: bölge bitişi ayrı sayılır (herkese tek sayaç, ZoneCompleted'da)
+		if dailyName ~= "ZoneDone" then
+			sharedAdd(dailyName, amount, { player })
+		end
 	end
 end
 
@@ -499,6 +768,7 @@ local function publish(player: Player)
 		table.insert(list, { Id = e.Id, Target = e.Target, Count = math.floor(e.Count), Reward = e.Reward, Done = e.Done })
 	end
 	setIfChanged(player, "QuestDaily", HttpService:JSONEncode(list))
+	setIfChanged(player, "QuestShared", sharedJson(player)) -- G45
 	setIfChanged(player, "QuestResetAt", (data.Quests.Daily.Day + 1) * QuestsConfig.DayLength - timeOffset)
 end
 
@@ -614,6 +884,12 @@ local function setupPlayer(player: Player, data)
 	ensureDaily(player, data)
 	ready[player] = true
 	rideState[player] = { Pos = nil, Acc = 0 }
+	ensureShared() -- G45
+	lateClaimShared(player)
+	if sharedFirstReady then
+		-- bekleme süresi dolunca görev kurulsun (döngüyü beklemeden)
+		task.delay(math.max(0, QuestsConfig.Shared.SettleTime - (os.clock() - sharedFirstReady)) + 0.1, ensureShared)
+	end
 	evaluateStory(player)
 	publish(player)
 	dirty[player] = nil
@@ -676,6 +952,7 @@ function QuestService:Init()
 	ShopService = require(script.Parent:WaitForChild("ShopService"))
 	WaterService = require(script.Parent:WaitForChild("WaterService"))
 	PipeService = require(script.Parent:WaitForChild("PipeService"))
+	SessionService = require(script.Parent:WaitForChild("SessionService"))
 end
 
 function QuestService:Start()
@@ -692,6 +969,7 @@ function QuestService:Start()
 		ready[player] = nil
 		dirty[player] = nil
 		rideState[player] = nil
+		sharedGain[player] = nil
 	end)
 
 	-- Olaylar (hepsi sunucu kaynaklı)
@@ -721,9 +999,12 @@ function QuestService:Start()
 	PipeService.NetworkChanged:Connect(evaluateAll)
 	ZoneService.ZoneCompleted:Connect(function()
 		-- Bölge bitince o an çöldeki herkes "yardım etti" sayılır (bonus da herkese gider)
+		local present = {}
 		for player in ready do
 			onEvent(player, nil, "ZoneDone", 1)
+			table.insert(present, player)
 		end
+		sharedAdd("ZoneDone", 1, present) -- G45: çöl için bir bölge (katkı: o an çöldekiler)
 		evaluateAll()
 	end)
 
@@ -783,6 +1064,15 @@ function QuestService:Start()
 					ensureDaily(player, data)
 				end
 			end
+			ensureShared() -- G45: gün dönümü
+			for player in ready do
+				lateClaimShared(player) -- görev bitmişken geri dönen katkıcı
+			end
+			local active = sharedActive()
+			if active ~= sharedWasActive then
+				sharedWasActive = active
+				markSharedDirty() -- salt okunur olma / açılma
+			end
 		end
 	end)
 end
@@ -799,6 +1089,8 @@ function QuestService:SetTimeOffset(seconds: number)
 			dirty[player] = true
 		end
 	end
+	ensureShared()
+	markSharedDirty()
 end
 
 function QuestService:IsReady(player: Player): boolean

@@ -14,7 +14,7 @@
 -- SkipIf: oyuncu görev sistemine ilk geldiğinde (eski kayıt) bu koşul doğruysa adım sessizce, ödülsüz atlanır.
 -- Guide: istemcideki hafif işaret: "Oasis" | "Shop" | "Zone" (adımın halkasındaki en yakın bitmemiş bölge).
 --
--- Günlük görevler: Scope = "Player" (G40) | "Server" (G45: çöldeki herkesin toplamıyla ilerler, burada henüz yok).
+-- Günlük görevler: Scope = "Player" (G40) | "Server" (G45: çöldeki herkesin toplamıyla ilerler, çöl kaydında durur, günde 1 tane).
 -- Hedef = Base + PerCapacity x (en iyi kabın kapasitesi) + PerTier x (kap sırası) + PerCamel x (deve seviyesi), Round'a yuvarlanır.
 -- Ödül = (RewardBase + RewardPerTier x kap sırası) x RewardScale.
 
@@ -112,7 +112,21 @@ QuestsConfig.Daily = {
 	{ Id = "ShopBuy", Text = "Buy something in the shop", Scope = "Player", Event = "Buy", Weight = 1, Requires = "CanBuy", Base = 1 },
 	{ Id = "Build", Text = "Place or upgrade a structure", Scope = "Player", Event = "Build", Weight = 1, Requires = "KnowsBuilding", Base = 1 },
 	{ Id = "CanalFill", Text = "Fill up at a canal", Scope = "Player", Event = "CanalFill", Weight = 1, Requires = "HasCanal", Base = 3 },
+	-- G45: ortak görevler (Scope = "Server"). Hedef = DailyTarget x Shared.TargetScale x oyuncu çarpanı, ödül = DailyReward x Shared.RewardScale.
+	{ Id = "TeamPour", Text = "Pour water together", Scope = "Server", Event = "Pour", Weight = 3, Requires = "OpenZones", Base = 10, PerCapacity = 10, Round = 10 },
+	{ Id = "TeamZones", Text = "Green zones together", Scope = "Server", Event = "ZoneDone", Weight = 2, Requires = "OpenZones", Base = 1 },
+	{ Id = "TeamFill", Text = "Fill containers together", Scope = "Server", Event = "Fill", Weight = 2, Requires = "OpenZones", Base = 5, PerTier = 1 },
+	{ Id = "TeamEarn", Text = "Earn Leaves together", Scope = "Server", Event = "Earn", Weight = 2, Base = 30, PerCapacity = 12, Round = 10 },
 } :: { DailyDef }
+
+-- G45: ortak görev ayarları (çöl kaydındaki SharedQuest)
+QuestsConfig.Shared = {
+	TargetScale = 2, -- tek kişilik günlük hedefin katı
+	PerExtraPlayer = 0.6, -- hedef x (1 + bu x (oyuncu sayısı - 1)); oyuncu sayısı görev kurulurken sabitlenir
+	RewardScale = 1.5, -- tek kişilik günlük ödülün katı (herkese aynı)
+	MaxPlayers = 4,
+	SettleTime = 12, -- sn; sunucuda ilk oyuncu hazır olunca görev kurulmadan önce beklenir (birlikte gelenler sırayla girer, oyuncu sayısı sabitlenmeden sayılsın)
+}
 
 -- Yol gösterme işareti (istemci)
 QuestsConfig.Guide = {

@@ -94,7 +94,7 @@ local function playerTemplate()
 		-- G44: Story.Ver = zincir sürümü (eski kayıtta yok -> 1, QuestService taşır), Story.Replay = bu adım numarasına kadar
 		-- eski (zaten yapılmış) adımlar ödülsüz geçilir (0 = yok). G44b: Story.ReplaySkip = o adımların Id'leri
 		-- (QuestService yazar, Replay yoksa nil).
-		Quests = { Story = { Step = 0, Count = 0, Ver = 1, Replay = 0 }, Daily = { Day = 0, List = {} } },
+		Quests = { Story = { Step = 0, Count = 0, Ver = 1, Replay = 0 }, Daily = { Day = 0, List = {} }, SharedClaimDay = 0 }, -- G45: SharedClaimDay = ortak görev ödülünü aldığı son gün (reconcile ekler)
 	}
 end
 
@@ -110,6 +110,9 @@ local function desertTemplate()
 		Structures = {},
 		-- G20: { [Id] = { AX, AZ, BX, BZ, OwnerUserId, Spent } }. Eski kayıtlara reconcile ekler, Version artmaz.
 		Pipes = {},
+		-- G45: ortak günlük görev. { Day, Id, Target, Count, Reward, Players, Claimed = { ["<UserId>"] = true },
+		-- Contributors = { ["<UserId>"] = katkı } }. Id "" = görev yok. Eski kayıtlara reconcile ekler, Version artmaz.
+		SharedQuest = { Day = 0, Id = "", Target = 0, Count = 0, Reward = 0, Players = 1, Claimed = {}, Contributors = {} },
 	}
 end
 
