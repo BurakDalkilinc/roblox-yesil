@@ -711,6 +711,22 @@ Workspace
   - bazı açılarda bölge soluk görünüyor (malzeme yansıması);
   - tamamlanma dalgası sunucu testinde tetiklenmedi, kullanıcı Play'inde görülecek.
 
+### 5.5.36 Görevler (G40'ta kuruldu)
+- `Shared/Config/QuestsConfig`, `QuestService` (sunucu), `QuestController` (istemci). Yeni remote yok.
+- **Hikaye:** 16 sıralı adım. Mevcut oyuncu zaten yaptığı adımları ödülsüz atlar (kullanıcının kaydı adım 10'dan başladı). Bir olayla birkaç adım art arda bitebilir.
+- **Günlük:** her gün 3 görev, oyuncu ve gün bazında tohumlu seçilir, UTC gün dönünce yenilenir. Hedefler kaba ve ilerlemeye göre ölçeklenir (dökme: Spoon 20, Bucket 120, Tank Cart 370 su).
+- "Bölgenin %X'i" görevi yerine iki görev var: "Help turn a zone green" ve "Pour water in different zones".
+- **Ödül:** otomatik verilir, Claim düğmesi yok, iki kez verilmez. Hikaye toplamı 450 Leaves (ilerlemenin ~%3.4), günlüklerle ~%4.5.
+- **Kayıt:** oyuncu kaydına `Quests = { Story = { Step, Count }, Daily = { Day, List } }` eklendi. `reconcile` ile, `Version` 1 kaldı. Gerçek kayıt yedeklendi ve doğrulandı.
+- **G45 için:** günlük görev tanımında `Scope` alanı hazır.
+- **Arayüz:**
+  - sol kenarda görev kartı;
+  - günlük panel: J, L1 ya da Daily düğmesi (Studio nesneleri: `StarterGui/Quests`, `InputContexts/Gameplay/Quests`);
+  - kutlama: "Quest complete!", ses ve "+N";
+  - hedef yönünde küçük yeşil elmas işaret (30 stud'dan yakında gizlenir).
+- **Ölçüm:** sunucu döküm başına ~0.004 ms. Ağ, döken oyuncu başına en çok ~400 B/sn.
+- **Açık (G34):** telefonda görev düğmelerine dokunma gerçek cihazda denenmeli (emülatörde tıklama çalışmadı).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -771,8 +787,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
 | G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı, kayıt v4) |
-| G40 | Görevler: hikaye/ilerleme görevleri + günlük görevler (11.2) | Opus 5.5 | ⏳ sırada |
-| G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | bekliyor |
+| G40 | Görevler: hikaye/ilerleme görevleri + günlük görevler (11.2) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | ⏳ sırada |
 | G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | bekliyor |
 | G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | bekliyor |
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5) | Opus 5.5 | bekliyor |
