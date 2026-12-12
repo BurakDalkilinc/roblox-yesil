@@ -4,6 +4,16 @@
 -- karaktere göre konumlanır (GameConfig.HeldItem: Hand = sağ el, Chest = göğüs önü, Push = önde itilir).
 -- Yerel oyuncu birinci şahısta kendi gövdesini görmez: kabı kameraya bağlı bir görünüm modeliyle (viewmodel)
 -- ekranın sağ altında görür. Kuşbakışında (yerleştirme) eldeki kopyası görünür.
+--
+-- G36 eller (sadece görünüş, yeni remote yok):
+--  * Kap artık HumanoidRootPart'a göre durur (CFG.Containers[..].World, karakter boyuyla ölçekli; kol yetmezse omza
+--    doğru çekilir). Karakterin gerçek kolları IKControl (Position + Pole) ile kaba uzanır: RightGripAttachment -> Grip
+--    (ya da GripR), iki elli kaplarda (Chest, Push) LeftGripAttachment -> GripL. Transform kullanılmaz: R15 bilek
+--    sınırları (koni 30°, bükülme ±10°) el yönünü zorlayınca el kaptan ~0.15-0.35 stud kopuyordu. Pole (kökte, ARMS.Pole)
+--    dirseği dışarı-aşağı-geri kırar. IK her istemcide herkes için kurulur; uzak (ShowDistance) ya da gizli kapta kapalı.
+--  * Birinci şahısta kameraya bağlı ayrı bir kol modeli ("ViewArms"): avatarın kol parçaları, Shirt, BodyColors ve kola
+--    bağlı katmansız aksesuarların kopyası. Duruş iki kemikli analitik IK ile her karede hesaplanır (omuz ekranın altında).
+--    Katmanlı giysi (WrapLayer) bu modele kopyalanmaz.
 -- Player attribute'ları herkese yayınlandığı için aşağıdaki her şey başka oyuncuların kabında da görünür.
 --
 -- G35 cilası (GameConfig.Visuals.Held, hepsi görünüş, oyun kuralına dokunmaz):
@@ -34,6 +44,7 @@ local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local InputController = require(script.Parent:WaitForChild("InputController"))
 local CFG = GameConfig.HeldItem
 local HV = GameConfig.Visuals.Held
+local ARMS = CFG.Arms
 
 local RIG_TAG = "HeldItemRig"
 local BIND_NAME = "G28HeldItems"
@@ -114,6 +125,24 @@ type Entry = {
 	WorldSpout: Attachment?,
 	ViewSpout: Attachment?,
 	Mounted: boolean,
+	-- G36 eller
+	TwoHands: boolean,
+	HandFrameR: CFrame, -- elin tutma çerçevesinin kap (Handle) uzayındaki yeri
+	HandFrameL: CFrame,
+	TargetR: Attachment?, -- dünya kopyasındaki IK hedefleri
+	TargetL: Attachment?,
+	IKR: IKControl?,
+	IKL: IKControl?,
+	IKHandR: BasePart?, -- IK kurulduğu andaki el parçaları (avatar değişirse yeniden kurulur)
+	IKHandL: BasePart?,
+	Poles: { Attachment }, -- kökteki dirsek yönü attachment'ları (sadece bu istemcide)
+	IKOnR: boolean,
+	IKOnL: boolean,
+	-- omzun kök uzayındaki yeri ve kolun omuzdan tutma noktasına uzanma boyu (IK kurulunca ölçülür)
+	ShoulderR: Vector3?,
+	ShoulderL: Vector3?,
+	ReachR: number,
+	ReachL: number,
 }
 
 local HeldItemController = {}
@@ -328,6 +357,7 @@ local function clearModels(entry: Entry)
 	end
 	entry.World, entry.View = nil, nil
 	entry.WorldSpout, entry.ViewSpout = nil, nil
+	entry.TargetR, entry.TargetL = nil, nil
 	entry.WorldRig, entry.ViewRig = nil, nil
 	entry.WorldWater, entry.ViewWater = {}, {}
 	entry.WorldShown, entry.ViewShown = false, false
@@ -372,6 +402,35 @@ local function rebuild(entry: Entry)
 	entry.WorldRig = collectRig(world)
 	local worldSpout = world.PrimaryPart and world.PrimaryPart:FindFirstChild("Spout")
 	entry.WorldSpout = if worldSpout and worldSpout:IsA("Attachment") then worldSpout else nil
+	-- G36: elin kaptaki tutma çerçeveleri ve IK hedefleri
+	entry.TwoHands = cfg.Hold ~= "Hand"
+	local handle = world.PrimaryPart
+	local function gripPos(name: string): Vector3
+		local a = handle and handle:FindFirstChild(name)
+		return if a and a:IsA("Attachment") then a.Position else Vector3.zero
+	end
+	entry.HandFrameR = CFrame.new(gripPos(if entry.TwoHands then "GripR" else "Grip")) * (cfg.HandR or CFrame.identity)
+	entry.HandFrameL = CFrame.new(gripPos("GripL")) * (cfg.HandL or CFrame.identity)
+	if handle then
+		local tr = Instance.new("Attachment")
+		tr.Name = "IKHandR"
+		tr.CFrame = entry.HandFrameR
+		tr.Parent = handle
+		entry.TargetR = tr
+		if entry.TwoHands then
+			local tl = Instance.new("Attachment")
+			tl.Name = "IKHandL"
+			tl.CFrame = entry.HandFrameL
+			tl.Parent = handle
+			entry.TargetL = tl
+		end
+	end
+	if entry.IKR then
+		entry.IKR.Target = entry.TargetR
+	end
+	if entry.IKL then
+		entry.IKL.Target = entry.TargetL
+	end
 	if entry.Owner == player then
 		local view = template:Clone()
 		view.Name = "ViewModel"
@@ -539,6 +598,22 @@ local function addOwner(owner: Instance)
 		WorldSpout = nil,
 		ViewSpout = nil,
 		Mounted = owner:GetAttribute("Mounted") == true,
+		TwoHands = false,
+		HandFrameR = CFrame.identity,
+		HandFrameL = CFrame.identity,
+		TargetR = nil,
+		TargetL = nil,
+		IKR = nil,
+		IKL = nil,
+		IKHandR = nil,
+		IKHandL = nil,
+		Poles = {},
+		IKOnR = false,
+		IKOnL = false,
+		ShoulderR = nil,
+		ShoulderL = nil,
+		ReachR = 0,
+		ReachL = 0,
 	}
 	local water = owner:GetAttribute("Water")
 	entry.LastWater = if type(water) == "number" then water else 0
@@ -574,6 +649,111 @@ local function addOwner(owner: Instance)
 	rebuild(entry)
 end
 
+-- ===================== G36: karakter kollarında IKControl =====================
+
+local function destroyIK(entry: Entry)
+	if entry.IKR then
+		entry.IKR:Destroy()
+	end
+	if entry.IKL then
+		entry.IKL:Destroy()
+	end
+	for _, a in entry.Poles do
+		a:Destroy()
+	end
+	table.clear(entry.Poles)
+	entry.IKR, entry.IKL = nil, nil
+	entry.IKHandR, entry.IKHandL = nil, nil
+	entry.IKOnR, entry.IKOnL = false, false
+end
+
+-- Kolun omuz konumu (kök uzayında) ve omuzdan tutma noktasına toplam boyu. Avatardan avatara değişir.
+local function measureArm(character: Model, root: BasePart, side: string): (Vector3?, number)
+	local upper = character:FindFirstChild(side .. "UpperArm")
+	local lower = character:FindFirstChild(side .. "LowerArm")
+	local hand = character:FindFirstChild(side .. "Hand")
+	if not (upper and lower and hand) then
+		return nil, 0
+	end
+	local sh = upper:FindFirstChild(side .. "ShoulderRigAttachment")
+	local eu = upper:FindFirstChild(side .. "ElbowRigAttachment")
+	local el = lower:FindFirstChild(side .. "ElbowRigAttachment")
+	local wl = lower:FindFirstChild(side .. "WristRigAttachment")
+	local wh = hand:FindFirstChild(side .. "WristRigAttachment")
+	local gr = hand:FindFirstChild(side .. "GripAttachment")
+	if not (sh and eu and el and wl and wh and gr) then
+		return nil, 0
+	end
+	local function pos(a: Instance): Vector3
+		return (a :: Attachment).Position
+	end
+	local reach = (pos(eu) - pos(sh)).Magnitude + (pos(wl) - pos(el)).Magnitude + (pos(gr) - pos(wh)).Magnitude
+	return root.CFrame:PointToObjectSpace((sh :: Attachment).WorldPosition), reach
+end
+
+local function newArmIK(entry: Entry, humanoid: Humanoid, character: Model, side: string, target: Attachment?): (IKControl?, BasePart?)
+	local upper = character:FindFirstChild(side .. "UpperArm")
+	local hand = character:FindFirstChild(side .. "Hand")
+	local root = entry.Root
+	if not (upper and upper:IsA("BasePart") and hand and hand:IsA("BasePart") and root) then
+		return nil, nil -- R6 ya da eksik kol: IK yok
+	end
+	local grip = hand:FindFirstChild(side .. "GripAttachment")
+	local pole = Instance.new("Attachment")
+	pole.Name = "G36Pole" .. side
+	local p = ARMS.Pole * (root.Size.Y / 2)
+	pole.Position = if side == "Right" then p else Vector3.new(-p.X, p.Y, p.Z)
+	pole.Parent = root
+	table.insert(entry.Poles, pole)
+	local ik = Instance.new("IKControl")
+	ik.Name = "G36Arm" .. side
+	ik.Type = Enum.IKControlType.Position
+	ik.ChainRoot = upper
+	ik.EndEffector = if grip and grip:IsA("Attachment") then grip else hand
+	ik.Target = target
+	ik.Pole = pole
+	ik.SmoothTime = ARMS.IKSmooth
+	ik.Enabled = false
+	ik.Parent = humanoid
+	return ik, hand
+end
+
+-- Karakter değişince ya da avatar parçaları yenilenince (ApplyDescription) IK yeniden kurulur.
+local function ensureIK(entry: Entry, character: Model): boolean
+	local ikR, handR = entry.IKR, entry.IKHandR
+	if ikR and ikR.Parent ~= nil and handR and handR.Parent == character then
+		return true
+	end
+	destroyIK(entry)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or not humanoid:FindFirstChildOfClass("Animator") then
+		return false
+	end
+	entry.IKR, entry.IKHandR = newArmIK(entry, humanoid, character, "Right", entry.TargetR)
+	entry.IKL, entry.IKHandL = newArmIK(entry, humanoid, character, "Left", entry.TargetL)
+	local root = entry.Root
+	if root then
+		entry.ShoulderR, entry.ReachR = measureArm(character, root, "Right")
+		entry.ShoulderL, entry.ReachL = measureArm(character, root, "Left")
+	end
+	return entry.IKR ~= nil
+end
+
+local function setIK(entry: Entry, onR: boolean, onL: boolean)
+	if entry.IKOnR ~= onR then
+		entry.IKOnR = onR
+		if entry.IKR then
+			entry.IKR.Enabled = onR
+		end
+	end
+	if entry.IKOnL ~= onL then
+		entry.IKOnL = onL
+		if entry.IKL then
+			entry.IKL.Enabled = onL
+		end
+	end
+end
+
 local function removeOwner(owner: Instance)
 	local entry = entries[owner]
 	if not entry then
@@ -582,6 +762,7 @@ local function removeOwner(owner: Instance)
 	for _, c in entry.Conns do
 		c:Disconnect()
 	end
+	destroyIK(entry)
 	clearModels(entry)
 	entries[owner] = nil
 end
@@ -616,17 +797,31 @@ local function refreshChar(entry: Entry, character: Model, wantHead: boolean)
 	end
 end
 
--- Karakterdeki tutma noktası (Grip'in bağlandığı yer).
-local function anchorCFrame(entry: Entry, hold: string): CFrame?
-	if hold == "Hand" then
-		local hand = entry.Hand
-		if hand then
-			return hand.CFrame * CFrame.new(0, -hand.Size.Y / 2, 0)
-		end
+-- G36: kabın Grip'inin dünyadaki yeri. Kap köke göre durur (konum karakter boyuyla ölçeklenir), kollar IK ile ona uzanır.
+-- (Eski hali el parçasına bağlıydı; el IK ile kaba gittiği için döngü olmasın diye kök kullanılır.)
+local function anchorCFrame(entry: Entry, world: CFrame): CFrame?
+	local root = entry.Root
+	if not root then
 		return nil
 	end
-	local root = entry.Root
-	return if root then root.CFrame else nil
+	local s = root.Size.Y / 2
+	local pos = world.Position * s
+	-- Kol bu kadar uzanamıyorsa kap omza doğru çekilir (kısa kollu ya da iri avatarlarda el kaptan kopmasın)
+	local pull = Vector3.zero
+	local function fit(shoulder: Vector3?, reach: number, frame: CFrame)
+		if shoulder and reach > 0 then
+			local d = pos + world.Rotation * frame.Position - shoulder
+			local over = d.Magnitude - reach * ARMS.ReachFit
+			if over > 0 and over > pull.Magnitude then
+				pull = d.Unit * over
+			end
+		end
+	end
+	fit(entry.ShoulderR, entry.ReachR, entry.HandFrameR)
+	if entry.TwoHands then
+		fit(entry.ShoulderL, entry.ReachL, entry.HandFrameL)
+	end
+	return root.CFrame * CFrame.new(pos - pull) * world.Rotation
 end
 
 local function setShown(model: Model?, shown: boolean, parent: Instance)
@@ -856,9 +1051,317 @@ local function flushMoves(previous: number)
 	end
 end
 
+-- ===================== G36: birinci şahıs kolları (ViewArms) =====================
+-- Kameraya bağlı, Humanoid'li ayrı bir model: avatarın kol parçalarının kopyası + Shirt + BodyColors (giysi Humanoid'li
+-- modelde parçalara giydirilir). Kol boyu ARMS.View.Length'e, kalınlığı avatarın ARMS.View.Thickness katına ölçeklenir
+-- (kol parçalarının uzun ekseni yerel Y; el eşit ölçeklenir). Kol uzun ama ince kalır, omuz ekranın dışında durur. Omuz kameraya göre sabittir (ekranın altında),
+-- el kabın tutma çerçevesine oturur, dirsek iki kemikli analitik IK ile bulunur. Parçalar Anchored, kap ile aynı
+-- BulkMoveTo'da taşınır. Gizlemek için LocalTransparencyModifier kullanılır (model kamerada kalır, giysi yeniden
+-- giydirilmez).
+
+type ArmExtra = { Part: BasePart, Attach: BasePart, Rel: CFrame }
+type ArmSide = {
+	Upper: BasePart,
+	Lower: BasePart,
+	Hand: BasePart,
+	Shoulder: Vector3, -- üst kol uzayında omuz eklemi
+	ElbowL: Vector3, -- alt kol uzayında dirsek
+	WristH: Vector3, -- el uzayında bilek
+	UInv: CFrame, -- üst kolun yerel eksen tabanının tersi
+	LInv: CFrame,
+	GripInv: CFrame, -- el uzayındaki tutma çerçevesinin tersi
+	A: number, -- üst kol boyu (omuz-dirsek)
+	B: number, -- alt kol boyu (dirsek-bilek)
+	Extras: { ArmExtra },
+	Parts: { BasePart },
+	Hidden: boolean,
+}
+
+local AV = ARMS.View
+local FRONT = Vector3.new(0, 0, -1)
+local ARM_APPEARANCE = { Accessory = true, Shirt = true, BodyColors = true, MeshPart = true, Part = true }
+
+local viewArms: { Model: Model, R: ArmSide?, L: ArmSide? }? = nil
+local armsChar: Model? = nil -- kol modelinin kurulduğu karakter (kurulamasa da)
+local armsDirtyAt = 0 -- > 0: bu zamandan sonra kol modeli yeniden kurulur
+local armsConns: { RBXScriptConnection } = {}
+local armsWanted = false
+
+-- y ekseni ve r referansından (y'ye dik izdüşümü Z olur) dönüş tabanı.
+local function basis(y: Vector3, r: Vector3): CFrame
+	local z = r - y * r:Dot(y)
+	if z.Magnitude < 1e-4 then
+		z = (if math.abs(y.X) < 0.9 then Vector3.xAxis else Vector3.zAxis):Cross(y)
+	end
+	z = z.Unit
+	return CFrame.fromMatrix(Vector3.zero, y:Cross(z), y, z)
+end
+
+local function setSideHidden(side: ArmSide?, hidden: boolean)
+	if side and side.Hidden ~= hidden then
+		side.Hidden = hidden
+		local m = if hidden then 1 else 0
+		for _, p in side.Parts do
+			p.LocalTransparencyModifier = m
+		end
+	end
+end
+
+local function hideViewArms()
+	if viewArms then
+		setSideHidden(viewArms.R, true)
+		setSideHidden(viewArms.L, true)
+	end
+end
+
+local function attPos(part: Instance, name: string): Vector3?
+	local a = part:FindFirstChild(name)
+	return if a and a:IsA("Attachment") then a.Position else nil
+end
+
+-- Görsel kopya: fizik ve eklemler atılır, boyut k (eksen başına) ile ölçeklenir.
+local function cloneVisual(src: BasePart, k: Vector3, parent: Instance): BasePart
+	local p = src:Clone()
+	for _, d in p:GetChildren() do
+		if d:IsA("DataModelMesh") then
+			local mesh: any = d
+			mesh.Scale *= k
+		elseif not (d:IsA("SurfaceAppearance") or d:IsA("Decal")) then
+			d:Destroy()
+		end
+	end
+	p.Size = src.Size * k
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Massless = true
+	p.LocalTransparencyModifier = 1
+	p.Parent = parent
+	return p
+end
+
+local function armLengths(character: Model, side: string): number?
+	local upper = character:FindFirstChild(side .. "UpperArm")
+	local lower = character:FindFirstChild(side .. "LowerArm")
+	if not upper or not lower then
+		return nil
+	end
+	local sh = attPos(upper, side .. "ShoulderRigAttachment")
+	local eu = attPos(upper, side .. "ElbowRigAttachment")
+	local el = attPos(lower, side .. "ElbowRigAttachment")
+	local wl = attPos(lower, side .. "WristRigAttachment")
+	if not (sh and eu and el and wl) then
+		return nil
+	end
+	return (eu - sh).Magnitude + (wl - el).Magnitude
+end
+
+local function buildSide(character: Model, model: Model, side: string, kLen: number, kThick: number): ArmSide?
+	local upper = character:FindFirstChild(side .. "UpperArm")
+	local lower = character:FindFirstChild(side .. "LowerArm")
+	local hand = character:FindFirstChild(side .. "Hand")
+	if not (upper and upper:IsA("BasePart") and lower and lower:IsA("BasePart") and hand and hand:IsA("BasePart")) then
+		return nil
+	end
+	local sh = attPos(upper, side .. "ShoulderRigAttachment")
+	local eu = attPos(upper, side .. "ElbowRigAttachment")
+	local el = attPos(lower, side .. "ElbowRigAttachment")
+	local wl = attPos(lower, side .. "WristRigAttachment")
+	local wh = attPos(hand, side .. "WristRigAttachment")
+	if not (sh and eu and el and wl and wh) then
+		return nil
+	end
+	local gripA = hand:FindFirstChild(side .. "GripAttachment")
+	local grip = if gripA and gripA:IsA("Attachment")
+		then gripA.CFrame
+		else CFrame.new(0, -hand.Size.Y / 2, 0) * CFrame.Angles(-math.pi / 2, 0, 0)
+	local kArm = Vector3.new(kThick, kLen, kThick) -- kol parçaları: boy Y'de
+	local kHand = Vector3.one * kThick
+	sh, eu, el, wl, wh = sh * kArm, eu * kArm, el * kArm, wl * kArm, wh * kHand
+	local cu = cloneVisual(upper, kArm, model)
+	local cl = cloneVisual(lower, kArm, model)
+	local ch = cloneVisual(hand, kHand, model)
+	local result: ArmSide = {
+		Upper = cu,
+		Lower = cl,
+		Hand = ch,
+		Shoulder = sh,
+		ElbowL = el,
+		WristH = wh,
+		UInv = basis((eu - sh).Unit, FRONT):Inverse(),
+		LInv = basis((wl - el).Unit, FRONT):Inverse(),
+		GripInv = (CFrame.new(grip.Position * kThick) * grip.Rotation):Inverse(),
+		A = (eu - sh).Magnitude,
+		B = (wl - el).Magnitude,
+		Extras = {},
+		Parts = { cu, cl, ch },
+		Hidden = true,
+	}
+	-- Kola bağlı katmansız aksesuarlar (saat, kolluk...). Katmanlı giysi (WrapLayer) kopyalanmaz.
+	local map = { [upper] = cu, [lower] = cl, [hand] = ch }
+	local kOf = { [upper] = kArm, [lower] = kArm, [hand] = kHand }
+	for _, acc in character:GetChildren() do
+		if not acc:IsA("Accessory") then
+			continue
+		end
+		local handle = acc:FindFirstChild("Handle")
+		if not handle or not handle:IsA("BasePart") or handle:FindFirstChildOfClass("WrapLayer") then
+			continue
+		end
+		local weld = handle:FindFirstChildWhichIsA("JointInstance")
+		local body = weld and ((weld :: any).Part1 or (weld :: any).Part0)
+		if body == handle then
+			body = (weld :: any).Part0
+		end
+		local attach = body and map[body]
+		if attach then
+			local rel = body.CFrame:ToObjectSpace(handle.CFrame)
+			local copy = cloneVisual(handle, kHand, model)
+			table.insert(result.Extras, { Part = copy, Attach = attach, Rel = CFrame.new(rel.Position * kOf[body]) * rel.Rotation })
+			table.insert(result.Parts, copy)
+		end
+	end
+	return result
+end
+
+local function buildViewArms(character: Model)
+	if viewArms then
+		viewArms.Model:Destroy()
+		viewArms = nil
+	end
+	local len = armLengths(character, "Right") or armLengths(character, "Left")
+	if not len or len < 1e-3 then
+		return
+	end
+	local kLen = math.clamp(AV.Length / len, 0.3, 4)
+	local model = Instance.new("Model")
+	model.Name = "ViewArms"
+	local hum = Instance.new("Humanoid")
+	hum.RigType = Enum.HumanoidRigType.R15 -- R6 (varsayılan) olunca Shirt R15 kol parçalarına giydirilmez
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.RequiresNeck = false
+	hum.BreakJointsOnDeath = false
+	hum.EvaluateStateMachine = false
+	hum.Parent = model
+	local r = buildSide(character, model, "Right", kLen, AV.Thickness)
+	local l = buildSide(character, model, "Left", kLen, AV.Thickness)
+	-- Giysi parçalardan sonra eklenir (önce eklenince kola giydirilmiyor)
+	for _, d in character:GetChildren() do
+		if d:IsA("Shirt") or d:IsA("BodyColors") then
+			d:Clone().Parent = model
+		end
+	end
+	model.Parent = workspace.CurrentCamera
+	viewArms = { Model = model, R = r, L = l }
+end
+
+local function markArmsDirty()
+	armsDirtyAt = os.clock() + AV.AppearanceDelay
+end
+
+-- Avatar görünüşü değişince (yükleme, ApplyDescription, kıyafet) kol modeli yeniden kurulur.
+local function watchArmsCharacter(character: Model)
+	for _, c in armsConns do
+		c:Disconnect()
+	end
+	table.clear(armsConns)
+	local function onChild(child: Instance)
+		if ARM_APPEARANCE[child.ClassName] then
+			markArmsDirty()
+		end
+	end
+	table.insert(armsConns, character.ChildAdded:Connect(onChild))
+	table.insert(armsConns, character.ChildRemoved:Connect(onChild))
+	local colors = character:FindFirstChildOfClass("BodyColors")
+	if colors then
+		table.insert(armsConns, colors.Changed:Connect(markArmsDirty))
+	end
+end
+
+-- Bir kolu yerleştirir: el tutma çerçevesine (target), dirsek kutup (pole) yönüne. Omuz gerekirse hedefe doğru kayar.
+local function poseSide(side: ArmSide, shoulderW: Vector3, target: CFrame, poleW: Vector3)
+	local handCF = target * side.GripInv
+	local wrist = handCF * side.WristH
+	local a, b = side.A, side.B
+	local s = shoulderW
+	local d = wrist - s
+	local dist = d.Magnitude
+	local maxR = (a + b) * AV.Reach
+	local minR = math.abs(a - b) + 0.1 * (a + b)
+	if dist > maxR then
+		s = wrist - d.Unit * maxR
+		dist = maxR
+	elseif dist < minR then
+		local dirBack = if dist > 1e-4 then d.Unit else handCF.UpVector
+		s = wrist - dirBack * minR
+		dist = minR
+	end
+	local dir = (wrist - s) / dist
+	local cosA = math.clamp((a * a + dist * dist - b * b) / (2 * a * dist), -1, 1)
+	local sinA = math.sqrt(1 - cosA * cosA)
+	local perp = poleW - dir * poleW:Dot(dir)
+	if perp.Magnitude < 1e-4 then
+		perp = handCF.RightVector
+	end
+	perp = perp.Unit
+	local elbow = s + dir * (a * cosA) + perp * (a * sinA)
+	local upAxis = (elbow - s).Unit
+	local fore = wrist - elbow
+	-- üst kolun önü (-Z) ön kola bakar (dirsek öne kırılır); düz kolda kutbun tersi
+	local upRot = basis(upAxis, fore - perp * 1e-3) * side.UInv
+	local upperCF = CFrame.new(s - upRot:VectorToWorldSpace(side.Shoulder)) * upRot
+	-- alt kolun önü elin önüyle aynı yöne (bilek bükülmesi az olsun)
+	local loRot = basis(fore.Unit, handCF.LookVector) * side.LInv
+	local lowerCF = CFrame.new(elbow - loRot:VectorToWorldSpace(side.ElbowL)) * loRot
+	local n = moveCount
+	n += 1
+	movePartsList[n], moveCFrames[n] = side.Upper, upperCF
+	n += 1
+	movePartsList[n], moveCFrames[n] = side.Lower, lowerCF
+	n += 1
+	movePartsList[n], moveCFrames[n] = side.Hand, handCF
+	for _, e in side.Extras do
+		local base = if e.Attach == side.Upper then upperCF elseif e.Attach == side.Lower then lowerCF else handCF
+		n += 1
+		movePartsList[n], moveCFrames[n] = e.Part, base * e.Rel
+	end
+	moveCount = n
+end
+
+local function poseViewArms(camCF: CFrame, pivot: CFrame, entry: Entry, character: Model, now: number)
+	if armsChar ~= character or (armsDirtyAt > 0 and now >= armsDirtyAt) then
+		if armsChar ~= character then
+			watchArmsCharacter(character)
+		end
+		armsChar = character
+		armsDirtyAt = 0
+		buildViewArms(character)
+	end
+	local arms = viewArms
+	if not arms then
+		return
+	end
+	local scale = entry.Scale
+	local fr, fl = entry.HandFrameR, entry.HandFrameL
+	local r, l = arms.R, arms.L
+	if r then
+		poseSide(r, camCF * AV.ShoulderR, pivot * CFrame.new(fr.Position * scale) * fr.Rotation, camCF:VectorToWorldSpace(AV.PoleR))
+		setSideHidden(r, false)
+	end
+	if l and entry.TwoHands then
+		poseSide(l, camCF * AV.ShoulderL, pivot * CFrame.new(fl.Position * scale) * fl.Rotation, camCF:VectorToWorldSpace(AV.PoleL))
+		setSideHidden(l, false)
+	else
+		setSideHidden(l, true)
+	end
+end
+
 local profileTotal, profileFrames, profileSince = 0, 0, 0
 local profiling = false
-local pSim, pMove, pFx = 0, 0, 0
+local pSim, pMove, pFx, pArm = 0, 0, 0, 0
 local stepInner
 
 -- Teşhis: workspace.HeldItems'a Profile = true yazılınca kare başına ortalama ms "Prof_Step" olarak yayınlanır.
@@ -878,8 +1381,9 @@ local function step(dt: number)
 		worldFolder:SetAttribute("Prof_Sim", pSim / profileFrames * 1000)
 		worldFolder:SetAttribute("Prof_Move", pMove / profileFrames * 1000)
 		worldFolder:SetAttribute("Prof_Fx", pFx / profileFrames * 1000)
+		worldFolder:SetAttribute("Prof_Arm", pArm / profileFrames * 1000)
 		profileTotal, profileFrames, profileSince = 0, 0, 0
-		pSim, pMove, pFx = 0, 0, 0
+		pSim, pMove, pFx, pArm = 0, 0, 0, 0
 	end
 end
 
@@ -898,6 +1402,7 @@ stepInner = function(dt: number)
 	K.Dip = 1 - math.exp(-dt * HV.Dip.Smooth)
 	local previousMoves = moveCount
 	moveCount = 0
+	armsWanted = false
 	for owner, entry in entries do
 		local cfg = entry.Id and CFG.Containers[entry.Id]
 		local character = getCharacter(owner)
@@ -910,11 +1415,12 @@ stepInner = function(dt: number)
 				setShown(entry.View, false, camera)
 				entry.ViewShown = false
 			end
+			setIK(entry, false, false)
 			continue
 		end
 		local isLocal = owner == player
 		refreshChar(entry, character, isLocal)
-		local anchor = anchorCFrame(entry, cfg.Hold)
+		local anchor = anchorCFrame(entry, cfg.World)
 
 		-- Yerel oyuncu birinci şahısta: görünüm modeli
 		local firstPerson = false
@@ -935,6 +1441,12 @@ stepInner = function(dt: number)
 		if showWorld ~= entry.WorldShown then
 			setShown(entry.World, showWorld, worldFolder)
 			entry.WorldShown = showWorld
+		end
+		-- G36: gerçek kollar sadece dünya kopyası görünürken kaba uzanır (birinci şahısta kendi gövden gizli)
+		local ikOn = showWorld and ARMS.Enabled and ensureIK(entry, character)
+		setIK(entry, ikOn, ikOn and entry.TwoHands)
+		if isLocal then
+			armsWanted = firstPerson and entry.View ~= nil and ARMS.Enabled
 		end
 		if not (firstPerson or showWorld) then
 			continue
@@ -966,13 +1478,20 @@ stepInner = function(dt: number)
 				view:PivotTo(pivot)
 			end
 			updateWater(entry.ViewWater, pivot, entry.Level, scale, false)
+			if armsWanted then
+				local tArm = if profiling then os.clock() else 0
+				poseViewArms(camCF, pivot, entry, character, now)
+				if profiling then
+					pArm += os.clock() - tArm
+				end
+			end
 		elseif showWorld then
 			local world = entry.World :: Model
 			if entry.WorldScale ~= scale then
 				entry.WorldScale = scale
 				world:ScaleTo(scale)
 			end
-			local pivot = (anchor :: CFrame) * cfg.World * motion
+			local pivot = (anchor :: CFrame) * motion
 			if scale == 1 and entry.WorldRig then
 				queueRig(entry.WorldRig, pivot)
 			else
@@ -989,6 +1508,9 @@ stepInner = function(dt: number)
 			pMove += tC - tB
 			pFx += os.clock() - tC
 		end
+	end
+	if not armsWanted then
+		hideViewArms()
 	end
 	local tF = if profiling then os.clock() else 0
 	flushMoves(previousMoves)
@@ -1018,6 +1540,7 @@ function HeldItemController:Start()
 	end
 	CollectionService:GetInstanceAddedSignal(RIG_TAG):Connect(addOwner)
 	CollectionService:GetInstanceRemovedSignal(RIG_TAG):Connect(removeOwner)
+	player.CharacterAppearanceLoaded:Connect(markArmsDirty)
 	RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Camera.Value + 2, step)
 end
 

@@ -320,25 +320,47 @@ local GameConfig = {
 	},
 
 	-- G28: elde kap modelleri (istemci). Modeller ReplicatedStorage/Assets/Containers/<ContainerId>.
-	-- Her modelde Handle parçası, Grip (tutma) ve Spout (ağız) attachment'ları var.
-	-- Hold: "Hand" sağ elde, "Chest" iki elle göğüs önünde, "Push" önde itilir (HumanoidRootPart'a göre).
-	-- World: üçüncü şahısta Grip'in eldeki / kökteki konumu. View: birinci şahısta Grip'in kameraya göre konumu.
+	-- Her modelde Handle parçası, Grip (tutma) ve Spout (ağız) attachment'ları var. Barrel ve TankCart'ta ayrıca GripL / GripR.
+	-- Hold: "Hand" sağ elde, "Chest" iki elle göğüs önünde, "Push" önde itilir.
+	-- World (G36): üçüncü şahısta Grip'in HumanoidRootPart'a göre yeri (konum karakter boyuyla ölçeklenir). Kollar IKControl
+	-- ile kaba uzanır. View: birinci şahısta Grip'in kameraya göre konumu.
+	-- HandR / HandL (G36): elin tutma çerçevesi (RightGripAttachment / LeftGripAttachment), Grip'e (iki elde GripR / GripL)
+	-- göre. Konum kısmı her yerde, dönüş kısmı birinci şahıs kolunda kullanılır (çerçevenin "bakış"ı parmak yönü,
+	-- "yukarı"sı elin önü). Gerçek kollarda el yönünü IK çözer (bilek sınırları).
 	HeldItem = {
-		ShowDistance = 150, -- stud; kameraya bundan uzak karakterlerin kabı güncellenmez (gizlenir)
+		ShowDistance = 150, -- stud; kameraya bundan uzak karakterlerin kabı güncellenmez (gizlenir), kol IK'sı kapanır
 		TiltAngle = 60, -- derece; dökerken kabın öne eğilmesi (kabın kendi TiltAngle'ı varsa o geçerli)
 		TiltIn = 0.12, -- sn; eğilme
 		-- G35b: kap, Pouring sürdükçe eğik kalır (Water azalmasına değil, dökme durumuna bağlı).
 		TiltOut = 0.25, -- sn; düzelme
 		-- Yürürken sallanma G35'te Visuals.Held.Walk'a taşındı.
 		Containers = {
-			Spoon = { Hold = "Hand", World = CFrame.new(0, -0.15, 0), View = CFrame.new(1.3, -0.9, -2.0) * CFrame.Angles(0, math.rad(20), 0) },
-			Cup = { Hold = "Hand", World = CFrame.new(0, -0.15, 0), View = CFrame.new(1.35, -1.1, -2.2) * CFrame.Angles(0, math.rad(20), 0) },
-			Bottle = { Hold = "Hand", World = CFrame.new(0, -0.2, 0), View = CFrame.new(1.35, -1.25, -2.3) * CFrame.Angles(0, math.rad(20), 0) },
-			Bucket = { Hold = "Hand", World = CFrame.new(0, -0.1, 0), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(25), 0), TiltAngle = 45 },
-			WateringCan = { Hold = "Hand", World = CFrame.new(0, -0.1, 0), View = CFrame.new(1.45, -0.6, -2.7) * CFrame.Angles(0, math.rad(70), 0), TiltAngle = 40 },
-			Jerrycan = { Hold = "Hand", World = CFrame.new(0, -0.1, 0), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(40), 0), TiltAngle = 45 },
-			Barrel = { Hold = "Chest", World = CFrame.new(0, 0.1, -0.7), View = CFrame.new(0.9, -0.95, -1.2), TiltAngle = 40 },
-			TankCart = { Hold = "Push", World = CFrame.new(0, -0.6, -1.1), View = CFrame.new(0, -0.55, -1.4), TiltAngle = 18 },
+			Spoon = { Hold = "Hand", World = CFrame.new(0.75, -0.3, -0.95), View = CFrame.new(1.3, -0.9, -2.0) * CFrame.Angles(0, math.rad(20), 0), HandR = CFrame.identity },
+			Cup = { Hold = "Hand", World = CFrame.new(0.75, -0.35, -0.95), View = CFrame.new(1.35, -1.1, -2.2) * CFrame.Angles(0, math.rad(20), 0), HandR = CFrame.identity },
+			Bottle = { Hold = "Hand", World = CFrame.new(0.75, -0.4, -0.95), View = CFrame.new(1.35, -1.25, -2.3) * CFrame.Angles(0, math.rad(20), 0), HandR = CFrame.identity },
+			Bucket = { Hold = "Hand", World = CFrame.new(1.05, -0.65, -0.4), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(25), 0), TiltAngle = 45, HandR = CFrame.Angles(math.rad(-90), 0, 0) },
+			WateringCan = { Hold = "Hand", World = CFrame.new(1.05, -0.65, -0.4), View = CFrame.new(1.45, -0.6, -2.7) * CFrame.Angles(0, math.rad(70), 0), TiltAngle = 40, HandR = CFrame.Angles(math.rad(-90), 0, 0) },
+			Jerrycan = { Hold = "Hand", World = CFrame.new(1.05, -0.65, -0.4), View = CFrame.new(1.5, -0.55, -2.8) * CFrame.Angles(0, math.rad(40), 0), TiltAngle = 45, HandR = CFrame.Angles(math.rad(-90), 0, 0) },
+			Barrel = { Hold = "Chest", World = CFrame.new(0, 0.15, -0.55), View = CFrame.new(0, -1.0, -1.1), TiltAngle = 40, HandR = CFrame.new(0.15, 0.3, 0), HandL = CFrame.new(-0.15, 0.3, 0) },
+			TankCart = { Hold = "Push", World = CFrame.new(0, -0.45, -0.9), View = CFrame.new(0, -0.55, -1.4), TiltAngle = 18, HandR = CFrame.Angles(0, 0, math.rad(90)), HandL = CFrame.Angles(0, 0, math.rad(-90)) },
+		},
+		-- G36: eller. Başkalarında (ve kuşbakışında kendinde) karakterin gerçek kolları IKControl ile kaba uzanır.
+		-- Birinci şahısta kameraya bağlı ayrı bir kol modeli (avatarın kol parçaları, Shirt ve BodyColors kopyası) kabı tutar.
+		Arms = {
+			Enabled = true,
+			IKSmooth = 0, -- sn; IKControl.SmoothTime (0: kap sallanırken el kaptan kaçmaz)
+			Pole = Vector3.new(1.6, -2.0, 0.8), -- kök uzayında sağ dirseğin kırıldığı yön (sol için X ters; boyla ölçekli)
+			ReachFit = 0.9, -- kabın tutma noktası omuzdan kol boyunun bu oranından uzaksa kap omza doğru çekilir
+			View = {
+				Length = 2.4, -- stud; birinci şahıs kolunda omuz-bilek boyu (kol bu boya uzar, omuz ekranın dışında kalsın)
+				Thickness = 0.55, -- kol kalınlığı ve el boyu, avatarınkinin katı (ekranı kapatmasın)
+				ShoulderR = Vector3.new(1.6, -1.9, -0.5), -- kameraya göre omuz (ekranın altında, görünmez)
+				ShoulderL = Vector3.new(-1.6, -1.9, -0.5),
+				PoleR = Vector3.new(1, -1, 0.5), -- dirsek bu yöne kırılır (kameraya göre)
+				PoleL = Vector3.new(-1, -1, 0.5),
+				Reach = 0.97, -- kol boyunun bu oranından uzak hedefte omuz hedefe doğru kayar (kol gerilmez, el kaptan kopmaz)
+				AppearanceDelay = 0.5, -- sn; avatar görünüşü değişince kol modeli bu kadar sonra yeniden kurulur
+			},
 		},
 	},
 
