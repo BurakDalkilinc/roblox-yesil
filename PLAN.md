@@ -818,6 +818,28 @@ Workspace
   - kanal boru ucuna yakın konunca boru çekmeden bağlı sayılıyor (G20'den gelen kural);
   - iki oyunculu hortum görünüşü test edilmedi (G34).
 
+### 5.5.41 Halka 6–7 (G44b'de kuruldu)
+- **Bölgeler:** **112 bölge**: halka 6 = Zone 61–84, halka 7 = Zone 85–112. `ZonesConfig` bölgeleri kuralla üretir (halka 2–5'i de birebir verir, eski Id'ler aynı).
+  - `ZonesConfig.RingRequired`: halka 1–5 150, halka 6 200, halka 7 250. Bonus `CompletionBonusRatio` ile (80, 100).
+- **Studio nesneleri:**
+  - `Zone_61..112` (Zone_60 kopyası);
+  - `Ground/Sand` 1400×1400;
+  - `Ground/Dunes` en çok 132 stud, `Map/Scenery` 19 tepe en çok 159 stud dışarı itildi.
+- **Kayıt:** `reconcile` ile 112 bölge, çöl `Version` 4 kaldı. En kötü ~255–260 KB (sınırın ~%6'sı).
+- **Bağlı sistemler:**
+  - `PlantSets[6]`, `[7]`; hayvanlar yeni halkalarda.
+  - Otomasyon tüm yeni bölgelerde çalışır. Halka 7 merkezine 17 boru parçası (1.080 Leaves), `MaxPipes` 150 yeterli.
+  - Görevler: "Green the whole desert" 112 bölge, tur 7 halka, zincire halka 6 ve 7 adımları. Zincir `Story.Ver = 3`.
+  - `Story.ReplaySkip`: ödülü alınmış adımlar. G44 kuralının ikinci taşımada ödülü iki kez verme açığını kapatır.
+  - Fırtına aşınması karelere bölündü (`ZonesPerFrame = 8`), en kötü kare 11 → 2.3 ms.
+- **Hortum UI:** `Replay`'de görev kartı ödül göstermez, hortum takılıyken alt panelde "Hose" yazar.
+- **Ölçüm:**
+  - istemci kodu ~1.1 ms/kare (telefon görünümü 1.5 ms);
+  - girişte bölge verisi ~19.5 KB (en kötü ~250 KB);
+  - pasif gelir oyun sonunda 2.24 Leaves/sn.
+- **Denge (hesap, ölçüm değil):** yeni halkalar ~100–115 dk ekler, toplam ~4.1–4.6 saat. Halka 7 uzun gelirse yayından **önce** `RingRequired[7]` 225'e indirilebilir (sonra düşürmek istenmiyor).
+- **Açık (G34):** gerçek telefonda FPS. Studio'da kare 19–25 ms dalgalanıyor, ölçüme göre yük Studio'dan geliyor.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -883,8 +905,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ✅ bitti (kullanıcı onayladı; fiyat önerisi kararda) |
-| G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ⏳ sırada |
-| G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
+| G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | ⏳ sırada |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
