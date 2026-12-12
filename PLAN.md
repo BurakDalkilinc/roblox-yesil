@@ -247,7 +247,7 @@ Workspace
 - **Tamamlanma:** hedef `ZonesConfig.GetTarget(Required)` = `ceil(Required × CompletionThreshold)` (kayan nokta payıyla). Kabul edilen su hedefi aşamaz. Tamamlanınca tüm karolar dolu sayılır, `TilesK` attribute'ları silinir, kayıttaki `Tiles` boşalır. Tabela ve HUD `Progress / hedef` gösterir.
 - **`AddWater(zone, flow, waterAvail, player, position)`** → `(charged, poured, point, reason)` (G35b; eski imza ve 5.5.10 tarihçedir, bkz. 5.5.31).
 - **Yayın:** bölge 5x5'lik 16 parçaya bölünür (`ZoneTileChunkSize`). Her parça bir string attribute'tur (`Tiles1..16`), karo başına 1 karakter, 64 seviye (0 kuru, 1–62 kısmi, 63 dolu). Kuru parça nil. Sıra: `PourPoint` → değişen parçalar → `Progress`. Döküm başına ~70–600 B. Yeni Remote yok.
-- **Kayıt:** `Zones[id] = { Progress, Completed, Tiles }`. `Tiles` karo başına 2 karakter base64url (4.096 seviye, 800 karakter), tamamlanmış veya boş bölgede `""`. En kötü durumda çöl kaydı ~10 KB.
+- **Kayıt:** `Zones[id] = { Progress, Completed, Tiles }`. `Tiles` karo başına 2 karakter base64url (4.096 seviye, 800 karakter), tamamlanmış veya boş bölgede `""`. En kötü durumda çöl kaydı ~10 KB. **G39'dan beri 2 stud hücre ve `CellCodec`, çöl `Version 4` (5.5.35).**
 - **Normalize** (yükleme, göç, `Required` değişimi): fazla su en az dolu karolardan geri alınır (leke kenardan küçülür). Eksik su önce kısmi karolara, sonra ıslak karolara en yakın kuru karolara gider (leke büyür). Hiç ıslak karo yoksa bölge merkezinden dışa doğru (v1 göçü). `Progress` hedefe kısılır, hedefe ulaşan bölge **bonussuz** tamamlanır. Bu yüzden `Required` değerleri yayından önce sabitlenmelidir (G13).
 - **İstemci:** renk karonun seviyesinden gelir: kum → `WetSandColor` (en az `WetSandMinBlend`) → karonun sabit çimen tonu. Döküm dalgası `PourPoint`'ten (`TileWaveSpeed`, en fazla `PourWaveTime`), tamamlanma dalgası `CompleteWaveTime`. İlk çizim ve kayıt yükleme animasyonsuz (`PourPoint` nil).
 - Performans (Studio): döküm başına sunucu ~0.3 ms (en kötü 0.8 ms).
@@ -290,7 +290,7 @@ Workspace
 - Açık: %90'a yakın dağınık kuru karoları oyuncunun bulabilmesi gerçek oyunda gözle kontrol edilmeli (testte sunucu tarafında simüle edildi). Gerekirse sonra kuru bölgeleri gösteren ipucu.
 
 ### 5.5.11 Low-poly zemin (G15'te kuruldu)
-- Karo parçaları (4.800) haritadan kalktı. Karo merkezi `ZonesConfig.GetTileCenter(def, index)` ile hesaplanır, sunucu ve istemci aynısını kullanır. Eski parça merkezleriyle birebir aynı. Oyuncu `Ground/Sand` üstünde yürür.
+- **(G39'da değişti: bölge başına opak MeshPart ve EditableImage dokusu, bkz. 5.5.35.)** Karo parçaları (4.800) haritadan kalktı. Karo merkezi `ZonesConfig.GetTileCenter(def, index)` ile hesaplanır, sunucu ve istemci aynısını kullanır. Eski parça merkezleriyle birebir aynı. Oyuncu `Ground/Sand` üstünde yürür.
 - İstemci tüm bölgeleri **tek bir ortak EditableMesh**'te çizer (`workspace/ZoneGround/Ground1`, çarpışmasız). Bölge başına mesh denenmedi, çünkü istemcinin editable bütçesi mesh **sayısına** göre doluyor (~8 mesh). Mesh başına üçgen sınırı 20.000: 24 bölge = 19.200 üçgen, sığıyor. 25. bölgede kod otomatik ikinci mesh açar.
 - **Konum (G23b):** motor EditableMesh köşelerini MeshPart'ın CFrame'ine göre olduğu gibi çizer, mesh'i ortalamaz. Köşeler her mesh grubunun sınır kutusu merkezine göre **yerel** yazılır ve parça o merkeze konur. (G23'te 3 mesh'e bölününce merkezler kaydı ve yeşil 40–200 stud kaymış çiziliyordu.)
 - Karo başına 2 üçgen, düz (faceted) gölgeleme, köşe yüksekliği 0.12–0.34, köşeler yatayda ±0.9 kaydırılmış. Tohum köşenin dünya koordinatıdır, bu yüzden bölgeler arasında çatlak olmaz.
@@ -678,6 +678,39 @@ Workspace
   - devede gerçek su dökme;
   - gerçek satın alma ve binme tuşu.
 
+### 5.5.35 Fırça izi yeşillenme (G39'da kuruldu)
+- **Mantık:**
+  - Bölge başına 40x40 = **1.600 hücre** (2 stud). Hücre ihtiyacı = hedef / 1.600. `Required` ve eşik aynı.
+  - Ortak yardımcılar `ZonesConfig`'te.
+  - `Shared/Util/CellCodec`, `TileCodec`'in yerine geldi (silindi).
+- **Fırça:**
+  - Nişan etrafında 6 stud.
+  - Hücre seçimine çeyrek hücre pay eklendi. Pay olmadan köşede 4 stud'a küçülüyordu. Görünür çap 6–8 stud.
+  - İki tik arasında nişan hareket ettiyse kapsül uygulanır, hızlı gezdirmede iz kopmaz.
+  - G35b kuralları aynen geçerli: sığan kadar harcanır, kesir bölge başına birikir, nişan sunucuda doğrulanır.
+  - Otomasyon (`AddAreaWater`) hücrelerle çalışır.
+- **Kayıt:**
+  - Çöl `Version 4`. Eski karo seviyeleri 4 hücreye taşınır, kayıpsız (kopyada doğrulandı, gerçek kayıt yedeklenip taşındı).
+  - Gerçek kayıt 10.148 → 19.486 karakter. En kötü ~135 KB (sınırın %3'ü).
+  - Eski veriden gelen izler 4 stud basamaklı görünür, yeni dökümler yuvarlak.
+  - **Yayın notu:** yayından sonra Creator Hub'da **Shut down all servers** yapılır. Eski sürüm sunucusu v4 kaydı açarsa `Progress` kaybolmaz ama izin şekli bozulur.
+- **Görünüş (`ZoneController`):** bölge başına opak MeshPart (`Ground_<Id>`). Low-poly yüzey EditableMesh'te UV ile kurulur, `CreateDataModelContentAsync` ile opak içeriğe çevrilir. Editable mesh sayısı bütçesi böylece aşılmaz, 60 bölgenin hepsi ayrı parça.
+  - **Doku (EditableImage):** kısmi bölgeye kendi 160x160 dokusu (stud başına 2 piksel, ~100 KB). Bütçe dolarsa 40x40, o da olmazsa ortak doku ya da düz renk. Boş bölgeler ortak kum, tamamlanmışlar ortak çimen dokusu paylaşır. Ölçümde 60 bölgede 7–9 kendi doku vardı.
+  - **Piksel rengi:** hücre doluluğu bilinear yumuşatılır, gürültü eklenir, yumuşak eşikle kum, ıslak kum ve çimen olur. Gürültü bölge boyunda periyodik, sınırda dikiş yok.
+  - **Yazma sınırları (G18b):** bölge başına 0.1 sn'de bir, karede en çok 3 bölge ve 1.5 ms, yazım başına 2.048 piksel (`ZoneGround.Texture.*`).
+  - `DryHint`, `PopFlash`, döküm dalgası (iz çizgisi boyunca) ve tamamlanma dalgası korundu.
+  - Yedek yol: `MeshEnabled = false` ya da bütçe dolu olunca düz parça.
+- **Detaylar:** çimen öbekleri hücre başına tohumlu, dolan hücrede büyür. Taş, dal ve kemik, durduğu noktanın doluluğu sıfırken görünür. Halka ve öbek taşması fırça boyuna göre küçüldü.
+- **Ölçüm:**
+  - istemci döküm sırasında ~0.04 ms/kare;
+  - sunucu döküm medyanı 0.36 ms (en kötü 0.9 ms, hedef 0.5'in üstünde, izlenmeli);
+  - ağ: döken oyuncu başına ~520 B/sn.
+  - Tam hız için nişan ~16 stud/sn gezmeli, G35b ile aynı. Denge sayıları değişmedi.
+- **Açık:**
+  - telefonda doku belleği ve FPS (G34);
+  - bazı açılarda bölge soluk görünüyor (malzeme yansıması);
+  - tamamlanma dalgası sunucu testinde tetiklenmedi, kullanıcı Play'inde görülecek.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -737,7 +770,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G31 | Yayın hazırlığı ve M4 test turu (5.6 listesi, arkadaşlarla test) | Sonnet 5.5 + kullanıcı | ✅ bitti (özel yayın + tek kişilik test; kalanlar G34) |
 | G32 | Kontroller: Tab ile mağaza, imleç yerine sadece nokta, sol tık basılı tuttukça yavaş dökme (10.5) | Opus 5.5 | ✅ bitti |
 | G33 | Grafik cilası: ışık ve atmosfer, uzak manzara, yeşillik zenginliği, kum detayı (10.5) | Sonnet 5.5 | ✅ bitti (kullanıcının görsel onayı ve yayın bekliyor) |
-| G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ⏳ sırada |
+| G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı, kayıt v4) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
