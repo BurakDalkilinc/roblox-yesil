@@ -23,6 +23,8 @@ local stormCfg = GameConfig.Weather.Storm
 
 local WeatherController = {}
 WeatherController.StormLevel = 0 -- 0..1, yumuşatılmış (WindController okur)
+WeatherController.RainLevel = 0 -- 0..1 (G43 AnimalController okur)
+WeatherController.NightLevel = 0 -- 0 gündüz, 1 gece (G43)
 
 local player = Players.LocalPlayer
 local HUDController
@@ -594,6 +596,8 @@ local function tick(dt: number)
 	local sMax = dt / stormCfg.FadeTime
 	stormLevel += math.clamp(stormTarget(sState :: string) - stormLevel, -sMax, sMax)
 	WeatherController.StormLevel = stormLevel
+	WeatherController.RainLevel = rainLevel -- G43: hayvanlar okur
+	WeatherController.NightLevel = nightFactor
 
 	if dn.Enabled then
 		applyLighting(currentHour())

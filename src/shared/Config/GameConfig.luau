@@ -513,6 +513,105 @@ local GameConfig = {
 		},
 	},
 
+	-- G43: hayvanlar (sadece görsel, tamamen istemci: AnimalController). Tamamlanmış bölgelerde yaşarlar, oynanışa etkisi yok.
+	-- Fizik ve Humanoid yok: parçalar Anchored, tek BulkMoveTo ile CFrame'den hareket eder. Yakında canlı, uzakta yok.
+	Animals = {
+		Enabled = true,
+		-- Bölge dikdörtgenine kameradan mesafe (stud): ShowDistance içindeki bölgelerde hayvan kurulur, HideDistance'tan uzakta silinir.
+		ShowDistance = 170,
+		HideDistance = 200,
+		MaxAnimals = 32, -- aynı anda en çok hayvan (en yakın bölgelerden başlar)
+		-- Dokunmatik cihazda daha az hayvan ve daha kısa mesafe
+		ShowDistanceTouch = 120,
+		HideDistanceTouch = 145,
+		MaxAnimalsTouch = 14,
+		EvictMargin = 10, -- sınır doluyken, bölgesi kameraya bu kadar daha yakın olan yeni hayvan en uzaktakinin yerini alır (stud)
+		ScanInterval = 0.5, -- sn; hangi hayvanlar olmalı kontrolü
+		SpawnPerFrame = 2, -- karede en çok bu kadar hayvan kurulur
+		Margin = 4, -- hayvan bölge kenarından en az bu kadar içeride kalır (stud)
+		GroundOffset = 0.2, -- zemin yüksekliği (ZoneGround.BaseHeight 0.12 .. +0.22 arası dalgalı)
+		-- Güncelleme sıklığı mesafeye göre azalır (kameradan hayvana)
+		Lod = { Near = 25, Mid = 80, MidEvery = 2, FarEvery = 4 },
+		-- Kare bütçesi: hayvan kodunun ortalama maliyeti (ms/kare) BudgetMs'i aşarsa güncelleme aralıkları 1 kademe uzar
+		-- (en çok MaxSlow kat), BudgetMs'in %55'inin altına inince geri kısalır. Yavaş cihazda kendiliğinden hafifler.
+		BudgetMs = 0.4,
+		MaxSlow = 4,
+		-- Bölge canlı tamamlandığında hayvanlar kenardan gelir (bu süre içinde kurulanlar)
+		IntroWindow = 25, -- sn
+		IntroDelay = 2.5, -- sn; bitkiler büyürken hayvanlar bu kadar sonra yola çıkar (kurulum gecikmesi)
+		IntroOutside = 16, -- zıplayan ve yürüyen hayvanlar bölge kenarının bu kadar dışından başlar
+		IntroBirdOutside = 60, -- kuşlar bu kadar dışından, yüksekten gelir
+		-- Halkaya göre bölge başına sayı (indeks = halka 1..5; 5'ten sonrası son değeri kullanır). 0 = yok.
+		Counts = {
+			Bird = { 2, 2, 3, 3, 3 },
+			Butterfly = { 2, 3, 3, 4, 4 },
+			Rabbit = { 1, 2, 2, 2, 3 },
+			Deer = { 0, 0, 1, 1, 2 }, -- ceylan dış halkalarda
+		},
+		-- Hava uyumu (WeatherController seviyeleri 0..1). From: gizle/uyu, Back: geri dön (titreşim olmasın)
+		Weather = {
+			ShelterNightFrom = 0.55, -- gece kuşlar konar, ground hayvanlar sakinleşir
+			ShelterNightBack = 0.35,
+			ShelterRainFrom = 0.35, -- yağmurda kuşlar sığınır
+			ShelterRainBack = 0.12,
+			ButterflyHideNight = 0.55, ButterflyShowNight = 0.4, -- gece kelebek yok
+			ButterflyHideRain = 0.25, ButterflyShowRain = 0.1, -- yağmurda yok
+			HideStorm = 0.25, ShowStorm = 0.08, -- fırtınada kuşlar ve kelebekler gizlenir
+			CalmStorm = 0.25, -- fırtınada yerdekiler yatıp hareketsiz kalır (başı eğik)
+			CalmIdleMul = 3, -- sakin havada bekleme süresi çarpanı
+			CalmMoveChance = 0.25, -- sakin havada bekleme bitince yürüme olasılığı
+		},
+		-- Tavşan: zıplayarak gezer, oyuncuya FleeRadius'tan yaklaşılırsa kaçar
+		Rabbit = {
+			HopTime = 0.36, HopLength = 2.3, HopHeight = 0.7,
+			FleeHopTime = 0.26, FleeHopLength = 3.4, FleeHopHeight = 0.85,
+			FleeRadius = 14, FleeCalm = 1.5, -- FleeCalm: bırakma mesafesi çarpanı
+			Idle = { Min = 1.5, Max = 5 }, -- sn
+			Run = { Min = 2, Max = 5 }, -- bir yürüyüşteki zıplama sayısı
+			Pause = { Min = 0.05, Max = 0.3 }, -- zıplamalar arası
+			TurnRate = 14, -- rad/sn
+			Colors = { Color3.fromRGB(176, 140, 100), Color3.fromRGB(150, 150, 156), Color3.fromRGB(222, 202, 168), Color3.fromRGB(128, 100, 74) },
+		},
+		-- Ceylan: yavaş yürür, otlar, yaklaşınca uzaklaşır
+		Deer = {
+			WalkSpeed = 2.4, RunSpeed = 10,
+			FleeRadius = 24, FleeCalm = 1.4,
+			Idle = { Min = 4, Max = 10 },
+			Walk = { Min = 8, Max = 22 }, -- yürüme mesafesi (stud)
+			Graze = { Min = 2.5, Max = 6 }, -- başı eğik süre
+			Look = { Min = 1.2, Max = 3 }, -- başı kaldırma süresi
+			TurnRate = 2.6, RunTurnRate = 6,
+			Body = Color3.fromRGB(198, 150, 96), Belly = Color3.fromRGB(240, 226, 200), Leg = Color3.fromRGB(152, 110, 72), Dark = Color3.fromRGB(70, 52, 40),
+		},
+		-- Kuş: bölgenin üstünde daire çizer, ara sıra ağaca konar
+		Bird = {
+			FlySpeed = 10, -- stud/sn (daire boyunca)
+			Radius = { Min = 9, Max = 16 }, -- bölge başına tohumlu; kuşlar +2 stud farklı
+			CenterOffset = 8, -- daire merkezi bölge merkezinden en çok bu kadar kayar
+			Altitude = { Min = 13, Max = 17 }, AltStep = 2.4, -- kuş başına yükseklik farkı
+			FlapRate = 38, -- rad/sn
+			PerchEvery = { Min = 25, Max = 55 }, -- sn; ağaca konma aralığı
+			PerchTime = { Min = 10, Max = 25 }, -- sn
+			PerchSpeed = 8, TakeoffSpeed = 9, ArriveSpeed = 15,
+			Colors = {
+				Color3.fromRGB(88, 148, 214), Color3.fromRGB(214, 92, 80), Color3.fromRGB(236, 196, 84),
+				Color3.fromRGB(226, 226, 230), Color3.fromRGB(120, 180, 120),
+			},
+			Beak = Color3.fromRGB(240, 150, 60),
+		},
+		-- Kelebek: çiçeklerin çevresinde dolaşır, sadece gündüz ve açık havada
+		Butterfly = {
+			Speed = 2.6, -- stud/sn
+			FlapRate = 40, -- rad/sn
+			Height = { Min = 1.2, Max = 3.2 },
+			Linger = { Min = 1, Max = 3 },
+			Colors = {
+				Color3.fromRGB(255, 160, 60), Color3.fromRGB(255, 120, 170), Color3.fromRGB(110, 170, 255),
+				Color3.fromRGB(255, 230, 90), Color3.fromRGB(245, 245, 250),
+			},
+		},
+	},
+
 	-- G41: çarpan katmanı (BoostService). Kaynaklar (yağmur, G46 Robux paketi) birbirleriyle ÇARPILIR.
 	-- Kap kapasitesi için bu çarpanların çarpımı MaxCapacityBoost ile sınırlanır (geliştirme seviyesi bunun dışındadır).
 	Boost = {
