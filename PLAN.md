@@ -745,6 +745,28 @@ Workspace
 - **Test kancası:** `GameConfig.Debug.Enabled` (yayında `false`). Açıkken workspace `DebugHour` ve `DebugRain` attribute'ları saati ve yağmuru tetikler.
 - **Ölçüm:** Studio'da gündüz, gece ve yağmur farkı ölçülemeyecek kadar küçük (16.7 ms, 60 fps sınırı). Telefon G34'te.
 
+### 5.5.38 Kum fırtınası (G42'de kuruldu)
+- **Olay:** `WeatherService` içinde sunucu olayı. 35–60 dk arayla gelir: 20 sn uyarı ("Sandstorm is coming!"), sonra 60–90 sn fırtına. Yağmurla çakışırsa ertelenir. İstemci başlatamaz.
+- **Etki:**
+  - kum renginde sis, kum taneleri ve toz bulutu (dokunmatikte az);
+  - rüzgâr uğultusu;
+  - `WindController` ile bitki ve yakın öbekler sertçe sallanır;
+  - HUD'da `StormBadge` (Studio nesnesi, şimdilik yağmur rozetiyle aynı mavi stil).
+  - Oyuncu %15 yavaşlar. `BoostService` üzerinden, binekte de aynı oran.
+- **Aşınma (`ZoneService:ErodeEdges`):**
+  - fırtına başında bitmemiş ve ilerlemesi olan bölgelerin payı belirlenir: en çok `Progress`'in %4'ü ya da 5 su, hangisi küçükse;
+  - 3 sn'de bir küçük tam sayı adımlarla, sadece kuru kumla komşu kenar hücrelerden alınır;
+  - `Progress` = hücre toplamı, kesir korunur, kayıt aynı yoldan;
+  - tamamlanmış bölgeye ve Leaves'e dokunulmaz;
+  - yakında kısa kum savrulması.
+- **Ölçüm:** aşınma adımı bölge başına ~0.4 ms, 9 bölgede en kötü 4.5 ms (3 sn'de bir). Ağ, fırtınada ~5.7 KB/s.
+- **Denge:** 1–2 bölge açıkken fırtına başına ~2–4.5 su. 3 saat hedefine < 1 dk ekler (9 bölge açıkken 1–2 dk). Sayılar değişmedi.
+- **Açık:**
+  - geç giren oyuncu ve telefon (G34);
+  - kum taneleri az görünürse Config'ten artırılır;
+  - rozet kum rengi istenebilir.
+  - DataStore'da yedek anahtarı `DesertBackup_G42/desert_<userId>` duruyor (silinebilir).
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -807,8 +829,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G39 | Fırça izi yeşillenme: kare yerine akışın yolunda ~6 stud yuvarlak, doğal kenarlı iz; öbek ve taşlar ize uyar (10.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı, kayıt v4) |
 | G40 | Görevler: hikaye/ilerleme görevleri + günlük görevler (11.2) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G41 | Gün-gece döngüsü ve yağmur olayı (yağmurda 2x kap kapasitesi ve 2x Leaves) (11.3) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ⏳ sırada |
-| G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | bekliyor |
+| G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
+| G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ⏳ sırada |
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5) | Opus 5.5 | bekliyor |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
