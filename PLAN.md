@@ -810,7 +810,8 @@ Workspace
 - **Denge:**
   - Hortum kanallı bölgeleri ~2 kat hızlandırır.
   - Oyun süresi tahmini ~170–180 dk → ~145–160 dk.
-  - Öneri: hortum `BasePrice` 400, `PriceGrowth` 1.6 (400 / 640 / 1.024 / 1.638 / 2.621) ya da Seviye 5 hızı 2.4. Kule `BaseCost` 400. **Karar bekliyor (kullanıcı).**
+  - Öneri: hortum `BasePrice` 400, `PriceGrowth` 1.6 (400 / 640 / 1.024 / 1.638 / 2.621) ya da Seviye 5 hızı 2.4. Kule `BaseCost` 400.
+  - **Kullanıcı kararı (11.8):** hortum pahalılaşmıyor, oyun yeni bölgelerle uzuyor (G44b).
 - **Açık:**
   - `Replay` sırasında görev kartı verilmeyecek ödülü gösteriyor;
   - hortum takılıyken alt panel hâlâ kabı gösteriyor;
@@ -882,6 +883,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G42 | Kum fırtınası: görüş, rüzgâr, bitmemiş bölgelerde yeşili biraz geri alır (11.3) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G43 | Hayvanlar: bölge bittikçe gelen kuşlar, kelebekler, tavşanlar, ceylanlar (11.4) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ✅ bitti (kullanıcı onayladı; fiyat önerisi kararda) |
+| G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ⏳ sırada |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | bekliyor |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
@@ -973,6 +975,26 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
 - Yağmur 2x'i ve Leaf Bonus geliştirmesiyle nasıl birleşeceği G46'da netleşir. Öneri: çarpılır, ama kap kapasitesi bir üst sınırla.
 - Başka gelir yok (kullanıcı kararı).
 - Fiyatları kullanıcı Creator Hub'da girer. Satın alma `MarketplaceService` ile sunucuda doğrulanır.
+
+### 11.8 Kullanıcı kararı: daha çok bölge (2026-12-13)
+- **Sorun:** hortum oyunu ~3 saatten ~2.5 saate indiriyor.
+- **Karar:** hortum fiyatı ve hızı aynı kalır, oyun **daha çok bölgeyle** uzar. Kullanıcı ilk olarak "5 kat" dedi, sonra sayıyı planlamaya bıraktı.
+- **Planlama önerisi:** dışa **halka 6 (24 bölge) ve halka 7 (28 bölge)**, toplam **60 → 112 bölge**.
+  - Aynı elmas düzen, Id 61–112, kuralla üretilir.
+  - Yeni halkalarda `Required` daha yüksek (oyuncunun elinde hortum, kule ve otomasyon var). G44b ölçer.
+  - Hedef toplam süre ~4–4.5 saat.
+- **Etkilenenler:**
+  - harita ve `Ground/Sand` (kum en az ~1.400 stud);
+  - tepe ve kayalar halka 7'nin dışına;
+  - zemin parçaları ve doku bütçesi (G39);
+  - akış (`StreamingTargetRadius`), öbek gizleme;
+  - kayıt (`reconcile` ile 112 bölge, `Version` artmaz) ve boyutu;
+  - bölge attribute çoğaltması (girişte maliyet);
+  - otomasyon ve boru menzili;
+  - bitki setleri (`PlantSets[6]`, `[7]`), hayvan türleri (G43, halkaya göre);
+  - görevler (G40: "Green the whole desert", G44: 5 halkalık tur adımı → 7 halka);
+  - pasif gelir (`ZoneIncome`);
+  - performans (telefon).
 
 ## 10. M4 planı (2026-12-11)
 ### 10.1 Kullanıcı kararları
