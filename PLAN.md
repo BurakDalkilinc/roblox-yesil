@@ -854,6 +854,32 @@ Workspace
 - **Test:** tek oyuncu ve Server & 2 Clients geçti. Studio test oyuncuları (negatif Id) gerçek kayda yazmıyor. Depoda zararsız `player_-1`, `player_-2`, `desert_-1` anahtarları kaldı.
 - **Açık (G34):** telefonda dokunma.
 
+### 5.5.43 Robux paketleri (G46'da kuruldu)
+- **Dosyalar ve Studio nesneleri:**
+  - `MonetizationConfig` (Id'ler henüz 0), `MonetizationService`, `BoostService`'te `"GamePass"` kaynağı.
+  - `Remotes.BuyPass` (RemoteFunction), `Shop.Root.Tabs.Tab_Boosts` (dört sekme genişliği 0.235), `Shop.PassTemplate`, `HUD.LeavesCounter.PassBadge` (Studio nesneleri).
+- **Pass'ler:** Leaf Boost 2x, Big Leaf Boost 4x, Mega Leaf Boost 8x. Leaves ve kap kapasitesi o kadar artar.
+  - Id 0 iken "Coming soon", alınamaz ve etkisizdir.
+- **Sahiplik:** girişte `UserOwnsGamePassAsync`. Hata olursa birkaç kez yeniden dener, sonra 5 dk'da bir bakar. Oyun içi alım anında açılır.
+- **Çarpan ve sıra:**
+  - Sadece en yüksek pass geçerli.
+  - Sıra sadece bizim mağazada zorlanır. Roblox pass'leri gizlemeye izin vermiyor, web'den ya da Roblox Shop'tan sırasız alınırsa en yüksek geçerli olur.
+- **Çarpanın kapsamı:**
+  - Pasif gelir ve otomasyon Leaves'i de çarpılır (yağmur kuralı).
+  - Görev ödülleri, iadeler ve hortum akışı çarpansız.
+  - 8x + yağmur = 16 (kapasite sınırı).
+- **Arayüz:**
+  - mağazada "Boosts" sekmesi: Owned / Buy / Requires, Robux fiyatı ayrı etikette;
+  - HUD'da yeşil "Boost Nx" rozeti.
+- **Hile:** sırası gelmeyen pass için pencere açılmaz, hatalı girdi ve spam reddedilir. İstemcinin yazdığı `PassTier` sunucu çarpanını değiştirmez.
+- **Denge (hesap):** toplam süre pass'siz ~4.1–4.6 sa, 2x ~3.3–3.8, 4x ~2.6–3.1, 8x ~2.0–2.6.
+  - 8x'te mağaza ilk ~20–30 dk'da önemsizleşir. `MaxCapacityBoost` 16 yeterli.
+  - Seçenek (kullanıcı kararı): pass Leaves çarpanı kapasiteden ayrılabilir (ör. 8x kapasite, 4x Leaves).
+- **Kullanıcıya kalan:**
+  - Creator Hub > Monetization > Passes'ta üç pass'i oluşturmak (isim, açıklama, görsel ve adımlar `RAPORLAR/G46.md` bölüm 3'te);
+  - fiyatlar 3 ya da 5, 10, 50 Robux;
+  - Id'leri vermek. Id'ler `MonetizationConfig`'e yazılır, sonra Studio'da test satın alması (taklit, Robux harcanmaz) ve yayın.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -921,7 +947,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G44 | Hortum (kanala bağlı, sınırlı uzunluk) ve su kulesi (borudan dolan sınırlı depo) (11.5); ek: bitki büyütme hatası, hikaye son adımı | Opus 5.5 | ✅ bitti (kullanıcı onayladı; fiyat önerisi kararda) |
 | G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
-| G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | ⏳ sırada |
+| G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı; pass Id'leri bekliyor) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
