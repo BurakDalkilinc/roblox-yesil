@@ -911,6 +911,20 @@ Workspace
 - **Rebirth:** mağazada Boosts sekmesinin sonunda kilitli "Rebirth: Coming soon" kartı. Hikaye zinciri bitince "Rebirth is coming soon!" bildirimi. Rebirth mantığı ve kaydı yok.
 - **Açık (G34):** dar dikey telefonda gösterge `LeavesCounter` ile çakışabilir. Gamepad ile kapatma.
 
+### 5.5.46 Kap ve deve görünümleri (G49'da kuruldu)
+- **Kod:** `SkinsConfig`, `SkinService` (sunucu). Kap görünümü istemcide (`HeldItemController`), deve renkleri sunucuda (`MountService`). Değişince model yeniden kurulmaz, renkler yerinde güncellenir.
+- **Studio nesneleri:** `Remotes.SkinAction` (RemoteFunction), `Shop.Root.Tabs.Tab_Looks`. Beş sekmenin genişliği 0.185.
+- **Görünümler (her türde "Classic" varsayılan, Robux yok):**
+  - Kap, Leaves ile: Clay 600, Ocean 900, Desert Rose 1.500, Neon Green 2.500.
+  - Deve, Leaves ile: Nomad 1.200, Festival 3.000.
+  - Ödüller: Golden (7. gün girişi), Frost (halka 3), Royal (deve, halka 5), Night (deve, hikaye sonu).
+- **Kayıt:** `Skins = { Owned, Container, Camel }`, `reconcile` ile. Boş kuşanma `''`.
+- **Doğrulama:** satın alma mağaza kilidiyle, kuşanma kendi sıklık sınırıyla. Sahiplik, fiyat, tür ve girdi tipi sunucuda. Açılınca "New look unlocked!".
+- **Sapmalar:**
+  - Halka ödülleri geriye dönük verilmez, sadece hikaye sonu geriye dönük.
+  - Deve süsü yapılmadı. Örtü, şerit, püskül ve eyer renkleri değişir.
+- **Açık (G34):** Server & 2 Clients ile ikinci gerçek istemci, telefon boyutu, gamepad odağı.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -981,7 +995,7 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı; pass Id'leri bekliyor) |
 | G47 | Dron: bölgeye gönderilen, kendi deposuyla 2x2 alan alan yukarıdan sulayan otomasyon (11.9) | Gemini `gemini-4-neon-high` (kod) + Sonnet 5.5 (uygulama, test) | ✅ bitti (kullanıcı onayladı) |
 | G48 | Günlük giriş ödülü (bozulmayan 7 günlük seri) + Rebirth "Coming soon" tanıtımı (11.9) | Gemini `gemini-4-neon-medium` (kod) + Sonnet 5.5 (uygulama, test) | ✅ bitti (kullanıcı onayladı) |
-| G49 | Kap ve deve görünümleri (Leaves ve ödüllerle açılır) (11.9) | Gemini `gemini-4-neon-medium` (kod) + Sonnet 5.5 (uygulama, test) | ⏳ sırada |
+| G49 | Kap ve deve görünümleri (Leaves ve ödüllerle açılır) (11.9) | Gemini `gemini-4-neon-medium` (kod) + Sonnet 5.5 (uygulama, test) | ✅ bitti (kullanıcı onayladı) |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
