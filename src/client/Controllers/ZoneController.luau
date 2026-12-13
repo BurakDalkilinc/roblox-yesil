@@ -440,11 +440,15 @@ local function rgb(c: Color3): (number, number, number)
 	return c.R * 255, c.G * 255, c.B * 255
 end
 local SAND_R, SAND_G, SAND_B = rgb(GameConfig.SandColor)
+local SAND_DARK_R, SAND_DARK_G, SAND_DARK_B = rgb(TEXCFG.SandDark)
+local SAND_LIGHT_R, SAND_LIGHT_G, SAND_LIGHT_B = rgb(TEXCFG.SandLight)
 local WET_R, WET_G, WET_B = rgb(GameConfig.WetSandColor)
 local HINT_R, HINT_G, HINT_B = rgb(GameConfig.DryHint.Color)
 local DARK_R, DARK_G, DARK_B = rgb(TEXCFG.ToneDark)
 local LIGHT_R, LIGHT_G, LIGHT_B = rgb(TEXCFG.ToneLight)
 local WET_MIN = GameConfig.WetSandMinBlend
+local WET_RIPPLE = TEXCFG.SandWetRipple
+local HINT_RIPPLE = TEXCFG.SandHintRipple
 local G_FROM, G_SPAN = TEXCFG.GrassFrom, TEXCFG.GrassTo - TEXCFG.GrassFrom
 local W_FROM, W_SPAN = TEXCFG.WetFrom, TEXCFG.WetTo - TEXCFG.WetFrom
 local EDGE = TEXCFG.EdgeNoise
@@ -471,20 +475,33 @@ local function periodicNoise(seed: number, L: number): (number, number) -> numbe
 	end
 end
 
--- Piksel başına önceden hesaplanmış gürültü (TEX x TEX, tüm bölgeler ortak): kenar ve çimen tonu.
+-- Piksel başına önceden hesaplanmış periyodik gürültü (TEX x TEX, tüm bölgeler ortak, dikişsiz):
+-- kenar kırılımı, çimen tonu ve rüzgârla şekillenmiş çöl kumu dokusu.
 local edgeNoise: { number } = table.create(TEX * TEX, 0)
 local toneNoise: { number } = table.create(TEX * TEX, 0)
+local sandTone: { number } = table.create(TEX * TEX, 0.5)
 do
 	local n1 = periodicNoise(GROUND.Seed + 11, 16) -- 5 stud dalga
-	local n2 = periodicNoise(GROUND.Seed + 23, 40) -- 2 stud dalga
+	local n2 = periodicNoise(GROUND.Seed + 23, 40) -- 2 stud ince kum/kenar tanesi
 	local n3 = periodicNoise(GROUND.Seed + 37, TEXCFG.ToneScale)
+	local nDune = periodicNoise(GROUND.Seed + 53, TEXCFG.SandDuneScale)
+	local twoPi = math.pi * 2
+	local rU, rV, rWarp = TEXCFG.SandRippleU, TEXCFG.SandRippleV, TEXCFG.SandRippleWarp
+	local wRip, wDune, wGrain = TEXCFG.SandRippleWeight, TEXCFG.SandDuneWeight, TEXCFG.SandGrainWeight
 	for py = 0, TEX - 1 do
 		local v = (py + 0.5) / TEX
 		for px = 0, TEX - 1 do
 			local u = (px + 0.5) / TEX
 			local k = py * TEX + px + 1
-			edgeNoise[k] = n1(u, v) * 0.65 + n2(u, v) * 0.35
+			local v1 = n1(u, v)
+			local v2 = n2(u, v)
+			edgeNoise[k] = v1 * 0.65 + v2 * 0.35
 			toneNoise[k] = n3(u, v) * 0.5 + 0.5
+			-- Periyodik rüzgâr kum dalgaları + geniş kumul ışığı + ince kum tanesi (0..1)
+			local ripple = math.sin(twoPi * (u * rU + v * rV) + v1 * rWarp) * 0.5 + 0.5
+			local dune = nDune(u, v) * 0.5 + 0.5
+			local grain = v2 * 0.5 + 0.5
+			sandTone[k] = math.clamp(ripple * wRip + dune * wDune + grain * wGrain, 0, 1)
 		end
 	end
 end
@@ -536,14 +553,29 @@ local function renderRect(image: EditableImage, res: number, disp: { number }, f
 			local f = top + ((c + (d - c) * tx) - top) * ty
 			local nk = ny + px * stride + stride // 2
 			local en = edgeNoise[nk] * EDGE
+			local st = sandTone[nk]
 
-			-- kum -> ıslak kum (ıslaklık dolulukla koyulaşır)
+			-- kuru kum dokusu (rüzgâr dalgaları + kumul gölge/ışığı); %75+ ipucu açıksa sıcak turuncuya dalgalı karışır
+			local baseR = SAND_DARK_R + (SAND_LIGHT_R - SAND_DARK_R) * st
+			local baseG = SAND_DARK_G + (SAND_LIGHT_G - SAND_DARK_G) * st
+			local baseB = SAND_DARK_B + (SAND_LIGHT_B - SAND_DARK_B) * st
+			local dr, dg, db = baseR, baseG, baseB
+			if hint then
+				local hm = 1 + (st - 0.5) * 0.24 * HINT_RIPPLE
+				dr, dg, db = dryR * hm, dryG * hm, dryB * hm
+			end
+
+			-- kum -> ıslak kum (ıslaklık dolulukla koyulaşır, rüzgâr dalgası hafifçe korunur)
 			local wt = (f + en * 0.5 - W_FROM) / W_SPAN
 			wt = if wt <= 0 then 0 elseif wt >= 1 then 1 else wt * wt * (3 - 2 * wt)
 			local shade = WET_MIN + (1 - WET_MIN) * math.min(f, 1)
-			local sr = dryR + ((SAND_R + (WET_R - SAND_R) * shade) - dryR) * wt
-			local sg = dryG + ((SAND_G + (WET_G - SAND_G) * shade) - dryG) * wt
-			local sb = dryB + ((SAND_B + (WET_B - SAND_B) * shade) - dryB) * wt
+			local wetMod = 1 + (st - 0.5) * 0.22 * WET_RIPPLE
+			local wr = (SAND_R + (WET_R - SAND_R) * shade) * wetMod
+			local wg = (SAND_G + (WET_G - SAND_G) * shade) * wetMod
+			local wb = (SAND_B + (WET_B - SAND_B) * shade) * wetMod
+			local sr = dr + (wr - dr) * wt
+			local sg = dg + (wg - dg) * wt
+			local sb = db + (wb - db) * wt
 
 			-- ıslak kum -> çimen
 			local gt = (f + en - G_FROM) / G_SPAN
@@ -953,7 +985,16 @@ local function setupZone(zone: Model)
 		for i = 1, n do
 			if rprng:NextNumber() < chance then
 				local k = rprng:NextNumber()
-				local kind = if k < rcfg.BoneFraction then "Bone" elseif k < rcfg.BoneFraction + rcfg.StickFraction then "Stick" else "Rock"
+				local bF = rcfg.BoneFraction
+				local sF = bF + rcfg.StickFraction
+				local scF = sF + rcfg.DryScrubFraction
+				local clF = scF + rcfg.ClayPatchFraction
+				local kind = if k < bF
+					then "Bone"
+					elseif k < sF then "Stick"
+					elseif k < scF then "DryScrub"
+					elseif k < clF then "ClayPatch"
+					else "Rock"
 				local r = Random.new(zoneId * 50021 + i)
 				local half = CELL / 2
 				rubblePlan[i] = { Kind = kind, X = cellX[i] + r:NextNumber(-half, half), Z = cellZ[i] + r:NextNumber(-half, half) }
@@ -993,29 +1034,49 @@ local function setupZone(zone: Model)
 		local kind = plan.Kind
 		local r = Random.new(zoneId * 50021 + i + 7)
 		local pos = Vector3.new(plan.X, surfaceY(plan.X, plan.Z), plan.Z)
-		local part = Instance.new("Part")
+		local part: BasePart
+		if kind == "DryScrub" then
+			part = Instance.new("WedgePart")
+		else
+			part = Instance.new("Part")
+		end
 		part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery, part.CastShadow = true, false, false, false, false
 		part.Material = Enum.Material.SmoothPlastic
 		part.TopSurface, part.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 		local yaw = CFrame.Angles(0, r:NextNumber(0, math.pi * 2), 0)
 		if kind == "Rock" then
 			local w = r:NextNumber(rcfg.RockSize.Min, rcfg.RockSize.Max)
-			local size = Vector3.new(w, w * r:NextNumber(0.5, 0.8), w * r:NextNumber(0.7, 1.1))
+			local size = Vector3.new(w, w * r:NextNumber(0.45, 0.78), w * r:NextNumber(0.7, 1.12))
 			part.Name = "Rock"
 			part.Size = size
 			part.Color = rcfg.RockColors[r:NextInteger(1, #rcfg.RockColors)]
-			part.CFrame = CFrame.new(pos + Vector3.new(0, size.Y * 0.25, 0)) * yaw * CFrame.Angles(r:NextNumber(-0.25, 0.25), 0, r:NextNumber(-0.25, 0.25))
+			part.CFrame = CFrame.new(pos + Vector3.new(0, size.Y * 0.22, 0)) * yaw * CFrame.Angles(r:NextNumber(-0.28, 0.28), 0, r:NextNumber(-0.28, 0.28))
+		elseif kind == "DryScrub" then
+			local sw = r:NextNumber(rcfg.ScrubSize.Min, rcfg.ScrubSize.Max)
+			local sh = sw * r:NextNumber(1.1, 1.55)
+			part.Name = "DryScrub"
+			part.Size = Vector3.new(sw * 0.45, sh, sw * 0.85)
+			part.Color = rcfg.DryScrubColors[r:NextInteger(1, #rcfg.DryScrubColors)]
+			part.CFrame = CFrame.new(pos + Vector3.new(0, sh * 0.36, 0)) * yaw * CFrame.Angles(math.rad(r:NextNumber(10, 26)), 0, 0)
+		elseif kind == "ClayPatch" then
+			local cw = r:NextNumber(rcfg.ClaySize.Min, rcfg.ClaySize.Max)
+			local disc = part :: Part
+			disc.Shape = Enum.PartType.Cylinder
+			part.Name = "ClayPatch"
+			part.Size = Vector3.new(0.1, cw, cw * r:NextNumber(0.72, 1.0))
+			part.Color = rcfg.ClayColors[r:NextInteger(1, #rcfg.ClayColors)]
+			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.03, 0)) * yaw * CFrame.Angles(0, 0, math.rad(90))
 		elseif kind == "Stick" then
 			local len = r:NextNumber(1.4, 2.8)
 			part.Name = "Stick"
 			part.Size = Vector3.new(0.14, 0.14, len)
 			part.Color = rcfg.StickColor
-			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.1, 0)) * yaw * CFrame.Angles(r:NextNumber(-0.12, 0.12), 0, 0)
+			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.09, 0)) * yaw * CFrame.Angles(r:NextNumber(-0.12, 0.12), 0, 0)
 		else
 			part.Name = "Bone"
-			part.Size = Vector3.new(0.3, 0.3, r:NextNumber(1.3, 2))
+			part.Size = Vector3.new(0.28, 0.28, r:NextNumber(1.3, 2))
 			part.Color = rcfg.BoneColor
-			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.18, 0)) * yaw
+			part.CFrame = CFrame.new(pos + Vector3.new(0, 0.16, 0)) * yaw
 		end
 		part.Parent = tuftFolder
 		rubbleOf[i] = part

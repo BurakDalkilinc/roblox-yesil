@@ -94,8 +94,20 @@ local GameConfig = {
 			WetTo = 0.12,
 			EdgeNoise = 0.2, -- kenar gürültüsünün genliği (doluluk biriminde): kenar dalgalı ve düzensiz
 			ToneScale = 6, -- çimen tonu gürültüsünün bölge kenarı başına dalga sayısı (yumuşak lekeler)
-			ToneDark = Color3.fromRGB(78, 180, 62), -- çimen tonu aralığı (düz, low-poly renk)
-			ToneLight = Color3.fromRGB(112, 210, 80),
+			ToneDark = Color3.fromRGB(74, 176, 58), -- çimen tonu aralığı (düz, low-poly renk)
+			ToneLight = Color3.fromRGB(116, 214, 82),
+			-- Çöl kumu dokusu (bölge kenarında periyodik, dikişsiz rüzgâr dalgaları + sıcak kumul gölge/ışık)
+			SandDark = Color3.fromRGB(216, 178, 110),
+			SandLight = Color3.fromRGB(248, 220, 158),
+			SandDuneScale = 5, -- geniş sıcak kumul tonu dalga sayısı
+			SandRippleU = 7, -- çapraz rüzgâr kum dalgası X frekansı (tam sayı = dikişsiz)
+			SandRippleV = 4, -- çapraz rüzgâr kum dalgası Z frekansı (tam sayı = dikişsiz)
+			SandRippleWarp = 1.65, -- kum dalgalarını organik kıvıran bükülme
+			SandRippleWeight = 0.42, -- rüzgâr dalgası ağırlığı
+			SandDuneWeight = 0.44, -- geniş kumul gölge/ışık ağırlığı
+			SandGrainWeight = 0.14, -- ince kum tanesi ağırlığı
+			SandWetRipple = 0.35, -- ıslak kumda korunan dalga kontrastı
+			SandHintRipple = 0.45, -- %75+ kuru ipucunda korunan dalga kontrastı
 		},
 	},
 
@@ -169,22 +181,36 @@ local GameConfig = {
 			Wavelength = 60, -- stud; dalganın uzayda yayılımı
 			RescanInterval = 1, -- sn; yakın bitki listesi yenileme
 		},
-		-- Kuru kumda taş / dal / kemik (ZoneController, yeşillenince kaybolur). Öbek gizlemeyle aynı uzaklık kuralı.
+		-- Kuru kumda çöl taşları / kuru ot / çatlak kil / dal / kemik (ZoneController, yeşillenince kaybolur).
 		Rubble = {
 			Enabled = true,
-			ShowDistance = 130, -- bölge merkezi kameraya bu kadar yakınsa detaylar kurulur (stud)
-			HideDistance = 165, -- bundan uzaksa kaldırılır
-			TileFraction = 0.10, -- 4x4 stud başına detay olasılığı (G39: hücre başına bunun 1/4'ü, yoğunluk aynı; tohumlu)
-			StickFraction = 0.30, -- detayların bu oranı kuru dal
-			BoneFraction = 0.06, -- detayların bu oranı kemik
+			ShowDistance = 135, -- bölge merkezi kameraya bu kadar yakınsa detaylar kurulur (stud)
+			HideDistance = 170, -- bundan uzaksa kaldırılır
+			TileFraction = 0.14, -- 4x4 stud başına detay olasılığı (tohumlu)
+			DryScrubFraction = 0.28, -- kuru çöl çalısı/otu oranı
+			ClayPatchFraction = 0.18, -- güneşten kavrulmuş koyu kil/toprak yaması oranı
+			StickFraction = 0.18, -- kuru dal oranı
+			BoneFraction = 0.05, -- kemik oranı (kalanı sıcak çöl kumtaşı)
 			RockColors = {
-				Color3.fromRGB(160, 130, 100),
-				Color3.fromRGB(140, 112, 88),
-				Color3.fromRGB(184, 156, 120),
+				Color3.fromRGB(186, 138, 92),
+				Color3.fromRGB(164, 118, 78),
+				Color3.fromRGB(204, 158, 108),
+				Color3.fromRGB(152, 112, 82),
 			},
-			StickColor = Color3.fromRGB(110, 78, 50),
-			BoneColor = Color3.fromRGB(240, 232, 210),
-			RockSize = { Min = 0.5, Max = 1.4 },
+			DryScrubColors = {
+				Color3.fromRGB(196, 166, 98),
+				Color3.fromRGB(178, 148, 86),
+				Color3.fromRGB(210, 182, 112),
+			},
+			ClayColors = {
+				Color3.fromRGB(192, 148, 90),
+				Color3.fromRGB(178, 134, 80),
+			},
+			StickColor = Color3.fromRGB(122, 86, 54),
+			BoneColor = Color3.fromRGB(242, 234, 212),
+			RockSize = { Min = 0.55, Max = 1.45 },
+			ScrubSize = { Min = 0.7, Max = 1.35 },
+			ClaySize = { Min = 1.4, Max = 2.6 },
 		},
 		-- G37: yapı cilası (StructureModels + StructureFxController + PipeFxController, sadece görünüş).
 		-- Derece = derece, süre = sn, uzaklık = stud. Oyun kuralına ve denge sayılarına dokunmaz.
