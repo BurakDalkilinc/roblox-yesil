@@ -252,6 +252,29 @@ local function renderShared()
 	knownShared = { Id = info.Id, Claimed = claimed }
 end
 
+local function refreshDailyKeyHint()
+	local chip = ui.DailyKeyHint
+	if not chip then
+		return
+	end
+	local preferred = UserInputService.PreferredInput
+	local key: string? = nil
+	if preferred == Enum.PreferredInput.KeyboardAndMouse then
+		key = "J"
+	elseif preferred == Enum.PreferredInput.Gamepad or preferred == Enum.PreferredInput.MicroGamepad then
+		key = "L1"
+	end
+	chip.Visible = key ~= nil
+	local lbl = chip:FindFirstChild("KeyText")
+	if key and lbl and lbl:IsA("TextLabel") then
+		lbl.Text = key
+	end
+	local title = ui.DailyButton:FindFirstChild("Title")
+	if title and title:IsA("TextLabel") then
+		title.Position = if key then UDim2.new(0, 38, 0, 0) else UDim2.new(0, 12, 0, 0)
+	end
+end
+
 local function setPanelOpen(open: boolean)
 	panelOpen = open
 	ui.Panel.Visible = open
@@ -369,6 +392,7 @@ function QuestController:Init()
 	ui.Count = ui.Card:WaitForChild("Count")
 	ui.Fill = ui.Card:WaitForChild("Bar"):WaitForChild("Fill")
 	ui.DailyButton = ui.Holder:WaitForChild("DailyButton")
+	ui.DailyKeyHint = ui.DailyButton:FindFirstChild("KeyHint") :: GuiObject?
 	ui.DailyCount = ui.DailyButton:WaitForChild("Count")
 	ui.Arrow = ui.DailyButton:WaitForChild("Arrow")
 	ui.DailyPop = ui.DailyButton:FindFirstChild("Pop") :: UIScale?
@@ -411,6 +435,8 @@ function QuestController:Start()
 		end
 		setPanelOpen(not panelOpen)
 	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshDailyKeyHint)
+	refreshDailyKeyHint()
 
 	task.spawn(function()
 		local timerAcc, guideAcc = 0, 0

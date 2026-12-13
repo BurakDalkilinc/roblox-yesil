@@ -1,5 +1,6 @@
 -- UIAnim: HUD için küçük animasyon yardımcıları (tween, sayı sayma, pop).
 
+local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 
@@ -16,6 +17,10 @@ local counters = setmetatable({}, { __mode = "k" })
 function UIAnim.CountTo(label: TextLabel, from: number, to: number, duration: number, formatter: (number) -> string)
 	local token = {}
 	counters[label] = token
+	if GuiService.ReducedMotionEnabled or duration <= 0 then
+		label.Text = formatter(to)
+		return
+	end
 	local start = os.clock()
 	local conn
 	conn = RunService.RenderStepped:Connect(function()
@@ -31,10 +36,14 @@ function UIAnim.CountTo(label: TextLabel, from: number, to: number, duration: nu
 	end)
 end
 
--- UIScale ile kısa "pop" (büyüyüp yerine oturur).
+-- UIScale ile kısa "pop" (büyüyüp yerine oturur; ReducedMotion açıksa atlanır).
 function UIAnim.Pop(scale: UIScale, amount: number)
+	if GuiService.ReducedMotionEnabled then
+		scale.Scale = 1
+		return
+	end
 	scale.Scale = 1 + amount
-	UIAnim.Tween(scale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	UIAnim.Tween(scale, 0.22, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 end
 
 return UIAnim

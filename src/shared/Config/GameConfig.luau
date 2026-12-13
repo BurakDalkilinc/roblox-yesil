@@ -783,29 +783,104 @@ local GameConfig = {
 
 	-- Su görselleri (G29, istemci): sadece görsel taklit, oyun kuralına dokunmaz. Sayılar kulakla/gözle ayarlanır.
 	WaterFx = {
-		-- Dökerken akan su: kabın ağzından yere kavis çizen huzme (Beam) + damlalar (ParticleEmitter).
-		-- Ölçek (G35b): t = sqrt(PourRate / RateRef), değerler Min..Max arası.
+		-- Dökerken akan su: çok katmanlı kavisli huzme (Core + Shimmer + Spray) + ataletli yörünge + damlalar + zemin halkaları ve seken su boncukları.
+		-- Ölçek (G35b): t = sqrt(PourRate / RateRef), değerler Min..Max arası; ayrıca kap profili (Profiles) ile çeşitlenir.
 		Pour = {
 			MaxStreams = 6, -- aynı anda çizilen en çok akış (en yakınlar önce)
 			ShowDistance = 150, -- kameradan uzak oyuncunun akışı çizilmez (stud)
+			DetailDistance = 75, -- bu mesafeden yakında zemin halkaları ve 3B seken damla boncukları açılır
 			FadeIn = 0.06,
 			FadeOut = 0.12,
+			HeadTravelTime = 0.12, -- sn; başlarken su ucu ağızdan zemine bu sürede akar
+			TailDrainTime = 0.14, -- sn; durunca akış ağızdan kopup bu sürede zemine süzülür
 			Gravity = 55, -- stud/sn²; huzmenin ve damlaların kavisi
+			MinFlightTime = 0.16, -- sn; çok yakına dökerken aşırı dik çubuk olmasın
+			MaxFlightTime = 0.65, -- sn
+			-- Hareket ataleti ve ağız hızı aktarımı (yürürken / dönerken su doğal kıvrılır)
+			VelocityInherit = 0.28, -- ağız dünya hızının ilk hıza aktarılma oranı
+			MaxSpoutSpeed = 28, -- stud/sn; ani kamera dönüşlerinde hızı kırpar
+			SpoutVelSmooth = 14, -- 1/sn; ağız hızı yumuşatma
+			LandingLagSpeed = 16, -- 1/sn; iniş noktasının nişanı takip etme hızı (kıvrım hissi)
+			MaxLandingLag = 3.2, -- stud; hızlı dönüşlerde en çok yatay gecikme
+			MaxLateralAccel = 48, -- stud/sn²; yanal kıvrılma ivmesi üst sınırı
+			PulseHz = 11, -- Hz; canlı akış titreşimi
 			-- G35b: akış nişan noktasına (PourAim) düşer. Kalınlık akış hızına göre: t = sqrt(PourRate / RateRef).
 			RateRef = 12,
-			BeamWidthMin = 0.12,
-			BeamWidthMax = 1.2,
-			DropRateMin = 8, -- damla/sn
-			DropRateMax = 70,
-			DropSizeMin = 0.15,
-			DropSizeMax = 0.4,
-			Color = Color3.fromRGB(50, 165, 230),
-			BeamTransparency = 0.08,
-			ImpactInterval = 0.1, -- sn; yere değince sıçrama aralığı
-			ImpactMin = 2, -- parçacık
-			ImpactMax = 9,
+			BeamWidthMin = 0.09,
+			BeamWidthMax = 0.34,
+			BeamSegments = 18,
+			WidthTaperSpout = 0.62, -- ağızda sıkı, parlak çekirdek (birinci şahısta geniş kağıt şerit olmaz)
+			WidthTaperImpact = 1.22, -- inişte genişleyen köpüklü akış
+			ShimmerWidthScale = 0.54, -- parlak beyaz-turkuaz köpük şeridi kalınlık oranı
+			ShimmerTextureLength = 2.2, -- stud; kayan köpük dokusu boyu
+			ShimmerSpeedScale = 0.24, -- akış hızına göre doku kayma çarpanı
+			SprayWidthSpout = 1.45, -- yumuşak kenarlı dış su/serpinti kılıfı (ağızda ince, inişe doğru açılır)
+			SprayWidthImpact = 2.85,
+			SprayTextureLength = 1.6,
+			SpraySpeedScale = 0.18,
+			Color = Color3.fromRGB(48, 198, 238),
+			CoreColorSpout = Color3.fromRGB(34, 186, 232),
+			CoreColorMid = Color3.fromRGB(78, 224, 248),
+			CoreColorTip = Color3.fromRGB(190, 246, 255),
+			ShimmerColor = Color3.fromRGB(242, 253, 255),
+			SprayColor = Color3.fromRGB(196, 246, 255),
+			BeamTransparency = 0.12,
+			-- Havada kırılan ve düşen damlalar
+			DropRateMin = 12, -- damla/sn
+			DropRateMax = 65,
+			DropSizeMin = 0.12,
+			DropSizeMax = 0.30,
+			DropSquash = -1.1, -- hız yönünde damla uzaması
+			BreakupU = 0.66, -- kavisin bu oranında damlalar akıştan ayrılmaya başlar
+			BreakupRateMin = 10,
+			BreakupRateMax = 44,
+			BreakupSpread = 16, -- derece
+			-- Zemin çarpma: sıçrama, sis, genişleyen turkuaz halka, ıslak parıltı ve seken 3B damla boncukları
+			ImpactInterval = 0.08, -- sn; yere değince sıçrama aralığı
+			ImpactMin = 3, -- parçacık
+			ImpactMax = 10,
+			MistRateMin = 8,
+			MistRateMax = 26,
+			RipplePoolSize = 14,
+			RipplePoolSizeTouch = 8,
+			RippleInterval = 0.14, -- sn; iniş noktasında yeni halka aralığı
+			RippleLife = 0.48, -- sn
+			RippleStartRadius = 0.35, -- stud
+			RippleEndRadius = 2.35, -- stud (kap profiliyle ölçeklenir)
+			RippleColor = Color3.fromRGB(220, 252, 255),
+			RippleInnerColor = Color3.fromRGB(76, 222, 245),
+			RippleStrokePx = 9,
+			WetSheenRadius = 1.25, -- stud; inişte ıslak parıltı diski
+			WetSheenColor = Color3.fromRGB(72, 214, 242),
+			WetSheenTransparency = 0.52,
+			WetSheenFadeOut = 0.35, -- sn
+			BeadPoolSize = 28,
+			BeadPoolSizeTouch = 12,
+			BeadInterval = 0.045, -- sn; seken 3B damla boncuğu aralığı
+			BeadGravity = 52, -- stud/sn²
+			BeadBounce = 0.38, -- yerden sekme katsayısı
+			BeadLifeMin = 0.28,
+			BeadLifeMax = 0.52,
+			BeadSpeedMin = 5.5,
+			BeadSpeedMax = 11.5,
+			BeadSizeMin = 0.12,
+			BeadSizeMax = 0.22,
+			BeadColor = Color3.fromRGB(120, 236, 255),
 			SnapRadius = 14, -- G12 sıçraması bu yarıçaptaki yeni bir akışın değdiği yerde oynar (stud)
 			SnapWindow = 1.0, -- sn
+			-- Kap başına akış profili (Width: kalınlık, Lift: ilk yukarı kalkış, Spread: dağılma, Splash: zemin etkisi, Pulse: glug titreşimi, Pressure: kayma hızı)
+			Profiles = {
+				Spoon = { Width = 0.62, Lift = 1.2, Spread = 0.75, Splash = 0.72, Pulse = 0.05, Pressure = 0.85 },
+				Cup = { Width = 0.76, Lift = 1.6, Spread = 0.85, Splash = 0.84, Pulse = 0.05, Pressure = 0.92 },
+				Bottle = { Width = 0.82, Lift = 2.2, Spread = 0.72, Splash = 0.90, Pulse = 0.11, Pressure = 1.05 },
+				Bucket = { Width = 1.15, Lift = 1.8, Spread = 1.25, Splash = 1.18, Pulse = 0.08, Pressure = 1.00 },
+				WateringCan = { Width = 1.05, Lift = 3.2, Spread = 1.45, Splash = 1.14, Pulse = 0.04, Pressure = 1.15 },
+				Jerrycan = { Width = 1.12, Lift = 2.4, Spread = 1.05, Splash = 1.15, Pulse = 0.12, Pressure = 1.08 },
+				Barrel = { Width = 1.35, Lift = 2.0, Spread = 1.30, Splash = 1.32, Pulse = 0.09, Pressure = 1.05 },
+				TankCart = { Width = 1.48, Lift = 2.8, Spread = 1.35, Splash = 1.42, Pulse = 0.06, Pressure = 1.18 },
+				Nozzle = { Width = 0.92, Lift = 4.5, Spread = 0.65, Splash = 1.25, Pulse = 0.03, Pressure = 1.45 },
+				Default = { Width = 1.00, Lift = 2.0, Spread = 1.00, Splash = 1.00, Pulse = 0.06, Pressure = 1.00 },
+			},
 		},
 		-- Canlı vaha: ayrı küçük EditableMesh yüzeyi (zeminin ortak mesh'ine dokunmaz). Sadece kamera yakınken güncellenir.
 		Oasis = {

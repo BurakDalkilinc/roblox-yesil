@@ -10,6 +10,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 
 local OPEN_TIME = 0.15
 
@@ -21,8 +22,9 @@ local lobbyAction: InputAction
 local menuContext: InputContext
 local placementContext: InputContext
 local closeAction: InputAction
-local hudButton: TextButton
+local hudButton: TextButton?
 local confirmGui: ScreenGui
+local backdrop: GuiButton? = nil
 local root: GuiObject
 local yesButton: TextButton
 local noButton: TextButton
@@ -30,13 +32,14 @@ local popScale: UIScale
 local isOpen = false
 
 local function refreshButton()
-	local input = UserInputService.PreferredInput
-	local text = "Lobby"
-	if input == Enum.PreferredInput.KeyboardAndMouse then
-		text ..= " [L]"
+	-- Eski üst-sol LobbyButton gizlenir; eylem alt-sol ActionDock'ta görünür.
+	if hudButton then
+		hudButton.Visible = false
 	end
-	hudButton.Text = text
-	hudButton.Visible = not placementContext.Enabled
+	local blocked = menuContext.Enabled or placementContext.Enabled
+	ActionDock.Update("Lobby", {
+		Visible = not blocked,
+	})
 end
 
 local function close()
@@ -84,17 +87,38 @@ function LobbyController:Init()
 	placementContext = contexts:WaitForChild("Placement") :: InputContext
 	closeAction = menuContext:WaitForChild("Close") :: InputAction
 	local playerGui = player:WaitForChild("PlayerGui")
-	hudButton = playerGui:WaitForChild("HUD"):WaitForChild("LobbyButton") :: TextButton
+	hudButton = playerGui:WaitForChild("HUD"):FindFirstChild("LobbyButton") :: TextButton?
 	confirmGui = playerGui:WaitForChild("LobbyConfirm") :: ScreenGui
+	backdrop = confirmGui:FindFirstChild("Backdrop") :: GuiButton?
 	root = confirmGui:WaitForChild("Root") :: GuiObject
 	yesButton = root:WaitForChild("Yes") :: TextButton
 	noButton = root:WaitForChild("No") :: TextButton
 	popScale = root:WaitForChild("Pop") :: UIScale
+	-- Gamepad odağını onay penceresi içinde tut
+	root.SelectionGroup = true
+	root.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
+	root.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
+	root.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
+	root.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
 end
 
 function LobbyController:Start()
 	confirmGui.Enabled = false
-	hudButton.Activated:Connect(open)
+	if hudButton then
+		hudButton.Visible = false
+		hudButton.Activated:Connect(open)
+	end
+	if backdrop then
+		backdrop.Activated:Connect(close)
+	end
+	ActionDock.Register({
+		Id = "Lobby",
+		Order = 5,
+		Label = "Lobby",
+		KeyDesktop = "L",
+		Visible = true,
+		OnActivate = open,
+	})
 	lobbyAction.Pressed:Connect(function()
 		if UserInputService:GetFocusedTextBox() then
 			return
@@ -113,6 +137,7 @@ function LobbyController:Start()
 	end)
 	refreshButton()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshButton)
+	menuContext:GetPropertyChangedSignal("Enabled"):Connect(refreshButton)
 	placementContext:GetPropertyChangedSignal("Enabled"):Connect(refreshButton)
 end
 

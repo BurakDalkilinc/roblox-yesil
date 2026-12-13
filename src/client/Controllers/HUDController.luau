@@ -1,6 +1,7 @@
 -- HUDController (G05): Leaves sayacı, kap paneli, bölge paneli, toast ve afiş.
 -- HUD sadece gösterir: hiçbir değer hesaplanmaz veya sunucuya gönderilmez.
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -188,11 +189,11 @@ local function updateContainer()
 	ui.Hint.Text = if hose or full then "Pour it on a zone" else "Fill up at the oasis or a canal"
 	ui.Hint.Visible = (player:GetAttribute("TotalPoured") or 0) < HINT_HIDE_POURED
 
-	-- Dolunca nabız
-	if full and not pulseTween then
-		pulseTween = game:GetService("TweenService"):Create(ui.WaterFill, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = Color3.fromRGB(190, 255, 250) })
+	-- Dolunca hafif vaha parıltısı (ReducedMotion açıksa durağan)
+	if full and not GuiService.ReducedMotionEnabled and not pulseTween then
+		pulseTween = game:GetService("TweenService"):Create(ui.WaterFill, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundColor3 = Color3.fromRGB(96, 238, 228) })
 		pulseTween:Play()
-	elseif not full and pulseTween then
+	elseif (not full or GuiService.ReducedMotionEnabled) and pulseTween then
 		pulseTween:Cancel()
 		pulseTween = nil
 		ui.WaterFill.BackgroundColor3 = ui.WaterFillColor
@@ -413,7 +414,7 @@ function HUDController:Start()
 	task.defer(function()
 		ui.WaterFillColor = ui.WaterFill.BackgroundColor3
 	end)
-	ui.WaterFillColor = Color3.fromRGB(48, 214, 204)
+	ui.WaterFillColor = Color3.fromRGB(30, 198, 188)
 
 	updateLeaves(true)
 	updateContainer()

@@ -30,6 +30,7 @@ local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("M
 local SkinsConfig = require(Shared:WaitForChild("Config"):WaitForChild("SkinsConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
@@ -37,7 +38,7 @@ local PlacementController = require(script.Parent:WaitForChild("PlacementControl
 -- UI sabitleri (denge sayısı değildir)
 local OPEN_TIME = 0.18
 local CLOSE_TIME = 0.12
-local DIM = 0.5 -- soluk kart saydamlığı
+local DIM = 0.42 -- soluk kart saydamlığı
 local BURST_COUNT = 8
 local BURST_TIME = 0.7
 local CLASSIC_SWATCH = { Color3.fromRGB(165, 165, 165), Color3.fromRGB(125, 125, 125), Color3.fromRGB(90, 90, 90) }
@@ -50,7 +51,9 @@ local ShopController = {}
 
 local player = Players.LocalPlayer
 local gui: ScreenGui
+local backdrop: GuiButton? = nil
 local root: Frame
+local leavesValueLabel: TextLabel? = nil
 local list: ScrollingFrame
 local template: Frame
 local upgradeTemplate: Frame
@@ -185,7 +188,7 @@ local function refreshCard(card: Frame, def: ContainersConfig.Container, state: 
 
 	card:SetAttribute("State", state)
 	setDim(card, state == "Owned" or isLocked)
-	card.BackgroundTransparency = if state == "Owned" or isLocked then 0.35 else 0
+	card.BackgroundTransparency = if state == "Owned" or isLocked then 0.24 else 0
 end
 
 local function refreshUpgradeCard(card: Frame, def: UpgradesConfig.Upgrade, leaves: number)
@@ -582,6 +585,9 @@ end
 
 local function render()
 	local leaves0 = player:GetAttribute("Leaves") or 0
+	if leavesValueLabel then
+		leavesValueLabel.Text = Format.Number(math.floor(leaves0 + 0.5))
+	end
 	if pipeCard then
 		refreshPipeCard(pipeCard, leaves0)
 		pipeCard.Visible = currentTab == "Structures"
@@ -1265,12 +1271,15 @@ local function hidePlayerList()
 	end)
 end
 
--- G32: telefonda HUD'daki mağaza düğmesi; menü veya yerleştirme açıkken gizli.
+-- Eski yüzen mağaza dairesi gizlenir; mağaza alt-sol ActionDock'ta görünür.
 local function refreshShopButton()
 	if shopButtonGui then
-		local blocked = menuContext.Enabled or placementContext.Enabled
-		shopButtonGui.Enabled = UserInputService.PreferredInput == Enum.PreferredInput.Touch and not blocked
+		shopButtonGui.Enabled = false
 	end
+	local blocked = menuContext.Enabled or placementContext.Enabled
+	ActionDock.Update("Shop", {
+		Visible = not blocked,
+	})
 end
 
 function ShopController:Open()
@@ -1286,12 +1295,15 @@ function ShopController:Open()
 	openToken += 1
 	render()
 	menuContext.Enabled = true
+	if backdrop then
+		backdrop.Visible = true
+	end
 	root.Visible = true
 	list.CanvasPosition = Vector2.zero
 	if GuiService.ReducedMotionEnabled then
 		popScale.Scale = 1
 	else
-		popScale.Scale = 0.9
+		popScale.Scale = 0.94
 		UIAnim.Tween(popScale, OPEN_TIME, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	end
 	focusEntry()
@@ -1306,11 +1318,14 @@ function ShopController:Close()
 	local token = openToken
 	menuContext.Enabled = false
 	GuiService.SelectedObject = nil
+	if backdrop then
+		backdrop.Visible = false
+	end
 	if GuiService.ReducedMotionEnabled then
 		root.Visible = false
 		return
 	end
-	UIAnim.Tween(popScale, CLOSE_TIME, { Scale = 0.9 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Once(function()
+	UIAnim.Tween(popScale, CLOSE_TIME, { Scale = 0.94 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Once(function()
 		if openToken == token then
 			root.Visible = false
 		end
@@ -1320,6 +1335,7 @@ end
 function ShopController:Init()
 	local playerGui = player:WaitForChild("PlayerGui")
 	gui = playerGui:WaitForChild("Shop") :: ScreenGui
+	backdrop = gui:FindFirstChild("Backdrop") :: GuiButton?
 	root = gui:WaitForChild("Root") :: Frame
 	list = root:WaitForChild("List") :: ScrollingFrame
 	template = gui:WaitForChild("CardTemplate") :: Frame
@@ -1332,8 +1348,17 @@ function ShopController:Init()
 	for _, name in TABS do
 		tabButtons[name] = tabsFrame:WaitForChild("Tab_" .. name, 10) :: TextButton
 	end
-	closeButton = root:WaitForChild("Header"):WaitForChild("CloseButton") :: TextButton
+	local header = root:WaitForChild("Header")
+	closeButton = header:WaitForChild("CloseButton") :: TextButton
+	local pill = header:FindFirstChild("LeavesPill")
+	leavesValueLabel = if pill then pill:FindFirstChild("Value") :: TextLabel? else nil
 	popScale = root:WaitForChild("Pop") :: UIScale
+	-- Gamepad odağını mağaza penceresi içinde tut
+	root.SelectionGroup = true
+	root.SelectionBehaviorUp = Enum.SelectionBehavior.Stop
+	root.SelectionBehaviorDown = Enum.SelectionBehavior.Stop
+	root.SelectionBehaviorLeft = Enum.SelectionBehavior.Stop
+	root.SelectionBehaviorRight = Enum.SelectionBehavior.Stop
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
 	closeAction = menuContext:WaitForChild("Close") :: InputAction
@@ -1370,6 +1395,26 @@ function ShopController:Start()
 	closeButton.Activated:Connect(function()
 		ShopController:Close()
 	end)
+	if backdrop then
+		backdrop.Visible = false
+		backdrop.Activated:Connect(function()
+			ShopController:Close()
+		end)
+	end
+	ActionDock.Register({
+		Id = "Shop",
+		Order = 1,
+		Label = "Shop",
+		KeyDesktop = "Tab",
+		Visible = true,
+		OnActivate = function()
+			if isOpen then
+				ShopController:Close()
+			elseif not menuContext.Enabled and not placementContext.Enabled then
+				ShopController:Open()
+			end
+		end,
+	})
 	closeAction.Pressed:Connect(function()
 		ShopController:Close()
 	end)

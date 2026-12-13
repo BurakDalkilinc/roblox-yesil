@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local DroneConfig = require(Shared:WaitForChild("Config"):WaitForChild("DroneConfig"))
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 
 -- UI ve teknik sabitler (denge sayısı değil)
 local ACTION_DEBOUNCE = 0.3 -- sn; arka arkaya istekleri engelleyen yerel bekleme
@@ -30,16 +31,20 @@ local ROW_HEIGHT = 96
 local ROW_GAP = 6
 local BUTTON_HEIGHT = 36
 
-local COLOR_PANEL_BG = Color3.fromRGB(28, 24, 20)
-local COLOR_PANEL_STROKE = Color3.fromRGB(120, 78, 32)
-local COLOR_ROW_BG = Color3.fromRGB(44, 38, 32)
-local COLOR_BAR_BG = Color3.fromRGB(20, 18, 16)
-local COLOR_TANK_FILL = Color3.fromRGB(48, 214, 204)
-local COLOR_TEXT_MAIN = Color3.fromRGB(255, 250, 238)
-local COLOR_TEXT_MUTED = Color3.fromRGB(220, 210, 192)
-local COLOR_TEXT_LEVEL = Color3.fromRGB(140, 232, 118)
-local COLOR_BTN_GREEN = Color3.fromRGB(76, 176, 72)
-local COLOR_BTN_GRAY = Color3.fromRGB(96, 92, 86)
+-- Sıcak güneşli çöl-vaha paleti (HUD/Shop ile uyumlu)
+local COLOR_PANEL_BG = Color3.fromRGB(255, 228, 166)
+local COLOR_PANEL_STROKE = Color3.fromRGB(142, 96, 44)
+local COLOR_ROW_BG = Color3.fromRGB(255, 245, 216)
+local COLOR_ROW_STROKE = Color3.fromRGB(196, 152, 92)
+local COLOR_BAR_BG = Color3.fromRGB(186, 142, 86)
+local COLOR_TANK_FILL = Color3.fromRGB(30, 198, 188)
+local COLOR_TEXT_MAIN = Color3.fromRGB(78, 48, 22)
+local COLOR_TEXT_MUTED = Color3.fromRGB(132, 94, 48)
+local COLOR_TEXT_LEVEL = Color3.fromRGB(44, 152, 54)
+local COLOR_BTN_GREEN = Color3.fromRGB(64, 178, 72)
+local COLOR_BTN_GRAY = Color3.fromRGB(166, 150, 128)
+local COLOR_BTN_TEXT = Color3.fromRGB(255, 250, 242)
+local FONT_BOLD = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold)
 
 local STATE_TEXT: { [string]: string } = {
 	Idle = "Waiting",
@@ -158,14 +163,14 @@ local function makeLabel(props: {
 	end
 	label.BackgroundTransparency = 1
 	label.BorderSizePixel = 0
-	label.Font = Enum.Font.GothamBold
+	label.FontFace = FONT_BOLD
 	label.TextSize = props.TextSize
 	label.TextColor3 = props.Color or COLOR_TEXT_MAIN
+	label.TextStrokeTransparency = 1
 	label.TextXAlignment = props.AlignX or Enum.TextXAlignment.Left
 	label.TextYAlignment = Enum.TextYAlignment.Center
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	addTextConstraint(label, props.MinSize, props.MaxSize)
-	label:AddTag("Text")
 	label.Parent = props.Parent
 	return label
 end
@@ -190,9 +195,10 @@ local function makeActionButton(props: {
 	end
 	btn.BackgroundColor3 = props.FallbackColor
 	btn.BorderSizePixel = 0
-	btn.Font = Enum.Font.GothamBold
+	btn.FontFace = FONT_BOLD
 	btn.TextSize = 14
-	btn.TextColor3 = COLOR_TEXT_MAIN
+	btn.TextColor3 = COLOR_BTN_TEXT
+	btn.TextStrokeTransparency = 0.82
 	btn.AutoButtonColor = true
 	btn.Selectable = true
 	addCorner(btn, 8)
@@ -244,21 +250,16 @@ end
 -- ===================== Düğme ve girdi =====================
 
 local function refreshButton()
-	if not buttonGui or not hudButton then
-		return
+	-- Eski yüzen daire düğme kapalı kalır; eylem alt-sol ActionDock'ta görünür.
+	if buttonGui then
+		buttonGui.Enabled = false
 	end
 	local blocked = menuContext.Enabled or placementContext.Enabled
 	local owned = #getOwnedLevels() >= 1
-	buttonGui.Enabled = owned and not blocked
-
-	local label = "Drones"
-	local input = UserInputService.PreferredInput
-	if input == Enum.PreferredInput.KeyboardAndMouse then
-		label ..= " [G]"
-	elseif input == Enum.PreferredInput.Gamepad then
-		label ..= " [Left]"
-	end
-	hudButton.Text = label
+	ActionDock.Update("Drones", {
+		Visible = owned and not blocked,
+		Active = panelOpen,
+	})
 end
 
 local function onQuickSend()
@@ -351,6 +352,7 @@ local function setPanelOpen(open: boolean)
 	panelOpen = open
 	openToken += 1
 	panelGui.Enabled = open
+	refreshButton()
 
 	if open then
 		refreshPanel()
@@ -391,10 +393,16 @@ local function buildRow(index: number, parent: Instance): DroneRow
 	frame.LayoutOrder = index
 	frame.Size = UDim2.new(1, -2, 0, ROW_HEIGHT)
 	frame.BackgroundColor3 = COLOR_ROW_BG
-	frame.BackgroundTransparency = 0.2
+	frame.BackgroundTransparency = 0
 	frame.BorderSizePixel = 0
 	frame.Visible = false
-	addCorner(frame, 8)
+	addCorner(frame, 10)
+	local rowStroke = Instance.new("UIStroke")
+	rowStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	rowStroke.Color = COLOR_ROW_STROKE
+	rowStroke.Thickness = 1.5
+	rowStroke.Transparency = 0.15
+	rowStroke.Parent = frame
 
 	local pad = Instance.new("UIPadding")
 	pad.PaddingTop = UDim.new(0, 6)
@@ -578,12 +586,12 @@ local function buildPanel(playerGui: PlayerGui)
 	local root = Instance.new("Frame")
 	root.Name = "Root"
 	root.AnchorPoint = Vector2.new(0, 0.5)
-	root.Position = UDim2.new(0.015, 0, 0.5, 0)
+	root.Position = UDim2.new(0, 16, 0.5, 0)
 	root.Size = UDim2.new(0.32, 0, 0, PANEL_MIN_HEIGHT)
 	root.BackgroundColor3 = COLOR_PANEL_BG
-	root.BackgroundTransparency = 0.18
+	root.BackgroundTransparency = 0.04
 	root.BorderSizePixel = 0
-	addCorner(root, 10)
+	addCorner(root, 14)
 
 	local sizeConstraint = Instance.new("UISizeConstraint")
 	sizeConstraint.MinSize = Vector2.new(PANEL_MIN_WIDTH, PANEL_MIN_HEIGHT)
@@ -771,6 +779,19 @@ end
 
 function DroneController:Start()
 	droneAction.Pressed:Connect(onQuickSend)
+
+	ActionDock.Register({
+		Id = "Drones",
+		Order = 4,
+		Label = "Drones",
+		KeyDesktop = "G",
+		KeyGamepad = "Left",
+		Visible = false,
+		Active = false,
+		OnActivate = function()
+			setPanelOpen(not panelOpen)
+		end,
+	})
 
 	if hudButton then
 		hudButton.Activated:Connect(function()

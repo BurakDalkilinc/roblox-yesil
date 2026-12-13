@@ -13,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
 local HeldItemController = require(script.Parent:WaitForChild("HeldItemController"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 
 local V = HoseConfig.Visual
 local BIND_NAME = "G44Hose"
@@ -42,20 +43,17 @@ local function level(): number
 end
 
 local function refreshButton()
-	if not gui or not button then
-		return
+	-- Eski yüzen daire düğme kapalı kalır; eylem alt-sol ActionDock'ta görünür.
+	if gui then
+		gui.Enabled = false
 	end
 	local blocked = menuContext.Enabled or placementContext.Enabled
-	gui.Enabled = level() >= 1 and not blocked
 	local on = player:GetAttribute("HoseOn") == true
-	local name = if on then "Drop hose" else "Hose"
-	local input = UserInputService.PreferredInput
-	if input == Enum.PreferredInput.KeyboardAndMouse then
-		name ..= " [H]"
-	elseif input == Enum.PreferredInput.Gamepad then
-		name ..= " [Up]"
-	end
-	button.Text = name
+	ActionDock.Update("Hose", {
+		Visible = level() >= 1 and not blocked,
+		Label = if on then "Drop hose" else "Hose",
+		Active = on,
+	})
 end
 
 local function request()
@@ -242,6 +240,16 @@ end
 
 function HoseController:Start()
 	hoseAction.Pressed:Connect(request)
+	ActionDock.Register({
+		Id = "Hose",
+		Order = 3,
+		Label = "Hose",
+		KeyDesktop = "H",
+		KeyGamepad = "Up",
+		Visible = false,
+		Active = false,
+		OnActivate = request,
+	})
 	refreshButton()
 	player:GetAttributeChangedSignal(HoseConfig.AttributeName):Connect(refreshButton)
 	player:GetAttributeChangedSignal("HoseOn"):Connect(refreshButton)

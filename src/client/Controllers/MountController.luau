@@ -10,6 +10,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 
 -- Görünüm sabitleri (denge değil): GameConfig.Visuals.Camel
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
@@ -73,24 +74,17 @@ local function level(): number
 end
 
 local function refreshButton()
-	if not gui or not button then
-		return
+	-- Eski yüzen daire düğme kapalı kalır; eylem alt-sol ActionDock'ta görünür.
+	if gui then
+		gui.Enabled = false
 	end
 	local blocked = menuContext.Enabled or placementContext.Enabled
-	gui.Enabled = level() >= 1 and not blocked and UserInputService.PreferredInput == Enum.PreferredInput.Touch
-	-- Bilgisayar ve gamepad'de de HUD düğmesi görünür (tıklanabilir), dokunmatikte zaten Pour'un yanında
-	if level() >= 1 and not blocked then
-		gui.Enabled = true
-	end
 	local mounted = player:GetAttribute("Mounted") == true
-	local name = if mounted then "Get off" else "Camel"
-	local input = UserInputService.PreferredInput
-	if input == Enum.PreferredInput.KeyboardAndMouse then
-		name ..= " [C]"
-	elseif input == Enum.PreferredInput.Gamepad then
-		name ..= " [X]"
-	end
-	button.Text = name
+	ActionDock.Update("Camel", {
+		Visible = level() >= 1 and not blocked,
+		Label = if mounted then "Get off" else "Camel",
+		Active = mounted,
+	})
 end
 
 local function request()
@@ -419,6 +413,16 @@ end
 
 function MountController:Start()
 	mountAction.Pressed:Connect(request)
+	ActionDock.Register({
+		Id = "Camel",
+		Order = 2,
+		Label = "Camel",
+		KeyDesktop = "C",
+		KeyGamepad = "X",
+		Visible = false,
+		Active = false,
+		OnActivate = request,
+	})
 	refreshButton()
 	player:GetAttributeChangedSignal(MountsConfig.AttributeName("Camel")):Connect(refreshButton)
 	player:GetAttributeChangedSignal("Mounted"):Connect(refreshButton)
