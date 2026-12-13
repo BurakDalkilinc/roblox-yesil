@@ -69,19 +69,34 @@ DroneConfig.ActionCooldown = 0.4 -- sn; oyuncu başına uzak çağrı aralığı
 
 -- Görünüm (yalnızca istemci, denge sayısı değil)
 DroneConfig.Visual = {
+	Scale = 1.65, -- drone boyut ölçeği (uzaktan daha net ve gösterişli)
 	ShowDistance = 450, -- stud; kameradan bundan uzak drone gizlenir
-	SprayDistance = 140, -- stud; su parçacıkları yalnızca kamera bundan yakınsa açılır
+	SprayDistance = 155, -- stud; su parçacıkları yalnızca kamera bundan yakınsa açılır
 	FarDistance = 120, -- stud; bundan uzak drone seyrek güncellenir
 	FarEvery = 3, -- FarDistance ötesinde her N karede bir güncelleme
 	PropellerSpeed = 40, -- rad/sn; pervane dönüş hızı
-	BobAmplitude = 0.4, -- stud; havada süzülme genliği
+	BobAmplitude = 0.48, -- stud; havada süzülme genliği
 	BobSpeed = 2, -- rad/sn; süzülme hızı
 	TiltMax = 0.25, -- rad; uçarken öne yatma üst sınırı
+	-- Drone bir bölgeye çağrılınca hedefte beliren ışıklı uyarı sütunu ve nabız halkaları
+	Beacon = {
+		Duration = 4.6, -- sn; ışıklı uyarının toplam süresi
+		BeamHeight = 36, -- stud; göğe yükselen ışık sütunu boyu
+		BeamRadius = 1.35, -- stud; ışık sütunu yarıçapı
+		RingStartRadius = 3.5, -- stud; yerdeki ışıklı halka başlangıç yarıçapı
+		RingEndRadius = 18.0, -- stud; genişleyen halka bitiş yarıçapı
+		PulseHz = 1.35, -- Hz; halka nabız hızı
+		LightRange = 28, -- stud; taban PointLight menzili
+		LightBrightness = 2.6,
+		Color = Color3.fromRGB(92, 238, 224), -- parlak vaha turkuazı
+		AccentColor = Color3.fromRGB(255, 224, 108), -- sıcak altın parıltı
+	},
 	Colors = {
-		Body = Color3.fromRGB(235, 235, 225),
-		Accent = Color3.fromRGB(70, 170, 90),
-		Rotor = Color3.fromRGB(60, 60, 60),
-		Water = Color3.fromRGB(120, 190, 255),
+		Body = Color3.fromRGB(242, 238, 224),
+		Accent = Color3.fromRGB(62, 188, 102),
+		Rotor = Color3.fromRGB(54, 56, 62),
+		Water = Color3.fromRGB(110, 205, 255),
+		StatusGlow = Color3.fromRGB(92, 240, 222),
 	},
 }
 

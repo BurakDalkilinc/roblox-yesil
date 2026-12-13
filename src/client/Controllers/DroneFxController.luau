@@ -5,14 +5,20 @@
 -- Performans: tek RenderStepped (G47DroneFx), uzak mesafede seyrek güncelleme, ShowDistance ötesi gizleme,
 -- tüm görünür parçalar için yeniden kullanılan dizilerle tek BulkMoveTo.
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local DroneConfig = require(Shared:WaitForChild("Config"):WaitForChild("DroneConfig"))
+local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local V = DroneConfig.Visual
+local S = V.Scale or 1
+local BCFG = V.Beacon
 local COLORS = V.Colors
+local localPlayer = Players.LocalPlayer
 
 -- Teknik sabitler (denge sayısı değildir)
 local BIND_NAME = "G47DroneFx"
@@ -26,18 +32,18 @@ local BOB_SMOOTH = 6 -- süzülme geçiş yumuşatma
 local TILT_REF_SPEED = 14 -- stud/sn; bu yatay hızda tam TiltMax açısına ulaşılır
 local IDLE_ROTOR_SCALE = 0.6 -- Idle/Shelter durumunda pervane hız çarpanı
 local ROTOR_DISC_TRANSPARENCY = 0.55
-local SPRAY_RATE = 30
-local SPRAY_OFFSET = CFrame.new(0, -0.62, 0)
-local BLADE_Y_OFFSET = CFrame.new(0, 0.02, 0)
+local SPRAY_RATE = 36
+local SPRAY_OFFSET = CFrame.new(0, -0.62 * S, 0)
+local BLADE_Y_OFFSET = CFrame.new(0, 0.02 * S, 0)
 local MAX_DT = 0.1
 local MAX_EFF_DT = 0.25
 local EPS = 1e-3
 
--- Sabit model yerleşimi (drone yerel uzayı, ön yüz -Z)
-local ARM_IN = 0.45
-local ARM_OUT = 1.15
-local ARM_Y = 0.08
-local ROTOR_Y = 0.20
+-- Sabit model yerleşimi (drone yerel uzayı, ön yüz -Z; DroneConfig.Visual.Scale ile ölçekli)
+local ARM_IN = 0.45 * S
+local ARM_OUT = 1.15 * S
+local ARM_Y = 0.08 * S
+local ROTOR_Y = 0.20 * S
 
 type ArmSpec = { X: number, Z: number, Dir: number }
 local ARM_SPECS: { ArmSpec } = {
@@ -49,9 +55,10 @@ local ARM_SPECS: { ArmSpec } = {
 
 local STATIC_REL: { CFrame } = {
 	UPRIGHT, -- 1: gövde (silindir)
-	CFrame.new(0, 0.04, 0) * UPRIGHT, -- 2: vurgu şeridi
-	CFrame.new(0, 0.31, -0.22), -- 3: üst yaprak / ön işaret
-	CFrame.new(0, -0.40, 0) * UPRIGHT, -- 4: alt fıskiye başlığı
+	CFrame.new(0, 0.04 * S, 0) * UPRIGHT, -- 2: vurgu şeridi
+	CFrame.new(0, 0.31 * S, -0.22 * S), -- 3: üst yaprak / ön işaret
+	CFrame.new(0, -0.40 * S, 0) * UPRIGHT, -- 4: alt fıskiye başlığı
+	CFrame.new(0, -0.14 * S, 0) * UPRIGHT, -- 5: parlayan durum ışık halkası
 }
 
 local ARM_LENGTH = 0
@@ -82,6 +89,7 @@ type Visual = {
 	OwnerUserId: number,
 	Index: number,
 	State: string,
+	ZoneId: number,
 	From: Vector3,
 	To: Vector3,
 	HasFrom: boolean,
@@ -107,6 +115,18 @@ local DroneFxController = {}
 local dronesFolder: Folder
 local fxFolder: Folder
 local visuals: { [Folder]: Visual } = {}
+type BeaconEntry = {
+	Model: Model,
+	Beam: Part,
+	CoreBeam: Part,
+	RingA: Part,
+	RingB: Part,
+	Light: PointLight,
+	Emitter: ParticleEmitter,
+	Center: Vector3,
+	StartTime: number,
+}
+local beacons: { BeaconEntry } = {}
 local bulkParts: { BasePart } = {}
 local bulkCFs: { CFrame } = {}
 local frame = 0
@@ -135,7 +155,133 @@ local function evalBase(v: Visual, now: number): Vector3
 	return v.From:Lerp(v.To, t)
 end
 
-local function applyAttribute(v: Visual, name: string, value: any)
+local function spawnZoneBeacon(zoneId: number)
+	if not fxFolder or not BCFG then
+		return
+	end
+	local def = ZonesConfig.ById[zoneId]
+	if not def then
+		return
+	end
+	local center = ZonesConfig.GetCenter(def)
+	local groundY = GameConfig.ZoneGround.BaseHeight + GameConfig.ZoneGround.HeightJitter + 0.12
+	local basePos = Vector3.new(center.X, groundY, center.Z)
+
+	local m = Instance.new("Model")
+	m.Name = "DroneBeacon_" .. tostring(zoneId)
+
+	local function makeBeaconPart(name: string, size: Vector3, color: Color3, trans: number): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = Enum.PartType.Cylinder
+		p.Size = size
+		p.Color = color
+		p.Material = Enum.Material.Neon
+		p.Transparency = trans
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Parent = m
+		return p
+	end
+
+	-- Göğe yükselen ışıklı uyarı sütunu + sıcak altın iç çekirdek + iki genişleyen zemin halkası
+	local beam = makeBeaconPart("Beam", Vector3.new(BCFG.BeamHeight, BCFG.BeamRadius * 2, BCFG.BeamRadius * 2), BCFG.Color, 0.45)
+	beam.CFrame = CFrame.new(basePos + Vector3.new(0, BCFG.BeamHeight * 0.5, 0)) * UPRIGHT
+
+	local core = makeBeaconPart("CoreBeam", Vector3.new(BCFG.BeamHeight * 0.92, BCFG.BeamRadius * 0.72, BCFG.BeamRadius * 0.72), BCFG.AccentColor, 0.25)
+	core.CFrame = CFrame.new(basePos + Vector3.new(0, BCFG.BeamHeight * 0.46, 0)) * UPRIGHT
+
+	local d0 = BCFG.RingStartRadius * 2
+	local ringA = makeBeaconPart("RingA", Vector3.new(0.28, d0, d0), BCFG.Color, 0.2)
+	ringA.CFrame = CFrame.new(basePos + Vector3.new(0, 0.18, 0)) * UPRIGHT
+
+	local ringB = makeBeaconPart("RingB", Vector3.new(0.22, d0, d0), BCFG.AccentColor, 0.35)
+	ringB.CFrame = CFrame.new(basePos + Vector3.new(0, 0.24, 0)) * UPRIGHT
+
+	local light = Instance.new("PointLight")
+	light.Color = BCFG.Color
+	light.Range = BCFG.LightRange
+	light.Brightness = BCFG.LightBrightness
+	light.Shadows = false
+	light.Parent = ringA
+
+	local em = Instance.new("ParticleEmitter")
+	em.Color = ColorSequence.new(BCFG.AccentColor, BCFG.Color)
+	em.LightEmission = 1
+	em.LightInfluence = 0
+	em.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.75), NumberSequenceKeypoint.new(1, 0.1) })
+	em.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+	em.Lifetime = NumberRange.new(0.8, 1.4)
+	em.Speed = NumberRange.new(6, 14)
+	em.SpreadAngle = Vector2.new(35, 35)
+	em.EmissionDirection = Enum.NormalId.Top
+	em.Rate = 24
+	em.Parent = ringA
+	em:Emit(18)
+
+	m.Parent = fxFolder
+	table.insert(beacons, {
+		Model = m,
+		Beam = beam,
+		CoreBeam = core,
+		RingA = ringA,
+		RingB = ringB,
+		Light = light,
+		Emitter = em,
+		Center = basePos,
+		StartTime = os.clock(),
+	})
+end
+
+local function updateBeacons(clockNow: number)
+	if #beacons == 0 then
+		return
+	end
+	local dur = BCFG.Duration
+	local r0, r1 = BCFG.RingStartRadius, BCFG.RingEndRadius
+	for i = #beacons, 1, -1 do
+		local b = beacons[i]
+		local age = clockNow - b.StartTime
+		if age >= dur or not b.Model.Parent then
+			b.Emitter.Enabled = false
+			b.Model:Destroy()
+			table.remove(beacons, i)
+			continue
+		end
+		local life = age / dur
+		-- Başta hızlı belir, sonda yumuşak sön
+		local fadeIn = math.clamp(age / 0.22, 0, 1)
+		local fadeOut = math.clamp((1 - life) / 0.30, 0, 1)
+		local alpha = fadeIn * fadeOut
+		local shimmer = 0.88 + 0.12 * math.sin(age * 9)
+
+		local bw = BCFG.BeamRadius * 2 * (0.85 + 0.25 * shimmer) * (0.4 + 0.6 * fadeOut)
+		b.Beam.Size = Vector3.new(BCFG.BeamHeight, bw, bw)
+		b.Beam.Transparency = 1 - 0.52 * alpha * shimmer
+		b.CoreBeam.Size = Vector3.new(BCFG.BeamHeight * 0.92, bw * 0.36, bw * 0.36)
+		b.CoreBeam.Transparency = 1 - 0.72 * alpha
+
+		-- İki fazlı genişleyen zemin ışıklı nabız halkası
+		local pA = (age * BCFG.PulseHz) % 1
+		local pB = (age * BCFG.PulseHz + 0.5) % 1
+		local dA = (r0 + (r1 - r0) * pA) * 2
+		local dB = (r0 + (r1 - r0) * pB) * 2
+		b.RingA.Size = Vector3.new(0.28, dA, dA)
+		b.RingA.Transparency = 1 - (1 - pA) * 0.80 * alpha
+		b.RingB.Size = Vector3.new(0.22, dB, dB)
+		b.RingB.Transparency = 1 - (1 - pB) * 0.68 * alpha
+
+		b.Light.Brightness = BCFG.LightBrightness * alpha * shimmer
+		if life > 0.68 then
+			b.Emitter.Enabled = false
+		end
+	end
+end
+
+local function applyAttribute(v: Visual, name: string, value: any, isLive: boolean?)
 	if name == "OwnerUserId" then
 		v.OwnerUserId = if isFiniteNumber(value) then value else 0
 		v.Phase = computePhase(v.OwnerUserId, v.Index)
@@ -144,6 +290,14 @@ local function applyAttribute(v: Visual, name: string, value: any)
 		v.Phase = computePhase(v.OwnerUserId, v.Index)
 	elseif name == "State" then
 		v.State = if type(value) == "string" then value else "Idle"
+	elseif name == "ZoneId" then
+		local nextZone = if isFiniteNumber(value) then math.floor(value) else 0
+		local prevZone = v.ZoneId
+		v.ZoneId = nextZone
+		-- Yerel oyuncu drone'u yeni bir alana çağırdığında o bölgede ışıklı uyarı yak!
+		if isLive and nextZone > 0 and nextZone ~= prevZone and v.OwnerUserId == localPlayer.UserId then
+			spawnZoneBeacon(nextZone)
+		end
 	elseif name == "From" then
 		if isValidVec3(value) then
 			v.From = value
@@ -225,32 +379,41 @@ local function buildVisual(folder: Folder): Visual
 		table.insert(baseTrans, transparency)
 	end
 
-	-- Gövde, vurgu şeridi, üst yaprak işareti, alt fıskiye
-	local body = makePart(model, "Body", Enum.PartType.Cylinder, Vector3.new(0.55, 1.7, 1.7), COLORS.Body, Enum.Material.SmoothPlastic, 0)
-	local stripe = makePart(model, "AccentStripe", Enum.PartType.Cylinder, Vector3.new(0.14, 1.78, 1.78), COLORS.Accent, Enum.Material.SmoothPlastic, 0)
-	local leaf = makePart(model, "LeafMarker", Enum.PartType.Block, Vector3.new(0.38, 0.12, 0.62), COLORS.Accent, Enum.Material.SmoothPlastic, 0)
-	local sprinkler = makePart(model, "Sprinkler", Enum.PartType.Cylinder, Vector3.new(0.32, 0.44, 0.44), COLORS.Rotor, Enum.Material.Metal, 0)
+	-- Gövde, vurgu şeridi, üst yaprak işareti, alt fıskiye ve parlayan durum halkası (Scale ile büyütülmüş)
+	local body = makePart(model, "Body", Enum.PartType.Cylinder, Vector3.new(0.55 * S, 1.7 * S, 1.7 * S), COLORS.Body, Enum.Material.SmoothPlastic, 0)
+	local stripe = makePart(model, "AccentStripe", Enum.PartType.Cylinder, Vector3.new(0.16 * S, 1.80 * S, 1.80 * S), COLORS.Accent, Enum.Material.SmoothPlastic, 0)
+	local leaf = makePart(model, "LeafMarker", Enum.PartType.Block, Vector3.new(0.42 * S, 0.14 * S, 0.68 * S), COLORS.Accent, Enum.Material.SmoothPlastic, 0)
+	local sprinkler = makePart(model, "Sprinkler", Enum.PartType.Cylinder, Vector3.new(0.34 * S, 0.48 * S, 0.48 * S), COLORS.Rotor, Enum.Material.Metal, 0)
+	local glowRing = makePart(model, "StatusGlow", Enum.PartType.Cylinder, Vector3.new(0.10 * S, 1.86 * S, 1.86 * S), COLORS.StatusGlow or COLORS.Accent, Enum.Material.Neon, 0.15)
+	local droneLight = Instance.new("PointLight")
+	droneLight.Color = COLORS.StatusGlow or COLORS.Water
+	droneLight.Range = 14
+	droneLight.Brightness = 0.85
+	droneLight.Shadows = false
+	droneLight.Parent = glowRing
 
 	staticParts[1] = body
 	staticParts[2] = stripe
 	staticParts[3] = leaf
 	staticParts[4] = sprinkler
+	staticParts[5] = glowRing
 	registerVisible(body, 0)
 	registerVisible(stripe, 0)
 	registerVisible(leaf, 0)
 	registerVisible(sprinkler, 0)
+	registerVisible(glowRing, 0.15)
 
 	-- 4 kısa kol ve uçlarında 4 dönen pervane (disk + kanat)
 	for i = 1, 4 do
-		local arm = makePart(model, "Arm" .. i, Enum.PartType.Block, Vector3.new(0.16, 0.14, ARM_LENGTH), COLORS.Body, Enum.Material.SmoothPlastic, 0)
-		staticParts[4 + i] = arm
+		local arm = makePart(model, "Arm" .. i, Enum.PartType.Block, Vector3.new(0.18 * S, 0.16 * S, ARM_LENGTH), COLORS.Body, Enum.Material.SmoothPlastic, 0)
+		staticParts[5 + i] = arm
 		registerVisible(arm, 0)
 
-		local disc = makePart(model, "RotorDisc" .. i, Enum.PartType.Cylinder, Vector3.new(0.06, 1.05, 1.05), COLORS.Rotor, Enum.Material.SmoothPlastic, ROTOR_DISC_TRANSPARENCY)
+		local disc = makePart(model, "RotorDisc" .. i, Enum.PartType.Cylinder, Vector3.new(0.06 * S, 1.10 * S, 1.10 * S), COLORS.Rotor, Enum.Material.SmoothPlastic, ROTOR_DISC_TRANSPARENCY)
 		rotorDiscs[i] = disc
 		registerVisible(disc, ROTOR_DISC_TRANSPARENCY)
 
-		local blade = makePart(model, "RotorBlade" .. i, Enum.PartType.Block, Vector3.new(1.0, 0.04, 0.14), COLORS.Rotor, Enum.Material.SmoothPlastic, 0)
+		local blade = makePart(model, "RotorBlade" .. i, Enum.PartType.Block, Vector3.new(1.06 * S, 0.05 * S, 0.15 * S), COLORS.Rotor, Enum.Material.SmoothPlastic, 0)
 		rotorBlades[i] = blade
 		registerVisible(blade, 0)
 	end
@@ -300,6 +463,7 @@ local function buildVisual(folder: Folder): Visual
 		OwnerUserId = 0,
 		Index = 1,
 		State = "Idle",
+		ZoneId = 0,
 		From = Vector3.zero,
 		To = Vector3.zero,
 		HasFrom = false,
@@ -319,12 +483,12 @@ local function buildVisual(folder: Folder): Visual
 		AccumDt = 0,
 	}
 
-	-- Mevcut attribute'ları oku
+	-- Mevcut attribute'ları oku (girişte eski ZoneId için uyarı yakma)
 	for name, value in folder:GetAttributes() do
-		applyAttribute(v, name, value)
+		applyAttribute(v, name, value, false)
 	end
 	v.AttrConn = folder.AttributeChanged:Connect(function(name: string)
-		applyAttribute(v, name, folder:GetAttribute(name))
+		applyAttribute(v, name, folder:GetAttribute(name), true)
 	end)
 
 	return v
@@ -538,6 +702,7 @@ local function step(dt: number)
 		table.clear(bulkParts)
 		table.clear(bulkCFs)
 	end
+	updateBeacons(os.clock())
 end
 
 -- ===================== Dış arayüz ve yaşam döngüsü =====================

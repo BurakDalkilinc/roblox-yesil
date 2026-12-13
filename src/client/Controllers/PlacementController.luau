@@ -28,6 +28,7 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("StructureModels"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
+local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 
 -- UI / görsel sabitler (denge sayısı değildir)
@@ -69,19 +70,19 @@ local REASON_TOAST = { -- sunucu hatası -> HUD toast anahtarı
 	NotOwner = "NotOwner",
 }
 local HINTS = {
-	[Enum.PreferredInput.KeyboardAndMouse] = "Click to place. R to rotate. Q to cancel.",
-	[Enum.PreferredInput.Gamepad] = "Walk to move it. R2 to place. X to rotate. B to cancel.",
-	[Enum.PreferredInput.Touch] = "Walk to move it, then press Place.",
+	[Enum.PreferredInput.KeyboardAndMouse] = "Click: Place   |   R: Rotate   |   Q: Cancel",
+	[Enum.PreferredInput.Gamepad] = "Move: Walk   |   R2: Place   |   X: Rotate   |   B: Cancel",
+	[Enum.PreferredInput.Touch] = "Walk to position, then tap Place",
 }
 local PIPE_HINTS = {
-	[Enum.PreferredInput.KeyboardAndMouse] = "Click to lay a pipe. Click an end to start there. X: remove. Enter: done.",
-	[Enum.PreferredInput.Gamepad] = "Walk to stretch the pipe. R2 to place. Y to remove. L1 when done.",
-	[Enum.PreferredInput.Touch] = "Walk to stretch the pipe, then press Place.",
+	[Enum.PreferredInput.KeyboardAndMouse] = "Click: Lay Pipe   |   X: Remove   |   Enter: Done",
+	[Enum.PreferredInput.Gamepad] = "R2: Lay Pipe   |   Y: Remove   |   L1: Done",
+	[Enum.PreferredInput.Touch] = "Walk to stretch pipe, then tap Place",
 }
 local REMOVE_HINTS = {
-	[Enum.PreferredInput.KeyboardAndMouse] = "Click your pipe twice to remove it. X to go back.",
-	[Enum.PreferredInput.Gamepad] = "Walk to your pipe. R2 twice to remove it. Y to go back.",
-	[Enum.PreferredInput.Touch] = "Walk to your pipe. Press Place twice to remove it.",
+	[Enum.PreferredInput.KeyboardAndMouse] = "Click your pipe twice to remove   |   X: Back",
+	[Enum.PreferredInput.Gamepad] = "R2 twice on your pipe to remove   |   Y: Back",
+	[Enum.PreferredInput.Touch] = "Walk to your pipe, tap Place twice to remove",
 }
 
 local PlacementController = { LastBuildClock = -1e9 }
@@ -741,6 +742,13 @@ function PlacementController:Begin(kindId: string)
 	buildGhost(kindId)
 	titleLabel.Text = def.DisplayName
 	info.Visible = true
+	local infoScale = info:FindFirstChildOfClass("UIScale")
+	if not infoScale then
+		infoScale = Instance.new("UIScale")
+		infoScale.Parent = info
+	end
+	UIAnim.Pop(infoScale :: UIScale, 0.14)
+	AudioController.PlayPanel(true)
 	context.Enabled = true
 	pourAction.Enabled = false
 	-- G28: kuşbakışında prompt'lara (mağaza vb.) tıklanıp açılmasın
