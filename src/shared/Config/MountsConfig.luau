@@ -40,17 +40,19 @@ MountsConfig.ToggleCooldown = 0.45 -- sn; binme/inme isteği aralığı (oyuncu 
 MountsConfig.RideHeight = 2.6 -- binince karakter bu kadar yükselir (HipHeight artışı, stud)
 MountsConfig.BodyHeight = 2.0 -- deve gövdesinin zeminden yüksekliği (toynaklar zemine basar, stud)
 MountsConfig.MountDistance = 10 -- ProximityPrompt (E) etkileşim uzaklığı (stud)
+MountsConfig.RecallDistance = 12 -- deve çadırındaki çağırma direği etkileşim uzaklığı (stud)
+MountsConfig.RecallCooldown = 1.2 -- sn; kayıp deveyi çadıra ışınlama bekleme süresi
 MountsConfig.InteractSlack = 6 -- sunucu uzaklık doğrulama payı (stud)
 MountsConfig.DismountSideOffset = 3.4 -- inerken karakterin devenin yanına bırakılma mesafesi (stud)
 
--- Sahibi deveye sahipken (ilk girişte veya satın alınca) devenin vahada doğduğu açık noktalar
+-- Sahibi deveye sahipken (ilk girişte, satın alınca veya kayıp deveyi çağırınca) devenin çadırda doğduğu noktalar
 MountsConfig.OasisSpawnSlots = {
-	{ Position = Vector3.new(7.5, 0.1, -23.5), LookAt = Vector3.new(0, 0.1, -22.0) },
-	{ Position = Vector3.new(-7.5, 0.1, -23.5), LookAt = Vector3.new(0, 0.1, -22.0) },
-	{ Position = Vector3.new(14.5, 0.1, -25.5), LookAt = Vector3.new(0, 0.1, -22.0) },
-	{ Position = Vector3.new(-14.5, 0.1, -25.5), LookAt = Vector3.new(0, 0.1, -22.0) },
-	{ Position = Vector3.new(23.5, 0.1, -8.0), LookAt = Vector3.new(0, 0.1, 0) },
-	{ Position = Vector3.new(-23.5, 0.1, -8.0), LookAt = Vector3.new(0, 0.1, 0) },
+	{ Position = Vector3.new(25.5, 0.1, -29.5), LookAt = Vector3.new(12.0, 0.1, -20.0) }, -- deve çadırı orta gölgelik
+	{ Position = Vector3.new(29.2, 0.1, -27.2), LookAt = Vector3.new(14.0, 0.1, -18.0) }, -- deve çadırı sağ bölme
+	{ Position = Vector3.new(22.0, 0.1, -31.8), LookAt = Vector3.new(10.0, 0.1, -21.0) }, -- deve çadırı sol bölme
+	{ Position = Vector3.new(17.5, 0.1, -26.8), LookAt = Vector3.new(6.0, 0.1, -20.0) }, -- çadır önü sol
+	{ Position = Vector3.new(31.2, 0.1, -21.5), LookAt = Vector3.new(16.0, 0.1, -16.0) }, -- çadır önü sağ
+	{ Position = Vector3.new(14.0, 0.1, -24.5), LookAt = Vector3.new(0, 0.1, -22.0) }, -- vaha tarafı yedek
 }
 MountsConfig.OasisFallbackRadius = 24.5 -- 6'dan fazla oyuncu olursa vaha çevresinde yedek halka yarıçapı
 

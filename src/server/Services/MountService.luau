@@ -15,6 +15,7 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local SkinsConfig = require(Shared:WaitForChild("Config"):WaitForChild("SkinsConfig"))
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local MountRequest = Remotes:WaitForChild("MountRequest") :: RemoteEvent
+local Notify = Remotes:WaitForChild("Notify") :: RemoteEvent
 
 local CAMELS_FOLDER_NAME = "Camels"
 local MODEL_TAG = "CamelMount" -- istemci canlı hareketini ve binici pozunu bu etiketli modellere uygular
@@ -42,6 +43,8 @@ local camelsFolder: Folder
 local ownerCamel: { [Player]: CamelEntry } = {}
 local riderCamel: { [Player]: CamelEntry } = {}
 local lastToggle: { [Player]: number } = {}
+local lastRecall: { [Player]: number } = {}
+local boundRecallPrompts: { [ProximityPrompt]: boolean } = {}
 
 local function getCharacterParts(player: Player): (Model?, Humanoid?, BasePart?)
 	local character = player.Character
@@ -74,6 +77,14 @@ local function groundYAt(x: number, z: number): number
 		end
 	end
 	local map = workspace:FindFirstChild("Map")
+	if map then
+		for _, skipName in { "CamelTent", "BaseCamp", "Shop" } do
+			local m = map:FindFirstChild(skipName)
+			if m then
+				table.insert(ignore, m)
+			end
+		end
+	end
 	local oasis = map and map:FindFirstChild("Oasis")
 	if oasis then
 		local area = oasis:FindFirstChild("WaterArea")
@@ -253,6 +264,22 @@ local function buildCamelModel(owner: Player, level: number, g: CFrame): (Model,
 	prompt.UIOffset = Vector2.new(0, -18)
 	prompt.Enabled = true
 	prompt.Parent = body
+
+	-- Kayıp deveyi çadıra ışınlarken altın kum parıltısı efekti
+	local fx = Instance.new("ParticleEmitter")
+	fx.Name = "RecallFx"
+	fx.Rate = 0
+	fx.Enabled = false
+	fx.Color = ColorSequence.new(Color3.fromRGB(255, 224, 130), Color3.fromRGB(240, 180, 75))
+	fx.LightEmission = 0.5
+	fx.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.65), NumberSequenceKeypoint.new(1, 0.08) })
+	fx.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+	fx.Lifetime = NumberRange.new(0.45, 0.85)
+	fx.Speed = NumberRange.new(3.5, 8.5)
+	fx.SpreadAngle = Vector2.new(80, 80)
+	fx.EmissionDirection = Enum.NormalId.Top
+	fx.Acceleration = Vector3.new(0, -6, 0)
+	fx.Parent = body
 
 	model.PrimaryPart = body
 	model:SetAttribute("OwnerUserId", owner.UserId)
@@ -546,6 +573,74 @@ local function syncOwnerCamel(owner: Player)
 	end)
 end
 
+-- Kayıp deveyi çadırdaki boş bir bölmeye ışınlar (sunucu doğrulamalı; CamelTent/HitchingPost/RecallCamelPrompt tetikler).
+local function recallOwnerCamel(player: Player, promptPart: BasePart?)
+	if not player:GetAttribute("DataLoaded") then
+		return
+	end
+	local now = os.clock()
+	if now - (lastRecall[player] or -math.huge) < MountsConfig.RecallCooldown then
+		return
+	end
+	local _, _, root = getCharacterParts(player)
+	if not root then
+		return
+	end
+	if promptPart and (root.Position - promptPart.Position).Magnitude > MountsConfig.RecallDistance + MountsConfig.InteractSlack then
+		return
+	end
+	lastRecall[player] = now
+
+	local level = MountsConfig.ClampLevel("Camel", player:GetAttribute(MountsConfig.AttributeName("Camel")))
+	if level < 1 then
+		Notify:FireClient(player, { Type = "Error", Key = "NoMount" })
+		return
+	end
+
+	-- Sahibin devesi henüz oluşmadıysa oluştur; varsa başkası biniyorsa güvenle indirip çadıra ışınla
+	local entry = ownerCamel[player]
+	if not entry or not entry.Model.Parent or not entry.Body.Parent then
+		syncOwnerCamel(player)
+		entry = ownerCamel[player]
+	end
+	if not entry or not entry.Model.Parent or not entry.Body.Parent then
+		return
+	end
+
+	if entry.Rider and entry.Rider.Parent == Players then
+		MountService:Dismount(entry.Rider)
+	end
+
+	local spawnCF = pickSpawnGroundCFrame(player)
+	entry.RideWeld.Part0 = nil
+	entry.Body.Anchored = true
+	entry.Body.AssemblyLinearVelocity = Vector3.zero
+	entry.Body.AssemblyAngularVelocity = Vector3.zero
+	entry.Model:PivotTo(spawnCF * CFrame.new(0, MountsConfig.BodyHeight, 0))
+	entry.Rider = nil
+	entry.Model:SetAttribute("RiderUserId", 0)
+	entry.Prompt.Enabled = true
+
+	local fx = entry.Body:FindFirstChild("RecallFx")
+	if fx and fx:IsA("ParticleEmitter") then
+		fx:Emit(22)
+	end
+	Notify:FireClient(player, { Type = "Info", Key = "CamelRecalled" })
+end
+
+-- Haritadaki CamelTent çağrı direğini (RecallCamelPrompt) güvenle bağlar.
+local function bindRecallPrompt(inst: Instance)
+	if not inst:IsA("ProximityPrompt") or inst.Name ~= "RecallCamelPrompt" or boundRecallPrompts[inst] then
+		return
+	end
+	boundRecallPrompts[inst] = true
+	inst.Triggered:Connect(function(triggerPlayer: Player)
+		local p = inst.Parent
+		local part = if p and p:IsA("BasePart") then p elseif p and p:IsA("Attachment") and p.Parent and p.Parent:IsA("BasePart") then p.Parent else nil
+		recallOwnerCamel(triggerPlayer, part)
+	end)
+end
+
 -- Space ile inme isteği: sadece biniliyorsa indirir (uzaktan deve çağırma/binme yoktur).
 local function onMountRequest(player: Player)
 	if not player:GetAttribute("DataLoaded") then
@@ -647,8 +742,24 @@ function MountService:Start()
 			end
 		end
 		lastToggle[player] = nil
+		lastRecall[player] = nil
 	end)
 	MountRequest.OnServerEvent:Connect(onMountRequest)
+
+	-- Haritadaki deve çadırı çağırma direğini dinle (mevcut veya sonradan eklenen)
+	local map = workspace:FindFirstChild("Map")
+	if map then
+		for _, d in map:GetDescendants() do
+			if d.Name == "RecallCamelPrompt" then
+				bindRecallPrompt(d)
+			end
+		end
+		map.DescendantAdded:Connect(function(d)
+			if d.Name == "RecallCamelPrompt" then
+				bindRecallPrompt(d)
+			end
+		end)
+	end
 end
 
 return MountService

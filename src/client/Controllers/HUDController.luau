@@ -56,8 +56,9 @@ local TOAST_TEXT = {
 	TooLong = "Too long",
 	Water = "Can't go through the water",
 	Connected = "Connected!",
-	-- G21: deve
+	-- G21: deve ve deve çadırı
 	NoMount = "Buy a camel in the shop",
+	CamelRecalled = "Camel returned to camp!",
 	-- G30: lobiye dönüş
 	NoLobby = "Not available here",
 	TeleportFailed = "Teleport failed. Try again.",

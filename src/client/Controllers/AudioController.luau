@@ -1362,11 +1362,15 @@ function AudioController:Start()
 		end
 	end)
 
-	-- Hata sesi: sadece Notify "Error"
+	-- Hata sesi ve deve çağırma bildirimi
 	local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 	Notify.OnClientEvent:Connect(function(payload)
-		if type(payload) == "table" and payload.Type == "Error" then
-			playOneShot("Error", nil, nil, nil, false)
+		if type(payload) == "table" then
+			if payload.Type == "Error" then
+				playOneShot("Error", nil, nil, nil, false)
+			elseif payload.Type == "Info" and payload.Key == "CamelRecalled" then
+				playOneShot("ContainerFull", nil, 0.65, 1.12, false)
+			end
 		end
 	end)
 
