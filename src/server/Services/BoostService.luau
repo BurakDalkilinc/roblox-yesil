@@ -1,6 +1,6 @@
 -- BoostService (G41): kazanç ve kapasite çarpanlarının TEK yeri (sadece sunucu).
 -- Kaynaklar RegisterSource ile kaydolur: fn(player) -> { Capacity: number?, Leaves: number?, Speed: number? }? (nil = etkisiz).
--- Kaynaklar: yağmur ve kum fırtınası (WeatherService). G46 Robux paketi de buraya kaynak olarak eklenecek.
+-- Kaynaklar: yağmur ve kum fırtınası (WeatherService), Robux paketi "GamePass" (G46, MonetizationService: sahip olunan en yüksek pass).
 -- G42: Speed = yürüyüş/binek hızı çarpanı (fırtınada < 1), WaterService:ApplyWalkSpeed uygular.
 --
 -- Birleşme kuralı:

@@ -6,9 +6,13 @@
 -- G32: mağaza her yerden açılır: Gameplay/Shop aksiyonu (Tab, gamepad, telefonda HUD'daki ShopButton)
 -- açar/kapatır. Tezgâhın ProximityPrompt'u da açar. Roblox oyuncu listesi (PlayerList) gizlenir, Tab bizimdir.
 -- Başka bir menü (yapı paneli, Lobby paneli) veya yerleştirme açıkken Shop aksiyonu bir şey yapmaz.
+-- G46: dördüncü sekme "Boosts": üç game pass kartı (MonetizationConfig). Sahip olunanlar "Owned", sıradaki "Buy"
+-- (Robux fiyatı GetProductInfo ile, ayrı etikette), kilitliler "Requires" + önceki çarpan, Id 0 ise "Coming soon".
+-- "Buy" sunucuya Tier yollar (Remotes.BuyPass); sıra kontrolü ve satın alma penceresi sunucuda. Sonuç PassTier'dan gelir.
 
 local CollectionService = game:GetService("CollectionService")
 local GuiService = game:GetService("GuiService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local StarterGui = game:GetService("StarterGui")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,6 +25,7 @@ local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("Upgra
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
 local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
+local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
@@ -35,7 +40,8 @@ local BURST_COUNT = 8
 local BURST_TIME = 0.7
 
 local ERROR_TOAST = { NotEnough = "NotEnough", Max = "MaxLevel" }
-local TABS = { "Containers", "Upgrades", "Structures" }
+local PASS_ERROR_TOAST = { Owned = "PassOwned", Locked = "PassLocked", Unavailable = "PassUnavailable", NotLoaded = "Busy", Busy = "Busy" } -- G46
+local TABS = { "Containers", "Upgrades", "Structures", "Boosts" }
 
 local ShopController = {}
 
@@ -46,6 +52,7 @@ local list: ScrollingFrame
 local template: Frame
 local upgradeTemplate: Frame
 local structureTemplate: Frame
+local passTemplate: Frame? -- G46
 local structuresFolder: Instance
 local pipesFolder: Instance
 local pipeCard: Frame? = nil -- G20
@@ -64,6 +71,9 @@ local upgradeCards: { [string]: Frame } = {}
 local mountCards: { [string]: Frame } = {} -- G21: Upgrades sekmesinde, UpgradeTemplate ile
 local structureCards: { [string]: Frame } = {}
 local hoseCard: Frame? = nil -- G44: Upgrades sekmesinde, devenin ardından
+local passCards: { [number]: Frame } = {} -- G46: [Tier]
+local passPrices: { [number]: number | false } = {} -- G46: [Tier] = Robux (false = alınamadı), nil = yükleniyor
+local awaitingPass = false -- G46: bu oturumda satın alma penceresi açıldı mı (girişteki yüklemede kutlama olmasın)
 local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
 local pending = false
@@ -350,6 +360,69 @@ local function refreshPipeCard(card: Frame, leaves: number)
 	card:SetAttribute("State", if full then "Full" else "Buy")
 end
 
+-- G46: pass kartı. Çarpan, fiyat (Robux) ve gereken pass ayrı etiketlerde.
+local function passTier(): number
+	local v = player:GetAttribute(MonetizationConfig.AttributeName)
+	return if type(v) == "number" then v else 0
+end
+
+local function multText(m: number): string
+	return tostring(m) .. "x"
+end
+
+local function refreshPassCard(card: Frame, pass: MonetizationConfig.Pass)
+	local tier = passTier()
+	local available = MonetizationConfig.IsAvailable(pass)
+	local state = if pass.Tier <= tier then "Owned" elseif not available then "Soon" elseif pass.Tier == tier + 1 then "Buy" else "Locked"
+	local buy = card.BuyButton :: TextButton
+	local price = passPrices[pass.Tier]
+
+	;(card:FindFirstChild("Name") :: TextLabel).Text = pass.DisplayName
+	card.Desc.Text = pass.Description
+	card.MultValue.Text = multText(pass.Multiplier)
+	local showPrice = state == "Buy" or state == "Locked"
+	card.PriceIcon.Visible = showPrice and type(price) == "number"
+	card.PriceValue.Visible = showPrice
+	card.PriceValue.Text = if type(price) == "number" then Format.Number(price) elseif price == false then "-" else "..."
+
+	buy.Visible = state == "Buy"
+	buy.Active = state == "Buy"
+	buy.Selectable = state == "Buy"
+	setBuyTags(buy, if state == "Buy" then "Green" else nil)
+
+	local prev = MonetizationConfig.ByTier[pass.Tier - 1]
+	local locked = state == "Locked" and prev ~= nil
+	card.NeedText.Visible = locked
+	card.NeedValue.Visible = locked
+	card.NeedValue.Text = if prev then multText(prev.Multiplier) else ""
+
+	card.Status.Visible = state == "Owned" or state == "Soon"
+	card.Status.Text = if state == "Owned" then "Owned" else "Coming soon"
+	card:SetAttribute("State", state)
+	local dim = state == "Locked" or state == "Soon"
+	setDim(card, dim)
+	card.BackgroundTransparency = if dim then 0.35 else 0
+end
+
+-- G46: Robux fiyatları bir kez istemcide okunur (rehber: fiyat optimizasyonu istemcide doğru fiyatı gösterir).
+local pricesRequested = false
+local function loadPassPrices(onDone: () -> ())
+	if pricesRequested then
+		return
+	end
+	pricesRequested = true
+	for _, pass in MonetizationConfig.Passes do
+		if MonetizationConfig.IsAvailable(pass) then
+			task.spawn(function()
+				local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, pass.GamePassId, Enum.InfoType.GamePass)
+				local robux = if ok and type(info) == "table" then info.PriceInRobux else nil
+				passPrices[pass.Tier] = if type(robux) == "number" then robux else false
+				onDone()
+			end)
+		end
+	end
+end
+
 local function render()
 	local leaves0 = player:GetAttribute("Leaves") or 0
 	if pipeCard then
@@ -380,6 +453,13 @@ local function render()
 	if hoseCard then
 		refreshHoseCard(hoseCard, leaves0)
 		hoseCard.Visible = currentTab == "Upgrades"
+	end
+	for _, pass in MonetizationConfig.Passes do
+		local card = passCards[pass.Tier]
+		if card then
+			refreshPassCard(card, pass)
+			card.Visible = currentTab == "Boosts"
+		end
 	end
 	for name, button in tabButtons do
 		setBuyTags(button, if name == currentTab then "Green" else "Gray")
@@ -619,6 +699,34 @@ local function onBuyHose()
 	end
 end
 
+-- G46: sıradaki pass'i iste. Sunucu sırayı doğrular ve Roblox satın alma penceresini açar;
+-- sonuç PassTier attribute'u ile gelir (kutlama orada).
+local function onBuyPass(pass: MonetizationConfig.Pass)
+	if pending then
+		return
+	end
+	local card = passCards[pass.Tier]
+	if not card or card:GetAttribute("State") ~= "Buy" then
+		return
+	end
+	pending = true
+	local remote = ReplicatedStorage.Remotes:FindFirstChild("BuyPass") :: RemoteFunction?
+	local ok, result = false, nil
+	if remote then
+		ok, result = pcall(function()
+			return remote:InvokeServer(pass.Tier)
+		end)
+	end
+	pending = false
+	if ok and type(result) == "table" and result.Ok == true then
+		awaitingPass = true
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(PASS_ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
 local function buildCards()
 	for _, def in ContainersConfig.List do
 		local card = template:Clone()
@@ -673,6 +781,20 @@ local function buildCards()
 			onPlace(def)
 		end)
 	end
+	-- G46: pass kartları (Boosts sekmesi)
+	if passTemplate then
+		for _, pass in MonetizationConfig.Passes do
+			local card = passTemplate:Clone()
+			card.Name = "Pass_" .. tostring(pass.Tier)
+			card.LayoutOrder = 300 + pass.Tier
+			card.Visible = false
+			card.Parent = list
+			passCards[pass.Tier] = card
+			;(card.BuyButton :: TextButton).Activated:Connect(function()
+				onBuyPass(pass)
+			end)
+		end
+	end
 	-- G20: boru kartı yapıların başında
 	local card = structureTemplate:Clone()
 	card.Name = "Structure_Pipe"
@@ -706,6 +828,17 @@ local function focusEntry()
 			return
 		end
 		local target: GuiObject = tabButtons[currentTab] or closeButton
+		if currentTab == "Boosts" then
+			for _, pass in MonetizationConfig.Passes do
+				local card = passCards[pass.Tier]
+				if card and card:GetAttribute("State") == "Buy" then
+					target = card.BuyButton
+					break
+				end
+			end
+			GuiService.SelectedObject = target
+			return
+		end
 		local group: { [string]: Frame } = if currentTab == "Upgrades" then upgradeCards elseif currentTab == "Structures" then structureCards else cards
 		local order: { { Id: string } } = if currentTab == "Upgrades" then UpgradesConfig.List elseif currentTab == "Structures" then StructuresConfig.List else ContainersConfig.List
 		local mountGroup = if currentTab == "Upgrades" then mountCards else {}
@@ -758,6 +891,11 @@ function ShopController:Open()
 		return
 	end
 	isOpen = true
+	loadPassPrices(function()
+		if isOpen then
+			render()
+		end
+	end)
 	openToken += 1
 	render()
 	menuContext.Enabled = true
@@ -800,11 +938,12 @@ function ShopController:Init()
 	template = gui:WaitForChild("CardTemplate") :: Frame
 	upgradeTemplate = gui:WaitForChild("UpgradeTemplate") :: Frame
 	structureTemplate = gui:WaitForChild("StructureTemplate") :: Frame
+	passTemplate = gui:WaitForChild("PassTemplate", 10) :: Frame? -- G46
 	structuresFolder = workspace:WaitForChild("Map"):WaitForChild("Structures")
 	pipesFolder = workspace:WaitForChild("Map"):WaitForChild("Pipes")
 	local tabsFrame = root:WaitForChild("Tabs")
 	for _, name in TABS do
-		tabButtons[name] = tabsFrame:WaitForChild("Tab_" .. name) :: TextButton
+		tabButtons[name] = tabsFrame:WaitForChild("Tab_" .. name, 10) :: TextButton
 	end
 	closeButton = root:WaitForChild("Header"):WaitForChild("CloseButton") :: TextButton
 	popScale = root:WaitForChild("Pop") :: UIScale
@@ -858,6 +997,7 @@ function ShopController:Start()
 	end
 	table.insert(watched, MountsConfig.AttributeName("Camel"))
 	table.insert(watched, HoseConfig.AttributeName) -- G44
+	table.insert(watched, MonetizationConfig.AttributeName) -- G46
 	for _, attr in watched do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if isOpen then
@@ -865,6 +1005,22 @@ function ShopController:Start()
 			end
 		end)
 	end
+
+	-- G46: pass alınınca kartında kutlama (sonuç sunucudan PassTier ile gelir)
+	local lastTier = passTier()
+	player:GetAttributeChangedSignal(MonetizationConfig.AttributeName):Connect(function()
+		local tier = passTier()
+		if tier > lastTier and awaitingPass then
+			awaitingPass = false
+			local card = passCards[tier]
+			if card and isOpen then
+				render()
+				celebrate(card)
+			end
+			AudioController.Purchase()
+		end
+		lastTier = tier
+	end)
 
 	-- G32: Tab / gamepad / telefon düğmesi ile aç-kapat (mağaza her yerden açılır, tezgâha uzaklık kapatmaz)
 	shopAction.Pressed:Connect(function()

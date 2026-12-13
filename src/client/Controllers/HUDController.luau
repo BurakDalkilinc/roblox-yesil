@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("ContainersConfig"))
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
+local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
@@ -76,6 +77,10 @@ local TOAST_TEXT = {
 	HoseAttached = "Hose attached!",
 	HoseSnapped = "The hose is too short. It snapped back.",
 	HoseLost = "The canal lost its water",
+	-- G46: Robux paketleri
+	PassOwned = "You already have this boost",
+	PassLocked = "Get the previous boost first",
+	PassUnavailable = "Coming soon",
 }
 
 local HUDController = {}
@@ -133,6 +138,22 @@ local function updateIncome()
 	ui.Income.Visible = income > 0 and not placing
 	if income > 0 then
 		ui.IncomeValue.Text = "+" .. Format.Rate(income) -- G24: küçük gelir (0.02/s)
+	end
+end
+
+-- ===== Robux paketi rozeti (G46) =====
+-- Leaves sayacının sağında: aktif pass çarpanı ("Boost" + "8x"). Pass yoksa gizli.
+local function updatePassBadge()
+	local badge = ui.PassBadge
+	if not badge then
+		return
+	end
+	local tier = player:GetAttribute(MonetizationConfig.AttributeName)
+	local m = MonetizationConfig.GetMultiplier(if type(tier) == "number" then tier else 0)
+	badge.Visible = m > 1
+	local mult = badge:FindFirstChild("Multiplier") :: TextLabel?
+	if mult then
+		mult.Text = tostring(m) .. "x"
 	end
 end
 
@@ -357,6 +378,7 @@ function HUDController:Init()
 	ui.LeavesPop = leaves:WaitForChild("Pop")
 	ui.Income = leaves:FindFirstChild("IncomeLabel") :: GuiObject? -- G22: "+X" + "/s" (Studio'da kurulur)
 	ui.IncomeValue = if ui.Income then ui.Income:WaitForChild("Value") else nil
+	ui.PassBadge = leaves:FindFirstChild("PassBadge") :: Frame? -- G46 (Studio nesnesi)
 	ui.Floaters = notifications:WaitForChild("FloatAnchor"):WaitForChild("Floaters")
 	ui.ContainerName = cp:WaitForChild("Name")
 	ui.WaterCount = cp:WaitForChild("Count")
@@ -393,6 +415,8 @@ function HUDController:Start()
 	end
 	updateIncome()
 	workspace:GetAttributeChangedSignal("IncomePerSecond"):Connect(updateIncome)
+	updatePassBadge()
+	player:GetAttributeChangedSignal(MonetizationConfig.AttributeName):Connect(updatePassBadge)
 	local placement = player.PlayerGui:FindFirstChild("Placement")
 	ui.PlacementInfo = if placement then placement:FindFirstChild("Info") else nil
 	if ui.PlacementInfo then
