@@ -41,6 +41,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ContainersConfig = require(Shared.Config:WaitForChild("ContainersConfig"))
 local UpgradesConfig = require(Shared.Config:WaitForChild("UpgradesConfig"))
+local SkinsConfig = require(Shared.Config:WaitForChild("SkinsConfig"))
 local HoseModels = require(Shared:WaitForChild("Util"):WaitForChild("HoseModels"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local InputController = require(script.Parent:WaitForChild("InputController"))
@@ -341,6 +342,39 @@ local function collectRig(model: Model): Rig
 	return rig
 end
 
+-- G49: kap görünümü. Gövde ("Frame") ve şişe bağlantıları ("Fittings") boyanır; su, cam ve Handle'a dokunulmaz.
+-- Classic (ya da bilinmeyen Id) şablondaki özgün renge döner. Model yeniden kurulmaz, sadece renk yazılır.
+local SKIN_PARTS = { Frame = "Color", Fittings = "Accent" }
+local function applySkin(model: Model?, template: Instance?, skinId: any)
+	if not model or not template then
+		return
+	end
+	local skin = if type(skinId) == "string" then SkinsConfig.ById[skinId] else nil
+	if skin and skin.Kind ~= "Container" then
+		skin = nil
+	end
+	for _, d in model:GetDescendants() do
+		local field = SKIN_PARTS[d.Name]
+		if field and d:IsA("BasePart") then
+			local source = template:FindFirstChild(d.Name, true)
+			local custom: Color3? = if skin then ((skin :: any)[field] or skin.Color) else nil
+			if custom then
+				if d:IsA("UnionOperation") then
+					d.UsePartColor = true
+				end
+				d.Color = custom
+				d.Material = skin and skin.Material or Enum.Material.SmoothPlastic
+			elseif source and source:IsA("BasePart") then
+				if d:IsA("UnionOperation") and source:IsA("UnionOperation") then
+					d.UsePartColor = source.UsePartColor
+				end
+				d.Color = source.Color
+				d.Material = source.Material
+			end
+		end
+	end
+end
+
 local function clearGlow(entry: Entry)
 	if entry.Glow then
 		for _, h in entry.Glow.Highlights do
@@ -404,6 +438,9 @@ local function rebuild(entry: Entry)
 	entry.TiltScale = HV.PourTilt.MinScale + (1 - HV.PourTilt.MinScale) * (1 - entry.Level)
 	local world = template:Clone()
 	prepare(world, false)
+	if entry.Id ~= "Nozzle" then
+		applySkin(world, template, entry.Owner:GetAttribute(SkinsConfig.Attributes.Container))
+	end
 	entry.World = world
 	entry.WorldWater = collectWater(world)
 	entry.WorldRig = collectRig(world)
@@ -442,6 +479,9 @@ local function rebuild(entry: Entry)
 		local view = template:Clone()
 		view.Name = "ViewModel"
 		prepare(view, true)
+		if entry.Id ~= "Nozzle" then
+			applySkin(view, template, entry.Owner:GetAttribute(SkinsConfig.Attributes.Container))
+		end
 		entry.View = view
 		entry.ViewWater = collectWater(view)
 		entry.ViewRig = collectRig(view)
@@ -631,6 +671,14 @@ local function addOwner(owner: Instance)
 	entries[owner] = entry
 	table.insert(entry.Conns, owner:GetAttributeChangedSignal("Container"):Connect(function()
 		onContainerChanged(entry)
+	end))
+	-- G49: kap görünümü değişince renkler yerinde güncellenir (model yeniden kurulmaz)
+	table.insert(entry.Conns, owner:GetAttributeChangedSignal(SkinsConfig.Attributes.Container):Connect(function()
+		local id = entry.Id
+		local tpl = if id and id ~= "Nozzle" then assets:FindFirstChild(id) else nil
+		local skinId = owner:GetAttribute(SkinsConfig.Attributes.Container)
+		applySkin(entry.World, tpl, skinId)
+		applySkin(entry.View, tpl, skinId)
 	end))
 	table.insert(entry.Conns, owner:GetAttributeChangedSignal("HoseOn"):Connect(function()
 		-- G44: kap <-> nozul (pop efekti yok)

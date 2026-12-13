@@ -27,6 +27,7 @@ local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfi
 local DroneConfig = require(Shared:WaitForChild("Config"):WaitForChild("DroneConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
+local SkinsConfig = require(Shared:WaitForChild("Config"):WaitForChild("SkinsConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
@@ -39,10 +40,11 @@ local CLOSE_TIME = 0.12
 local DIM = 0.5 -- soluk kart saydamlığı
 local BURST_COUNT = 8
 local BURST_TIME = 0.7
+local CLASSIC_SWATCH = { Color3.fromRGB(165, 165, 165), Color3.fromRGB(125, 125, 125), Color3.fromRGB(90, 90, 90) }
 
 local ERROR_TOAST = { NotEnough = "NotEnough", Max = "MaxLevel" }
 local PASS_ERROR_TOAST = { Owned = "PassOwned", Locked = "PassLocked", Unavailable = "PassUnavailable", NotLoaded = "Busy", Busy = "Busy" } -- G46
-local TABS = { "Containers", "Upgrades", "Structures", "Boosts" }
+local TABS = { "Containers", "Upgrades", "Structures", "Boosts", "Looks" }
 
 local ShopController = {}
 
@@ -77,6 +79,8 @@ local passCards: { [number]: Frame } = {} -- G46: [Tier]
 local passPrices: { [number]: number | false } = {} -- G46: [Tier] = Robux (false = alınamadı), nil = yükleniyor
 local awaitingPass = false -- G46: bu oturumda satın alma penceresi açıldı mı (girişteki yüklemede kutlama olmasın)
 local rebirthCard: Frame? = nil -- G48: "Coming soon" tanıtım kartı (Boosts sekmesi)
+local skinCards: { [string]: Frame } = {} -- G49: Looks sekmesi
+local skinHeaders: { Frame } = {} -- G49: bölüm başlıkları
 local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
 local pending = false
@@ -459,6 +463,104 @@ local function refreshPassCard(card: Frame, pass: MonetizationConfig.Pass)
 	card.BackgroundTransparency = if dim then 0.35 else 0
 end
 
+-- G49: görünüm kartı (Looks sekmesi). Sahiplik, kuşanma ve fiyat/açılım bilgisi ayrı etiketlerde.
+local function ownedSkins(): { [string]: boolean }
+	local owned: { [string]: boolean } = {}
+	for _, def in SkinsConfig.List do
+		if def.Default then
+			owned[def.Id] = true
+		end
+	end
+	local raw = player:GetAttribute(SkinsConfig.Attributes.Owned)
+	if type(raw) == "string" then
+		for id in string.gmatch(raw, "[^,]+") do
+			owned[id] = true
+		end
+	end
+	return owned
+end
+
+local function equippedSkin(kind: string): string
+	local attr = (SkinsConfig.Attributes :: any)[kind]
+	local v = if attr then player:GetAttribute(attr) else nil
+	if type(v) == "string" and v ~= "" then
+		return v
+	end
+	return SkinsConfig.DefaultByKind[kind] or ""
+end
+
+local function refreshSkinCard(card: Frame, def: SkinsConfig.Skin)
+	local owned = ownedSkins()
+	local isOwned = owned[def.Id] == true
+	local isEquipped = equippedSkin(def.Kind) == def.Id
+	local leaves = (player:GetAttribute("Leaves") or 0) :: number
+	local buy = card.BuyButton :: TextButton
+
+	local state: string
+	if isEquipped then
+		state = "Equipped"
+	elseif isOwned then
+		state = "Equip"
+	elseif type(def.Price) == "number" and def.Price > 0 then
+		state = "Buy"
+	else
+		state = "Locked"
+	end
+
+	local isBuy = state == "Buy"
+	local isEquip = state == "Equip"
+	local isLocked = state == "Locked"
+	local canAfford = isBuy and def.Price ~= nil and leaves >= def.Price
+	local unlockInfo = if isLocked and def.Unlock then SkinsConfig.UnlockInfo[def.Unlock] else nil
+
+	;(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName
+	if isLocked then
+		card.Desc.Text = if unlockInfo then unlockInfo.Text else ""
+	else
+		card.Desc.Text = if def.Default then "" elseif def.Kind == "Container" then "Container look" else "Camel look"
+	end
+
+	card.PriceIcon.Visible = isBuy
+	card.PriceValue.Visible = isBuy
+	card.PriceValue.Text = if isBuy and def.Price then Format.Number(def.Price) else ""
+
+	local showBtn = isBuy or isEquip
+	buy.Visible = showBtn
+	buy.Active = showBtn
+	buy.Selectable = showBtn
+	if isEquip then
+		buy.Text = "Equip"
+		setBuyTags(buy, "Green")
+	elseif isBuy then
+		buy.Text = "Buy"
+		setBuyTags(buy, if canAfford then "Green" else "Gray")
+	else
+		setBuyTags(buy, nil)
+	end
+
+	if isBuy and not canAfford then
+		card.NeedText.Visible = true
+		card.NeedText.Text = "Need"
+		card.NeedValue.Visible = true
+		card.NeedValue.Text = Format.Number(math.max((def.Price or 0) - leaves, 0))
+	elseif isLocked and unlockInfo then
+		card.NeedText.Visible = true
+		card.NeedText.Text = "Unlock"
+		card.NeedValue.Visible = true
+		card.NeedValue.Text = unlockInfo.Value
+	else
+		card.NeedText.Visible = false
+		card.NeedValue.Visible = false
+	end
+
+	card.Status.Visible = state == "Equipped" or isLocked
+	card.Status.Text = if state == "Equipped" then "Equipped" else "Locked"
+
+	card:SetAttribute("State", state)
+	setDim(card, isLocked)
+	card.BackgroundTransparency = if isLocked then 0.35 else 0
+end
+
 -- G46: Robux fiyatları bir kez istemcide okunur (rehber: fiyat optimizasyonu istemcide doğru fiyatı gösterir).
 local pricesRequested = false
 local function loadPassPrices(onDone: () -> ())
@@ -526,6 +628,16 @@ local function render()
 	end
 	if rebirthCard then
 		rebirthCard.Visible = currentTab == "Boosts" -- G48
+	end
+	for _, header in skinHeaders do
+		header.Visible = currentTab == "Looks"
+	end
+	for _, def in SkinsConfig.List do
+		local card = skinCards[def.Id]
+		if card then
+			refreshSkinCard(card, def)
+			card.Visible = currentTab == "Looks"
+		end
 	end
 	for name, button in tabButtons do
 		setBuyTags(button, if name == currentTab then "Green" else "Gray")
@@ -832,6 +944,49 @@ local function onBuyPass(pass: MonetizationConfig.Pass)
 	end
 end
 
+-- G49: görünüm satın alma / kuşanma
+local function onSkinAction(def: SkinsConfig.Skin, action: string)
+	if pending then
+		return
+	end
+	local card = skinCards[def.Id]
+	if not card or card:GetAttribute("State") ~= action then
+		return
+	end
+	if action == "Buy" then
+		local price = def.Price or 0
+		if (player:GetAttribute("Leaves") or 0) < price then
+			HUDController:Toast("NotEnough")
+			return
+		end
+	end
+	pending = true
+	local buy = card.BuyButton :: TextButton
+	buy.Active = false
+	setBuyTags(buy, "Gray")
+
+	local remote = ReplicatedStorage.Remotes:FindFirstChild("SkinAction") :: RemoteFunction?
+	local ok, result = false, nil
+	if remote then
+		ok, result = pcall(function()
+			return remote:InvokeServer(action, def.Id)
+		end)
+	end
+	pending = false
+
+	if ok and type(result) == "table" and result.Ok == true then
+		render()
+		if action == "Buy" then
+			celebrate(card)
+			AudioController.Purchase()
+		end
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
 local function buildCards()
 	for _, def in ContainersConfig.List do
 		local card = template:Clone()
@@ -930,6 +1085,84 @@ local function buildCards()
 		rebirth.BackgroundTransparency = 0.35
 		rebirth.Parent = list
 		rebirthCard = rebirth
+		-- G49: görünüm bölüm başlıkları ve kartları (Looks sekmesi)
+		local function addSkinHeader(text: string, layoutOrder: number)
+			local header = Instance.new("Frame")
+			header.Name = "SkinHeader_" .. tostring(layoutOrder)
+			header.BackgroundTransparency = 1
+			header.Size = UDim2.new(1, 0, 0, 36)
+			header.LayoutOrder = layoutOrder
+			header.Visible = false
+			local nameTpl = passTemplate:FindFirstChild("Name")
+			if nameTpl and nameTpl:IsA("TextLabel") then
+				local label = nameTpl:Clone()
+				label.Text = text
+				label.Position = UDim2.new(0.02, 0, 0, 0)
+				label.Size = UDim2.new(0.96, 0, 1, 0)
+				label.Parent = header
+			end
+			header.Parent = list
+			table.insert(skinHeaders, header)
+		end
+		addSkinHeader("Container looks", 500)
+		addSkinHeader("Camel looks", 600)
+
+		for _, def in SkinsConfig.List do
+			local card = passTemplate:Clone()
+			card.Name = "Skin_" .. def.Id
+			card.LayoutOrder = (if def.Kind == "Container" then 500 else 600) + (def.Order or 0)
+			card.Visible = false
+			-- Fiyat Leaves ile: pass kartının Robux simgesi yerine kap kartındaki yaprak simgesi
+			local icon = card:FindFirstChild("PriceIcon") :: TextLabel?
+			local leafIcon = template:FindFirstChild("PriceIcon") :: TextLabel?
+			if icon and leafIcon then
+				icon.Text = leafIcon.Text
+				for _, tag in { "Dark", "Leaf", "Text" } do
+					CollectionService:RemoveTag(icon, tag)
+				end
+				for _, tag in CollectionService:GetTags(leafIcon) do
+					CollectionService:AddTag(icon, tag)
+				end
+			end
+			for _, childName in { "MultLabel", "MultValue" } do
+				local part = card:FindFirstChild(childName) :: GuiObject?
+				if part then
+					part.Visible = false
+				end
+			end
+
+			local swatch = Instance.new("Frame")
+			swatch.Name = "Swatch"
+			swatch.BackgroundTransparency = 1
+			swatch.Size = UDim2.fromOffset(84, 24)
+			swatch.Position = UDim2.new(0.04, 0, 0.62, 0)
+			local layout = Instance.new("UIListLayout")
+			layout.FillDirection = Enum.FillDirection.Horizontal
+			layout.Padding = UDim.new(0, 4)
+			layout.Parent = swatch
+			local colors = if def.Default then CLASSIC_SWATCH else SkinsConfig.GetSwatch(def)
+			for i = 1, math.min(#colors, 3) do
+				local chip = Instance.new("Frame")
+				chip.Name = "Color" .. tostring(i)
+				chip.Size = UDim2.fromOffset(24, 24)
+				chip.BackgroundColor3 = colors[i]
+				chip.BorderSizePixel = 0
+				Instance.new("UICorner").Parent = chip
+				chip.Parent = swatch
+			end
+			swatch.Parent = card
+
+			card.Parent = list
+			skinCards[def.Id] = card
+			;(card.BuyButton :: TextButton).Activated:Connect(function()
+				local state = card:GetAttribute("State")
+				if state == "Buy" then
+					onSkinAction(def, "Buy")
+				elseif state == "Equip" then
+					onSkinAction(def, "Equip")
+				end
+			end)
+		end
 	end
 	-- G20: boru kartı yapıların başında
 	local card = structureTemplate:Clone()
@@ -969,6 +1202,24 @@ local function focusEntry()
 				local card = passCards[pass.Tier]
 				if card and card:GetAttribute("State") == "Buy" then
 					target = card.BuyButton
+					break
+				end
+			end
+			GuiService.SelectedObject = target
+			return
+		end
+		if currentTab == "Looks" then
+			local ordered: { Frame } = {}
+			for _, card in skinCards do
+				table.insert(ordered, card)
+			end
+			table.sort(ordered, function(a, b)
+				return a.LayoutOrder < b.LayoutOrder
+			end)
+			for _, card in ordered do
+				local buy = card.BuyButton :: TextButton
+				if buy.Selectable then
+					target = buy
 					break
 				end
 			end
@@ -1135,6 +1386,9 @@ function ShopController:Start()
 	table.insert(watched, HoseConfig.AttributeName) -- G44
 	table.insert(watched, DroneConfig.AttributeName) -- G47
 	table.insert(watched, MonetizationConfig.AttributeName) -- G46
+	table.insert(watched, SkinsConfig.Attributes.Owned) -- G49
+	table.insert(watched, SkinsConfig.Attributes.Container)
+	table.insert(watched, SkinsConfig.Attributes.Camel)
 	for _, attr in watched do
 		player:GetAttributeChangedSignal(attr):Connect(function()
 			if isOpen then

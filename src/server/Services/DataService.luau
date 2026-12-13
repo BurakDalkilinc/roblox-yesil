@@ -94,6 +94,9 @@ local function playerTemplate()
 		-- G48: günlük giriş ödülü. Day = son alınan seri günü (0 = hiç, 1..7), LastClaimDay = ödülün alındığı son UTC gün
 		-- numarası (QuestService gün hesabı). DailyLoginService yazar. reconcile ekler, Version artmaz.
 		Login = { Day = 0, LastClaimDay = 0 },
+		-- G49: kap ve deve görünümleri. Owned = { [Id] = true } (varsayılanlar yazılmaz), Container / Camel = kuşanılan Id ("" = Classic).
+		-- SkinService doğrular. reconcile ekler, Version artmaz.
+		Skins = { Owned = {}, Container = "", Camel = "" },
 		-- G40: görevler. Story.Step 0 = sisteme henüz girmedi (QuestService ilk girişte yapılmış adımları atlar).
 		-- Daily.List = { { Id, Target, Count, Reward, Done } }. reconcile ekler, Version artmaz.
 		-- G44: Story.Ver = zincir sürümü (eski kayıtta yok -> 1, QuestService taşır), Story.Replay = bu adım numarasına kadar

@@ -87,6 +87,8 @@ local TOAST_TEXT = {
 	-- G48: günlük giriş ödülü ve Rebirth tanıtımı
 	DailyReward = "Daily reward collected!",
 	RebirthSoon = "Rebirth is coming soon!",
+	-- G49: görünümler
+	SkinUnlocked = "New look unlocked!",
 	-- G46: Robux paketleri
 	PassOwned = "You already have this boost",
 	PassLocked = "Get the previous boost first",

@@ -626,7 +626,7 @@ local GameConfig = {
 	-- BonusSkin: son gün için G49 görünüm Id'si (şimdilik nil = sadece Leaves; G49 doldurur ve Claimed sinyalini dinler).
 	DailyLogin = {
 		Rewards = { 50, 75, 100, 150, 200, 300, 500 },
-		BonusSkin = nil :: string?,
+		BonusSkin = "Golden" :: string?, -- G49: 7. gün kap görünümü (SkinsConfig Id, Unlock = "Login7")
 		CheckInterval = 15, -- sn; açık oyunda gün dönümü kontrolü
 	},
 

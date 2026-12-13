@@ -25,7 +25,7 @@ local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local BUY_COOLDOWN = 0.5 -- sn; oyuncu başına satın alma aralığı
 
 local ShopService = {}
-ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount" | "Hose" | "Drone", id) başarılı satın alma
+ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount" | "Hose" | "Drone" | "Skin", id) başarılı satın alma
 
 local DataService
 local WaterService
@@ -291,6 +291,9 @@ function ShopService:Start()
 		lastBuy[player] = nil
 	end)
 end
+
+-- G49: SkinService satın almayı aynı kilit ve bekleme süresiyle yapar.
+ShopService.WithLock = withLock
 
 -- Test için: aynı mantığı doğrudan çağırır.
 ShopService.TryBuy = tryBuy

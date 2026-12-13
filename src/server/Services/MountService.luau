@@ -21,6 +21,7 @@ local MODEL_TAG = "CamelMount" -- istemci sallanmayı bu etiketli modellere uygu
 local BASE_HIP_ATTRIBUTE = "MountBaseHipHeight" -- Humanoid'te: binmeden önceki HipHeight
 
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local SkinsConfig = require(Shared:WaitForChild("Config"):WaitForChild("SkinsConfig"))
 local CAMEL = GameConfig.Visuals.Camel
 local COL = CAMEL.Colors
 
@@ -185,6 +186,32 @@ local function buildCamel(root: BasePart, groundOffset: number): Model
 	return model
 end
 
+-- G49: kuşanılan deve görünümünü modelin örtü, şerit, püskül ve eyer parçalarına uygular (Classic = Config renkleri).
+-- Renk sunucuda yazıldığı için herkes görür; hareket (Weld) istemcide kalır.
+local function applyCamelSkin(model: Model, skinId: any)
+	local skin = if type(skinId) == "string" then SkinsConfig.ById[skinId] else nil
+	if skin and skin.Kind ~= "Camel" then
+		skin = nil
+	end
+	local function pick(custom: Color3?, default: Color3): Color3
+		return if skin and custom then custom else default
+	end
+	for _, part in model:GetChildren() do
+		if part:IsA("BasePart") then
+			local name = part.Name
+			if name == "Blanket" then
+				part.Color = pick(skin and skin.Blanket, COL.Blanket)
+			elseif name == "Stripe" then
+				part.Color = pick(skin and skin.Stripe, COL.Stripe)
+			elseif name == "Tassel" or name == "TailTuft" then
+				part.Color = pick(skin and skin.Tassel, if name == "Tassel" then COL.Tassel else COL.Leather)
+			elseif name == "Seat" or name == "Cantle" then
+				part.Color = pick(skin and skin.Saddle, COL.Leather)
+			end
+		end
+	end
+end
+
 function MountService:IsMounted(player: Player): boolean
 	return player:GetAttribute("Mounted") == true
 end
@@ -242,6 +269,7 @@ function MountService:Mount(player: Player): boolean
 	-- Köke göre zemin
 	local groundOffset = -(humanoid.HipHeight + root.Size.Y / 2)
 	local model = buildCamel(root, groundOffset)
+	applyCamelSkin(model, player:GetAttribute(SkinsConfig.Attributes.Camel))
 	model.Parent = character
 	player:SetAttribute("Mounted", true)
 	WaterService:ApplyWalkSpeed(player)
@@ -273,6 +301,13 @@ end
 
 local function watchPlayer(player: Player)
 	player:SetAttribute("Mounted", false)
+	-- G49: görünüm değişince binilmiş devenin renkleri yenilenir
+	player:GetAttributeChangedSignal(SkinsConfig.Attributes.Camel):Connect(function()
+		local model = player.Character and player.Character:FindFirstChild(MODEL_NAME)
+		if model and model:IsA("Model") then
+			applyCamelSkin(model, player:GetAttribute(SkinsConfig.Attributes.Camel))
+		end
+	end)
 	local function onCharacter(character: Model)
 		-- yeni karakter her zaman yaya başlar
 		player:SetAttribute("Mounted", false)
