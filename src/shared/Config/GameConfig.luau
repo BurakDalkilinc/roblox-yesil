@@ -352,7 +352,7 @@ local GameConfig = {
 	},
 
 	-- G41: gün-gece döngüsü (sadece görsel, istemci). Saat sunucu saatinden (GetServerTimeNow) hesaplanır, herkeste aynıdır.
-	-- Gündüz değerleri Studio'daki G33 ışığından (Lighting / Atmosphere / ColorCorrection / Clouds) okunur, burada sadece gece değerleri durur.
+	-- Gündüz tabanı Studio'daki G33 ışığından okunur; Day/Dusk/Night eğrileri ve vaha fenerleri buradan ayarlanır.
 	DayNight = {
 		Enabled = true,
 		DayLength = 1080, -- sn; bir günün gerçek süresi (18 dk)
@@ -362,28 +362,71 @@ local GameConfig = {
 		NightFrom = -0.12,
 		DayFrom = 0.30,
 		DuskWidth = 0.28, -- alacakaranlık (turuncu) bandının genişliği (güneş yüksekliği birimi)
+		Day = {
+			WarmthMix = 0.65, -- Studio gündüz tabanını sıcak altın çöl tonlarına yaklaştırma oranı
+			Ambient = Color3.fromRGB(124, 108, 92),
+			OutdoorAmbient = Color3.fromRGB(168, 148, 124),
+			ColorShiftTop = Color3.fromRGB(255, 234, 196),
+			AtmosphereColor = Color3.fromRGB(238, 214, 178),
+			AtmosphereDecay = Color3.fromRGB(246, 202, 138),
+			AtmosphereGlare = 0.30,
+			TintColor = Color3.fromRGB(255, 244, 224),
+			SunRaysIntensity = 0.11, -- öğlen görünür ama yumuşak güneş huzmeleri
+			SunRaysSpread = 0.72,
+			SunRaysHorizonPad = 0.02, -- ufuk yakınında yumuşak sönme payı
+			SunRaysFadeWidth = 0.18,
+			GoldenPeakHeight = 0.22, -- altın saat güneş yüksekliği (sin)
+			GoldenWidth = 0.30,
+		},
 		Night = {
-			Brightness = 0.1,
-			Ambient = Color3.fromRGB(62, 78, 124),
-			OutdoorAmbient = Color3.fromRGB(76, 96, 150),
-			ExposureCompensation = 0.2,
-			AtmosphereColor = Color3.fromRGB(70, 90, 140),
-			AtmosphereDecay = Color3.fromRGB(34, 44, 84),
-			AtmosphereDensity = 0.28,
-			AtmosphereHaze = 0.6,
+			Brightness = 0.35, -- ay ışığı yönlü aydınlatması (çamurlu siyah yerine temiz gece derinliği)
+			Ambient = Color3.fromRGB(74, 94, 138),
+			OutdoorAmbient = Color3.fromRGB(92, 116, 168),
+			ColorShiftTop = Color3.fromRGB(165, 196, 245),
+			ExposureCompensation = 0.22,
+			AtmosphereColor = Color3.fromRGB(76, 102, 156),
+			AtmosphereDecay = Color3.fromRGB(40, 56, 102),
+			AtmosphereDensity = 0.25,
+			AtmosphereHaze = 0.45,
 			AtmosphereGlare = 0,
-			Saturation = 0.05,
-			Contrast = 0.1,
-			Brightness_CC = 0.04,
-			TintColor = Color3.fromRGB(205, 225, 255),
-			CloudColor = Color3.fromRGB(70, 82, 120),
-			CloudCover = 0.35,
+			Saturation = 0.08,
+			Contrast = 0.08,
+			Brightness_CC = 0.03,
+			TintColor = Color3.fromRGB(214, 230, 255),
+			CloudColor = Color3.fromRGB(84, 100, 142),
+			CloudCover = 0.30,
+			BloomIntensity = 0.48, -- gece fener ve ateş böceği parıltısı
 		},
 		Dusk = {
-			AtmosphereColor = Color3.fromRGB(240, 170, 130),
-			AtmosphereDecay = Color3.fromRGB(235, 120, 90),
-			TintColor = Color3.fromRGB(255, 225, 200),
-			Amount = 0.7, -- alacakaranlık renginin en yüksek karışımı
+			AtmosphereColor = Color3.fromRGB(248, 184, 132),
+			AtmosphereDecay = Color3.fromRGB(242, 136, 86),
+			TintColor = Color3.fromRGB(255, 226, 194),
+			ColorShiftTop = Color3.fromRGB(255, 194, 132),
+			Amount = 0.72, -- alacakaranlık renginin en yüksek karışımı
+			SunRaysIntensity = 0.14, -- altın saatte daha belirgin güneş ışınları
+			BloomIntensity = 0.42,
+		},
+		-- Haritadaki "OasisLantern" etiketli fenerler (vaha direkleri ve mağaza fenerleri; ClockTime ile otomatik yanar)
+		Lanterns = {
+			Enabled = true,
+			Tag = "OasisLantern",
+			DuskStart = 17.2, -- saat; akşam üstü yavaşça yanmaya başlar
+			DuskEnd = 19.0, -- saat; tam sıcak kehribar parıltısına ulaşır
+			DawnStart = 5.5, -- saat; gün doğarken kısılmaya başlar
+			DawnEnd = 7.2, -- saat; gündüz tamamen söner
+			MinGlow = 0.01, -- bundan küçükken PointLight kapalı
+			NeonThreshold = 0.12, -- bu eşikten sonra ampul malzemesi Glass -> Neon olur
+			DefaultBrightness = 1.4, -- BaseBrightness attribute'u yoksa yedek parlaklık
+			DayColor = Color3.fromRGB(245, 224, 178), -- gündüz sıcak cam rengi
+			DuskColor = Color3.fromRGB(210, 148, 72), -- düşük yanışta yumuşak amber
+			NightColor = Color3.fromRGB(255, 204, 118), -- gece sıcak kehribar ampul
+			DayTransparency = 0.22,
+			NightTransparency = 0,
+			ShimmerAmount = 0.04, -- ±%4 yumuşak mum / fener nefes titremesi
+			ShimmerSpeed = 2.1, -- rad/sn
+			ShimmerSecondarySpeed = 3.7, -- rad/sn
+			ShimmerSecondaryWeight = 0.35,
+			ShimmerPhaseRatio = 1.7,
 		},
 		-- Gece ışıkları (oasis çevresinde istemcide kurulur; gölgesiz PointLight)
 		Lights = {
@@ -436,6 +479,7 @@ local GameConfig = {
 			DensityAdd = 0.22,
 			SaturationDrop = 0.3,
 			SpecularAdd = 0.5, -- ıslak parlaklık (EnvironmentSpecularScale)
+			BloomDrop = 0.25, -- yağmurda bloom yumuşatması
 			TintColor = Color3.fromRGB(215, 228, 245),
 			-- Parçacık: kameranın üstünde tek yayıcı, kameraya bağlı
 			Particles = {
@@ -480,6 +524,7 @@ local GameConfig = {
 			HazeAdd = 2.2,
 			Darken = 0.18,
 			SaturationDrop = 0.12,
+			BloomDrop = 0.35, -- fırtınada bloom azaltması
 			TintColor = Color3.fromRGB(255, 220, 170),
 			CloudCover = 0.85,
 			CloudColor = Color3.fromRGB(205, 165, 115),

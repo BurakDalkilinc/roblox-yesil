@@ -1,13 +1,14 @@
 -- WeatherController (G41, istemci): gün-gece döngüsü ve yağmur görselleri. Sadece görsel, oyun kuralına dokunmaz.
 --   * Saat: workspace:GetServerTimeNow() (+ test için ClockOffset) -> herkeste aynı saat. Lighting 0.15 sn'de bir güncellenir.
 --   * Gündüz değerleri Start'ta Studio'daki G33 ışığından okunur, gece değerleri GameConfig.DayNight.Night'tadır.
---   * Gece ışıkları (fener, kamp ateşi) ve ateş böcekleri istemcide kurulur: gölgesiz PointLight, kameraya yakın az sayıda yayıcı.
+--   * Gece ışıkları: haritadaki "OasisLantern" etiketli fenerler ClockTime ile yumuşak yanıp söner; yoksa yedek direkler + kamp ateşi.
 --   * Yağmur: sunucu workspace attribute'ları (RainState, RainEndsAt). Parçacık kameranın üstünde tek yayıcı, ses AudioController.SetRain.
 --   * HUD: StarterGui/HUD/LeavesCounter/RainBadge (Title, Multiplier, Time).
 --   * G42 kum fırtınası: StormState / StormEndsAt. Sis yaklaşır ve kum rengine döner, kameranın çevresinde rüzgâr
 --     yönünde savrulan kum ve toz bulutu (tek parça, iki yayıcı, telefonda az), uğultu (AudioController.SetStorm),
 --     HUD: LeavesCounter/StormBadge (Title, Time). WindController sertliği StormLevel'dan okur.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,8 +19,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local dn = GameConfig.DayNight
+local lanternCfg = dn.Lanterns
 local rainCfg = GameConfig.Weather.Rain
 local stormCfg = GameConfig.Weather.Storm
+
+local RAIN_GRAY = Color3.fromRGB(70, 76, 88)
+local BLACK = Color3.new(0, 0, 0)
+local GOLDEN_ANGLE = 2.39996323
 
 local WeatherController = {}
 WeatherController.StormLevel = 0 -- 0..1, yumuşatılmış (WindController okur)
@@ -32,23 +38,43 @@ local AudioController
 
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
--- Gündüz taban değerleri (Start'ta Studio'dan okunur)
+-- Gündüz taban değerleri (Start'ta Studio'dan okunur) ve sıcak gündüz hedefleri
 local base = {}
+local dayTarget = {}
 local atmosphere: Atmosphere?
 local colorCorrection: ColorCorrectionEffect?
 local sunRays: SunRaysEffect?
+local bloom: BloomEffect?
 local clouds: Clouds?
 
 local rainLevel = 0 -- 0..1, yumuşatılmış
 local lastRainState = nil
 local lightsOn = false
 
--- Gece ışıkları
+-- Gece ışıkları (eski yordamsal direkler yalnızca haritada "OasisLantern" yoksa kurulur)
 local lamps: { { Light: PointLight, Lantern: BasePart, Brightness: number } } = {}
+local legacyLampsFolder: Folder? = nil
 local fire: { Light: PointLight, Emitters: { ParticleEmitter }, Logs: { BasePart } }? = nil
 local fireflyEmitters: { { Part: Part, Emitter: ParticleEmitter } } = {}
 local oasisCenter = Vector3.zero
 local nightFactor = 0
+
+-- Haritadaki "OasisLantern" etiketli fenerler (vaha direkleri + mağaza fenerleri)
+type OasisLanternEntry = {
+	Instance: Instance,
+	Light: PointLight,
+	Bulb: BasePart?,
+	BaseBrightness: number,
+	Phase: number,
+	Lit: boolean,
+	Neon: boolean,
+}
+local oasisLanterns: { OasisLanternEntry } = {}
+local lanternIndex: { [Instance]: number } = {}
+local pendingLanternConns: { [Instance]: RBXScriptConnection } = {}
+local lanternPhaseSeq = 0
+local currentLanternGlow = 0
+local elapsedTime = 0
 
 local rainPart: Part? = nil
 local rainEmitter: ParticleEmitter? = nil
@@ -85,11 +111,13 @@ local function readBase()
 	base.Brightness = Lighting.Brightness
 	base.Ambient = Lighting.Ambient
 	base.OutdoorAmbient = Lighting.OutdoorAmbient
+	base.ColorShiftTop = Lighting.ColorShift_Top
 	base.Exposure = Lighting.ExposureCompensation
 	base.Specular = Lighting.EnvironmentSpecularScale
 	atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	colorCorrection = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
 	sunRays = Lighting:FindFirstChildOfClass("SunRaysEffect")
+	bloom = Lighting:FindFirstChildOfClass("BloomEffect")
 	clouds = workspace.Terrain:FindFirstChildOfClass("Clouds")
 	if atmosphere then
 		base.AtmColor, base.AtmDecay = atmosphere.Color, atmosphere.Decay
@@ -101,8 +129,29 @@ local function readBase()
 	if sunRays then
 		base.Rays = sunRays.Intensity
 	end
+	if bloom then
+		base.Bloom = bloom.Intensity
+	end
 	if clouds then
 		base.CloudCover, base.CloudDensity, base.CloudColor = clouds.Cover, clouds.Density, clouds.Color
+	end
+
+	-- Gündüz sıcak çöl cilası: Studio tabanını Day hedefleriyle bir kez harmanla
+	local day = dn.Day
+	local mix = day.WarmthMix
+	dayTarget.Ambient = base.Ambient:Lerp(day.Ambient, mix)
+	dayTarget.OutdoorAmbient = base.OutdoorAmbient:Lerp(day.OutdoorAmbient, mix)
+	dayTarget.ColorShiftTop = base.ColorShiftTop:Lerp(day.ColorShiftTop, mix)
+	if atmosphere then
+		dayTarget.AtmColor = base.AtmColor:Lerp(day.AtmosphereColor, mix)
+		dayTarget.AtmDecay = base.AtmDecay:Lerp(day.AtmosphereDecay, mix)
+		dayTarget.AtmGlare = lerp(base.AtmGlare, day.AtmosphereGlare, mix)
+	end
+	if colorCorrection then
+		dayTarget.Tint = base.Tint:Lerp(day.TintColor, mix)
+	end
+	if sunRays then
+		sunRays.Spread = day.SunRaysSpread
 	end
 end
 
@@ -114,37 +163,45 @@ local function sunState(hour: number): (number, number)
 end
 
 local function applyLighting(hour: number)
+	local D = dn.Day
 	local N = dn.Night
 	local height, d = sunState(hour)
 	local night = 1 - d
 	nightFactor = night
 	local dusk = math.clamp(1 - math.abs(height) / dn.DuskWidth, 0, 1) * dn.Dusk.Amount
 	local r = rainLevel
-	local gray = Color3.fromRGB(70, 76, 88)
 
 	Lighting.ClockTime = hour
 	Lighting.Brightness = lerp(N.Brightness, base.Brightness, d) * (1 - rainCfg.Darken * r)
-	Lighting.Ambient = N.Ambient:Lerp(base.Ambient, d):Lerp(gray, 0.25 * r)
-	Lighting.OutdoorAmbient = N.OutdoorAmbient:Lerp(base.OutdoorAmbient, d):Lerp(gray, 0.3 * r)
+	Lighting.Ambient = N.Ambient:Lerp(dayTarget.Ambient, d):Lerp(RAIN_GRAY, 0.25 * r)
+	Lighting.OutdoorAmbient = N.OutdoorAmbient:Lerp(dayTarget.OutdoorAmbient, d):Lerp(RAIN_GRAY, 0.3 * r)
+	Lighting.ColorShift_Top = N.ColorShiftTop:Lerp(dayTarget.ColorShiftTop, d):Lerp(dn.Dusk.ColorShiftTop, dusk):Lerp(RAIN_GRAY, 0.35 * r)
 	Lighting.ExposureCompensation = lerp(N.ExposureCompensation, base.Exposure, d)
 	Lighting.EnvironmentSpecularScale = base.Specular + rainCfg.SpecularAdd * r
 
 	if atmosphere then
-		local color = N.AtmosphereColor:Lerp(base.AtmColor, d):Lerp(dn.Dusk.AtmosphereColor, dusk):Lerp(rainCfg.CloudColor, 0.55 * r)
+		local color = N.AtmosphereColor:Lerp(dayTarget.AtmColor, d):Lerp(dn.Dusk.AtmosphereColor, dusk):Lerp(rainCfg.CloudColor, 0.55 * r)
 		atmosphere.Color = color
-		atmosphere.Decay = N.AtmosphereDecay:Lerp(base.AtmDecay, d):Lerp(dn.Dusk.AtmosphereDecay, dusk):Lerp(gray, 0.5 * r)
+		atmosphere.Decay = N.AtmosphereDecay:Lerp(dayTarget.AtmDecay, d):Lerp(dn.Dusk.AtmosphereDecay, dusk):Lerp(RAIN_GRAY, 0.5 * r)
 		atmosphere.Density = lerp(N.AtmosphereDensity, base.AtmDensity, d) + rainCfg.DensityAdd * r
 		atmosphere.Haze = lerp(N.AtmosphereHaze, base.AtmHaze, d) + rainCfg.HazeAdd * r
-		atmosphere.Glare = lerp(N.AtmosphereGlare, base.AtmGlare, d) * (1 - r)
+		atmosphere.Glare = lerp(N.AtmosphereGlare, dayTarget.AtmGlare, d) * (1 - r)
 	end
 	if colorCorrection then
 		colorCorrection.Saturation = lerp(N.Saturation, base.Sat, d) - rainCfg.SaturationDrop * r
 		colorCorrection.Contrast = lerp(N.Contrast, base.Con, d)
 		colorCorrection.Brightness = lerp(N.Brightness_CC, base.CCBright, d)
-		colorCorrection.TintColor = N.TintColor:Lerp(base.Tint, d):Lerp(dn.Dusk.TintColor, dusk):Lerp(rainCfg.TintColor, 0.6 * r)
+		colorCorrection.TintColor = N.TintColor:Lerp(dayTarget.Tint, d):Lerp(dn.Dusk.TintColor, dusk):Lerp(rainCfg.TintColor, 0.6 * r)
 	end
 	if sunRays then
-		sunRays.Intensity = base.Rays * d * (1 - r)
+		local sunAbove = smooth((height + D.SunRaysHorizonPad) / D.SunRaysFadeWidth)
+		local golden = math.clamp(1 - math.abs(height - D.GoldenPeakHeight) / D.GoldenWidth, 0, 1)
+		local targetRays = lerp(D.SunRaysIntensity, dn.Dusk.SunRaysIntensity, golden)
+		sunRays.Intensity = targetRays * sunAbove * (1 - r)
+	end
+	if bloom then
+		local bloomVal = lerp(lerp(N.BloomIntensity, base.Bloom, d), dn.Dusk.BloomIntensity, dusk)
+		bloom.Intensity = bloomVal * (1 - rainCfg.BloomDrop * r)
 	end
 	if clouds then
 		clouds.Cover = lerp(lerp(N.CloudCover, base.CloudCover, d), rainCfg.CloudCover, r)
@@ -156,7 +213,7 @@ local function applyLighting(hour: number)
 	local s = stormLevel
 	if s > 0.001 then
 		local sand = stormCfg.SandColor
-		local sandLit = Color3.new(0, 0, 0):Lerp(sand, lerp(0.3, 1, d))
+		local sandLit = BLACK:Lerp(sand, lerp(0.3, 1, d))
 		Lighting.Brightness *= 1 - stormCfg.Darken * s
 		Lighting.OutdoorAmbient = Lighting.OutdoorAmbient:Lerp(sandLit, 0.3 * s)
 		if atmosphere then
@@ -173,9 +230,12 @@ local function applyLighting(hour: number)
 		if sunRays then
 			sunRays.Intensity *= 1 - s
 		end
+		if bloom then
+			bloom.Intensity *= 1 - stormCfg.BloomDrop * s
+		end
 		if clouds then
 			clouds.Cover = lerp(clouds.Cover, stormCfg.CloudCover, s)
-			clouds.Color = clouds.Color:Lerp(stormCfg.CloudColor:Lerp(Color3.new(0, 0, 0), 1 - lerp(0.3, 1, d)), s)
+			clouds.Color = clouds.Color:Lerp(stormCfg.CloudColor:Lerp(BLACK, 1 - lerp(0.3, 1, d)), s)
 		end
 	end
 end
@@ -197,39 +257,288 @@ local function makePart(name: string, size: Vector3, color: Color3, material: En
 	return p
 end
 
+local function clearLegacyLamps()
+	if legacyLampsFolder then
+		legacyLampsFolder:Destroy()
+		legacyLampsFolder = nil
+	end
+	table.clear(lamps)
+end
+
+-- ===== "OasisLantern" otomatik fener aydınlatması =====
+
+local function computeLanternGlow(hour: number): number
+	local h = hour % 24
+	if h >= lanternCfg.DuskEnd or h <= lanternCfg.DawnStart then
+		return 1
+	elseif h > lanternCfg.DuskStart then
+		return smooth((h - lanternCfg.DuskStart) / (lanternCfg.DuskEnd - lanternCfg.DuskStart))
+	elseif h < lanternCfg.DawnEnd then
+		return 1 - smooth((h - lanternCfg.DawnStart) / (lanternCfg.DawnEnd - lanternCfg.DawnStart))
+	end
+	return 0
+end
+
+local function lanternShimmer(elapsed: number, phase: number): number
+	local w2 = lanternCfg.ShimmerSecondaryWeight
+	local w1 = 1 - w2
+	local wave = math.sin(elapsed * lanternCfg.ShimmerSpeed + phase) * w1
+		+ math.sin(elapsed * lanternCfg.ShimmerSecondarySpeed + phase * lanternCfg.ShimmerPhaseRatio) * w2
+	return 1 + wave * lanternCfg.ShimmerAmount
+end
+
+local function applyLanternEntry(entry: OasisLanternEntry, glow: number, elapsed: number, updateBulb: boolean, force: boolean)
+	local lit = glow > lanternCfg.MinGlow
+	if lit then
+		if force or not entry.Lit then
+			entry.Lit = true
+			entry.Light.Enabled = true
+		end
+		entry.Light.Brightness = entry.BaseBrightness * glow * lanternShimmer(elapsed, entry.Phase)
+	else
+		if force or entry.Lit then
+			entry.Lit = false
+			entry.Light.Brightness = 0
+			entry.Light.Enabled = false
+		end
+	end
+
+	local bulb = entry.Bulb
+	if bulb and (updateBulb or force) then
+		if not lit then
+			if force or entry.Neon or bulb.Material ~= Enum.Material.Glass then
+				entry.Neon = false
+				bulb.Material = Enum.Material.Glass
+			end
+			bulb.Color = lanternCfg.DayColor
+			bulb.Transparency = lanternCfg.DayTransparency
+		elseif glow < lanternCfg.NeonThreshold then
+			if force or entry.Neon or bulb.Material ~= Enum.Material.Glass then
+				entry.Neon = false
+				bulb.Material = Enum.Material.Glass
+			end
+			local t = glow / lanternCfg.NeonThreshold
+			bulb.Color = lanternCfg.DayColor:Lerp(lanternCfg.DuskColor, t)
+			bulb.Transparency = lerp(lanternCfg.DayTransparency, lanternCfg.NightTransparency, t)
+		else
+			if force or not entry.Neon or bulb.Material ~= Enum.Material.Neon then
+				entry.Neon = true
+				bulb.Material = Enum.Material.Neon
+			end
+			local t = (glow - lanternCfg.NeonThreshold) / (1 - lanternCfg.NeonThreshold)
+			bulb.Color = lanternCfg.DuskColor:Lerp(lanternCfg.NightColor, t)
+			bulb.Transparency = lanternCfg.NightTransparency
+		end
+	end
+end
+
+local function updateLanterns(hour: number, elapsed: number, force: boolean)
+	if not lanternCfg.Enabled then
+		return
+	end
+	local glow = computeLanternGlow(hour)
+	local wasLit = currentLanternGlow > lanternCfg.MinGlow
+	local isLit = glow > lanternCfg.MinGlow
+	local changed = force or (wasLit ~= isLit) or math.abs(glow - currentLanternGlow) > 0.0005
+	currentLanternGlow = glow
+	if not changed and not isLit then
+		return
+	end
+	for i = 1, #oasisLanterns do
+		applyLanternEntry(oasisLanterns[i], glow, elapsed, changed, force)
+	end
+end
+
+local function updateLanternShimmer(elapsed: number)
+	local glow = currentLanternGlow
+	for i = 1, #oasisLanterns do
+		local entry = oasisLanterns[i]
+		if entry.Lit then
+			entry.Light.Brightness = entry.BaseBrightness * glow * lanternShimmer(elapsed, entry.Phase)
+		end
+	end
+end
+
+local function resolveLanternParts(inst: Instance): (PointLight?, BasePart?)
+	local light: PointLight? = nil
+	local bulb: BasePart? = nil
+	if inst:IsA("PointLight") then
+		light = inst
+		if inst.Parent and inst.Parent:IsA("BasePart") then
+			bulb = inst.Parent
+		end
+	elseif inst:IsA("BasePart") then
+		bulb = inst
+		local named = inst:FindFirstChild("Light")
+		if named and named:IsA("PointLight") then
+			light = named
+		else
+			light = inst:FindFirstChildOfClass("PointLight")
+		end
+	else
+		local namedBulb = inst:FindFirstChild("Bulb", true)
+		if namedBulb and namedBulb:IsA("BasePart") then
+			bulb = namedBulb
+		end
+		if bulb then
+			local namedLight = bulb:FindFirstChild("Light")
+			if namedLight and namedLight:IsA("PointLight") then
+				light = namedLight
+			else
+				light = bulb:FindFirstChildOfClass("PointLight")
+			end
+		end
+		if not light then
+			local namedLight = inst:FindFirstChild("Light", true)
+			if namedLight and namedLight:IsA("PointLight") then
+				light = namedLight
+			else
+				light = inst:FindFirstChildWhichIsA("PointLight", true)
+			end
+		end
+		if not bulb and light and light.Parent and light.Parent:IsA("BasePart") and light.Parent ~= inst then
+			bulb = light.Parent
+		end
+	end
+	return light, bulb
+end
+
+local function readLanternBrightness(inst: Instance, light: PointLight): number
+	local attr = inst:GetAttribute("BaseBrightness")
+	if type(attr) == "number" and attr > 0 then
+		return attr
+	end
+	local lightAttr = light:GetAttribute("BaseBrightness")
+	if type(lightAttr) == "number" and lightAttr > 0 then
+		return lightAttr
+	end
+	if light.Brightness > 0 then
+		return light.Brightness
+	end
+	return lanternCfg.DefaultBrightness
+end
+
+local function registerLantern(inst: Instance)
+	if not lanternCfg.Enabled or lanternIndex[inst] ~= nil then
+		return
+	end
+	if inst:IsDescendantOf(ReplicatedStorage) then
+		return
+	end
+	local light, bulb = resolveLanternParts(inst)
+	if not light then
+		-- Streaming ile alt nesneler sonradan gelirse tek seferlik yakala
+		if not pendingLanternConns[inst] then
+			pendingLanternConns[inst] = inst.DescendantAdded:Connect(function()
+				local l = resolveLanternParts(inst)
+				if l then
+					local conn = pendingLanternConns[inst]
+					if conn then
+						conn:Disconnect()
+						pendingLanternConns[inst] = nil
+					end
+					registerLantern(inst)
+				end
+			end)
+		end
+		return
+	end
+	if pendingLanternConns[inst] then
+		pendingLanternConns[inst]:Disconnect()
+		pendingLanternConns[inst] = nil
+	end
+
+	-- Haritada gerçek fenerler varken eski yordamsal direkleri kaldır
+	clearLegacyLamps()
+
+	lanternPhaseSeq += 1
+	local entry: OasisLanternEntry = {
+		Instance = inst,
+		Light = light,
+		Bulb = bulb,
+		BaseBrightness = readLanternBrightness(inst, light),
+		Phase = lanternPhaseSeq * GOLDEN_ANGLE,
+		Lit = light.Enabled,
+		Neon = bulb ~= nil and bulb.Material == Enum.Material.Neon,
+	}
+	table.insert(oasisLanterns, entry)
+	lanternIndex[inst] = #oasisLanterns
+	applyLanternEntry(entry, currentLanternGlow, elapsedTime, true, true)
+end
+
+local function unregisterLantern(inst: Instance)
+	local pending = pendingLanternConns[inst]
+	if pending then
+		pending:Disconnect()
+		pendingLanternConns[inst] = nil
+	end
+	local idx = lanternIndex[inst]
+	if not idx then
+		return
+	end
+	local lastIdx = #oasisLanterns
+	if idx ~= lastIdx then
+		local last = oasisLanterns[lastIdx]
+		oasisLanterns[idx] = last
+		lanternIndex[last.Instance] = idx
+	end
+	oasisLanterns[lastIdx] = nil
+	lanternIndex[inst] = nil
+end
+
+local function initLanterns()
+	if not lanternCfg.Enabled then
+		return
+	end
+	local tag = lanternCfg.Tag
+	for _, inst in CollectionService:GetTagged(tag) do
+		registerLantern(inst)
+	end
+	CollectionService:GetInstanceAddedSignal(tag):Connect(registerLantern)
+	CollectionService:GetInstanceRemovedSignal(tag):Connect(unregisterLantern)
+end
+
 local function buildLights(center: Vector3)
 	local cfg = dn.Lights
 	local folder = Instance.new("Folder")
 	folder.Name = "NightLights"
 	folder.Parent = workspace
 
-	local count = if isTouch then dn.TouchLampCount else cfg.LampCount
-	local made = 0
-	local step = 0
-	-- Güneyde (-Z) tabela/dükkân koridoru var: o yönü atla
-	while made < count and step < count * 4 do
-		step += 1
-		local angle = (step - 1) / cfg.LampCount * math.pi * 2 + 0.3
-		local dir = Vector3.new(math.sin(angle), 0, -math.cos(angle)) -- -Z'den başlar
-		if dir.Z < -0.8 then
-			continue
+	-- Haritada "OasisLantern" fenerleri yoksa eski yordamsal direkleri yedek olarak kur
+	if #oasisLanterns == 0 then
+		local lampFolder = Instance.new("Folder")
+		lampFolder.Name = "LegacyLamps"
+		lampFolder.Parent = folder
+		legacyLampsFolder = lampFolder
+
+		local count = if isTouch then dn.TouchLampCount else cfg.LampCount
+		local made = 0
+		local step = 0
+		-- Güneyde (-Z) tabela/dükkân koridoru var: o yönü atla
+		while made < count and step < count * 4 do
+			step += 1
+			local angle = (step - 1) / cfg.LampCount * math.pi * 2 + 0.3
+			local dir = Vector3.new(math.sin(angle), 0, -math.cos(angle)) -- -Z'den başlar
+			if dir.Z < -0.8 then
+				continue
+			end
+			made += 1
+			local pos = Vector3.new(center.X, 0, center.Z) + dir * cfg.LampRadius
+			local pole = makePart("Pole", Vector3.new(0.5, cfg.LampHeight, 0.5), Color3.fromRGB(92, 64, 42), Enum.Material.Wood, lampFolder)
+			pole.Position = pos + Vector3.new(0, cfg.LampHeight / 2, 0)
+			local lantern = makePart("Lantern", Vector3.new(1.5, 1.8, 1.5), Color3.fromRGB(255, 226, 160), Enum.Material.SmoothPlastic, lampFolder)
+			lantern.Position = pos + Vector3.new(0, cfg.LampHeight + 0.7, 0)
+			local cap = makePart("Cap", Vector3.new(2, 0.4, 2), Color3.fromRGB(60, 44, 34), Enum.Material.Wood, lampFolder)
+			cap.Position = lantern.Position + Vector3.new(0, 1.1, 0)
+			local light = Instance.new("PointLight")
+			light.Color = cfg.LampColor
+			light.Range = cfg.LampRange
+			light.Brightness = 0
+			light.Shadows = false
+			light.Enabled = false
+			light.Parent = lantern
+			table.insert(lamps, { Light = light, Lantern = lantern, Brightness = cfg.LampBrightness })
 		end
-		made += 1
-		local pos = Vector3.new(center.X, 0, center.Z) + dir * cfg.LampRadius
-		local pole = makePart("Pole", Vector3.new(0.5, cfg.LampHeight, 0.5), Color3.fromRGB(92, 64, 42), Enum.Material.Wood, folder)
-		pole.Position = pos + Vector3.new(0, cfg.LampHeight / 2, 0)
-		local lantern = makePart("Lantern", Vector3.new(1.5, 1.8, 1.5), Color3.fromRGB(255, 226, 160), Enum.Material.SmoothPlastic, folder)
-		lantern.Position = pos + Vector3.new(0, cfg.LampHeight + 0.7, 0)
-		local cap = makePart("Cap", Vector3.new(2, 0.4, 2), Color3.fromRGB(60, 44, 34), Enum.Material.Wood, folder)
-		cap.Position = lantern.Position + Vector3.new(0, 1.1, 0)
-		local light = Instance.new("PointLight")
-		light.Color = cfg.LampColor
-		light.Range = cfg.LampRange
-		light.Brightness = 0
-		light.Shadows = false
-		light.Enabled = false
-		light.Parent = lantern
-		table.insert(lamps, { Light = light, Lantern = lantern, Brightness = cfg.LampBrightness })
 	end
 
 	-- Kamp ateşi
@@ -597,14 +906,19 @@ local function tick(dt: number)
 	stormLevel += math.clamp(stormTarget(sState :: string) - stormLevel, -sMax, sMax)
 	WeatherController.StormLevel = stormLevel
 	WeatherController.RainLevel = rainLevel -- G43: hayvanlar okur
-	WeatherController.NightLevel = nightFactor
 
 	if dn.Enabled then
 		applyLighting(currentHour())
+		WeatherController.NightLevel = nightFactor
 		if dn.Lights.Enabled then
 			setLights(nightFactor)
 		end
 		setFireflies(nightFactor)
+	else
+		WeatherController.NightLevel = nightFactor
+	end
+	if lanternCfg.Enabled then
+		updateLanterns(Lighting.ClockTime, elapsedTime, false)
 	end
 
 	if rainEmitter then
@@ -655,6 +969,10 @@ function WeatherController:Start()
 	buildRain()
 	buildStorm()
 
+	-- İlk saat ve "OasisLantern" fenerlerini hemen eşle (eski direkler kurulmadan önce)
+	currentLanternGlow = computeLanternGlow(if dn.Enabled then currentHour() else Lighting.ClockTime)
+	initLanterns()
+
 	-- Vaha: ışıklar ve ilk ateş böceği yayıcısı
 	task.spawn(function()
 		local map = workspace:WaitForChild("Map")
@@ -676,8 +994,8 @@ function WeatherController:Start()
 		end
 	end)
 
-	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
+		elapsedTime += dt
 		-- Yağmur yayıcısı kameranın üstünde (ucuz: tek CFrame)
 		local camera = workspace.CurrentCamera
 		if rainPart and camera and rainLevel > 0.05 then
@@ -689,8 +1007,11 @@ function WeatherController:Start()
 			local p = camera.CFrame.Position + stormCfg.Particles.Offset - windDir * (stormCfg.Particles.Area.Z * 0.35)
 			stormPart.CFrame = CFrame.lookAt(p, p + windDir)
 		end
+		-- Fener nefes titremesi: sadece yanıkken ve sıfır bellek ayırmayla
+		if lanternCfg.Enabled and #oasisLanterns > 0 and currentLanternGlow > lanternCfg.MinGlow then
+			updateLanternShimmer(elapsedTime)
+		end
 		sinceTick += dt
-		acc += dt
 		sinceScan += dt
 		if sinceTick >= dn.UpdateInterval then
 			local step = sinceTick
