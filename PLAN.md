@@ -880,6 +880,28 @@ Workspace
   - fiyatlar 3 ya da 5, 10, 50 Robux;
   - Id'leri vermek. Id'ler `MonetizationConfig`'e yazılır, sonra Studio'da test satın alması (taklit, Robux harcanmaz) ve yayın.
 
+### 5.5.44 Dron (G47'de kuruldu)
+- **Kod:** `DroneConfig`, `DroneService`, `DroneController`, `DroneFxController`. `ZoneService`'te blok API'leri: `FindDryBlock`, `AddBlockWater`, `GetBlockCenter`. Kodun çoğunu Gemini Neon yazdı, Claude uyguladı ve test etti.
+- **Studio nesneleri:** `Remotes.BuyDrone`, `Remotes.DroneAction`, `InputContexts/Gameplay/Drone` (G, D-pad sol), `StarterGui.DroneButton`.
+- **Satın alma ve seviye:**
+  - En çok 3 dron: 600 / 1.800 / 5.400 Leaves.
+  - 5 seviye: Tank 30 → 135, Rate 0.6 → 2.0 su/sn, Speed 16 → 32.
+  - Yükseltme tankı doldurmaz, yeni kapasite bir sonraki dolumda gelir.
+  - Kayıt: oyuncu kaydında `Drones`, `reconcile` ile.
+- **Gönderme:** sunucu bölgeyi oyuncunun durduğu yerden bulur, istemcinin yolladığı numarayı yok sayar. Geri çağırma var.
+- **Sulama ve depo:**
+  - Kuru 2x2 blokları sırayla sular, kesir ve `Progress` tutarlı.
+  - Tank bitince dolum için kaynağa gider ve döner.
+  - Bölge bitince eve döner ve kayıttaki bölgeyi sıfırlar.
+- **Hava:** fırtınada barınakta bekler, yağmurda dolum hızlı (4 → 2.2 sn).
+- **Ölçüm:** halka 3 bölgesi, tek dron: Seviye 1 8.7 dk, 2 5.5, 3 4.5, 4 3.9, 5 2.5 dk.
+- **Açık:**
+  - halka 5/7 süreleri ve pompa/hortumla karşılaştırma;
+  - kayıttan yükleme (girişte dron kaldığı yerden devam ediyor mu);
+  - 3 dron + 20 kaynak performansı;
+  - gamepad odağı;
+  - "Send a drone" hikaye adımı.
+
 ### 5.6 Yayın sonrası kontrol listesi (kullanıcı + G07)
 - [x] Lobi yeni deneyim olarak (başlangıç place'i), çöl aynı deneyime ikinci place olarak yayınlandı. `LobbyConfig.DesertPlaceId` / `LobbyPlaceId` dolduruldu, iki place yeniden yayınlandı (G31)
 - [x] Game Settings > Security > Enable Studio Access to API Services
@@ -948,8 +970,8 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı; pass Id'leri bekliyor) |
-| G47 | Dron: bölgeye gönderilen, kendi deposuyla 2x2 alan alan yukarıdan sulayan otomasyon (11.9) | Gemini `gemini-4-neon-high` (kod) + Sonnet 5.5 (uygulama, test) | ⏳ sırada |
-| G48 | Günlük giriş ödülü (bozulmayan 7 günlük seri) + Rebirth "Coming soon" tanıtımı (11.9) | Sonnet 5.5 | bekliyor |
+| G47 | Dron: bölgeye gönderilen, kendi deposuyla 2x2 alan alan yukarıdan sulayan otomasyon (11.9) | Gemini `gemini-4-neon-high` (kod) + Sonnet 5.5 (uygulama, test) | ✅ bitti (kullanıcı onayladı) |
+| G48 | Günlük giriş ödülü (bozulmayan 7 günlük seri) + Rebirth "Coming soon" tanıtımı (11.9) | Gemini `gemini-4-neon-medium` (kod) + Sonnet 5.5 (uygulama, test) | ⏳ sırada |
 | G49 | Kap ve deve görünümleri (Leaves ve ödüllerle açılır) (11.9) | Sonnet 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
