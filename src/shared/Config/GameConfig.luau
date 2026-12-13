@@ -257,6 +257,10 @@ local GameConfig = {
 			Breath = { Pitch = 0.015, Hz = 0.28 },
 			TailWag = { Min = 2.5, Max = 6, Duration = 1.3, Swing = 0.55 },
 			EarFlick = { Min = 2, Max = 5, Duration = 0.3, Angle = 0.45 },
+			-- Park halindeyken canlı etrafa bakınma ve yaklaşan oyuncuya baş çevirme
+			LookAround = { Min = 2.2, Max = 5.4, Smooth = 3.2, YawMax = 0.44, PitchMin = -0.14, PitchMax = 0.16 },
+			PlayerLookDistance = 14, -- stud; oyuncu bu mesafeye yaklaşınca deve başını ona çevirir
+			IdleShift = { Hz = 0.18, Roll = 0.014 },
 			BagFull = 1, -- dolu tulum ölçeği; boşken BagEmpty
 			BagEmpty = 0.55,
 			-- Binici pozu (radyan): kalça açılması, öne bükülme, diz

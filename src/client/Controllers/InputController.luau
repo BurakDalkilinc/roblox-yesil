@@ -11,6 +11,7 @@
 -- Yerde nişan göstergesi yok (kullanıcı kararı, G35b): sadece ortadaki nişangâh.
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -37,6 +38,7 @@ local loopRunning = false
 local aimPoint: Vector3? = nil
 local aimDef: any = nil
 local pouring = false
+local activePrompts = 0 -- ProximityPrompt (deve binme, mağaza vb.) görünürken E tuşu dökme tetiklemez
 
 -- Fare bir arayüz düğmesinin üzerindeyse döküm tetiklenmez (mağaza vb.).
 local function isPointerOverUi(): boolean
@@ -154,6 +156,10 @@ local function onPressed()
 	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and isPointerOverUi() then
 		return
 	end
+	-- ProximityPrompt görünürken E tuşu (fare basılı değilse) sadece prompt'a gider, su dökmez
+	if activePrompts > 0 and UserInputService:IsKeyDown(Enum.KeyCode.E) and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		return
+	end
 	held = true
 	task.spawn(pourLoop)
 end
@@ -199,6 +205,12 @@ end
 function InputController:Start()
 	pourAction.Pressed:Connect(onPressed)
 	pourAction.Released:Connect(onReleased)
+	ProximityPromptService.PromptShown:Connect(function()
+		activePrompts += 1
+	end)
+	ProximityPromptService.PromptHidden:Connect(function()
+		activePrompts = math.max(0, activePrompts - 1)
+	end)
 
 	updatePourButton()
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(updatePourButton)

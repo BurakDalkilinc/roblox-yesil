@@ -1,6 +1,7 @@
--- MountController (G21): "Camel" düğmesi (HUD, deve varsa görünür), Mount aksiyonu (C / gamepad X / dokunmatik düğme)
--- ve devenin hareketi (G38: yürüyüş, dururken kuyruk/kulak/nefes, su tulumları, binici pozu). Hiçbir değer hesaplanmaz: istek argümansızdır, sunucu binme/inmeyi belirler
--- ve hızı yazar (MountService). Bilgisayarda düğme üstünde tuş ipucu görünür (PreferredInput).
+-- MountController (G21 + canlı dünya devesi):
+-- C tuşu ve HUD düğmesi yoktur; deve dünyada yaşayan bir varlıktır.
+-- Yaklaşıp E (ProximityPrompt) ile binilir, üstündeyken Space / JumpRequest ile yumuşakça yanına inilir (deve üstünde zıplama kapalı).
+-- Hem park halindeyken (nefes, etrafa bakınış, yaklaşan oyuncuya baş çevirme, kulak/kuyruk) hem biniliyken (yürüyüş, tulumlar, binici pozu) canlandırır.
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -9,10 +10,6 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
-local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
-
--- Görünüm sabitleri (denge değil): GameConfig.Visuals.Camel
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local CFG = GameConfig.Visuals.Camel
 local MODEL_TAG = "CamelMount"
@@ -22,18 +19,18 @@ local MountController = {}
 
 local player = Players.LocalPlayer
 local mountRequest: RemoteEvent
-local mountAction: InputAction
 local menuContext: InputContext
 local placementContext: InputContext
 local gui: ScreenGui? = nil
-local button: TextButton? = nil
+local lastDismountSend = 0
 
--- G38: deve rig'i (model başına). Joint: ad -> { W = Weld, Base = C0 }.
+-- G38 + canlı park hali: deve rig'i (model başına). Joint: ad -> { W = Weld, Base = C0 }.
 type Joint = { W: Weld, Base: CFrame }
 type Rig = {
 	Model: Model,
 	Body: BasePart,
 	Ride: Weld,
+	RidePart0: BasePart?,
 	RideBase: CFrame,
 	J: { [string]: Joint },
 	LegUp: { Joint },
@@ -50,7 +47,11 @@ type Rig = {
 	WagStart: number,
 	NextFlick: { number },
 	FlickStart: { number },
-	Owner: Player?,
+	NextLook: number,
+	TargetLookYaw: number,
+	TargetLookPitch: number,
+	LookYaw: number,
+	LookPitch: number,
 	Seed: number,
 	Rider: { [string]: Instance }?,
 	RiderChar: Model?,
@@ -65,36 +66,39 @@ local JOINT_NAMES = {
 	"LegFL_Up", "LegFL_Low", "LegFR_Up", "LegFR_Low", "LegBL_Up", "LegBL_Low", "LegBR_Up", "LegBR_Low",
 	"Hump", "NeckLow", "NeckUp", "Head", "EarL", "EarR", "Tail",
 }
-local LEG_IDS = { "FL", "BR", "FR", "BL" }
 local LEG_OFFSET = { 0, 0, math.pi, math.pi } -- çapraz çiftler: FL+BR, FR+BL
 local RIDER_JOINTS = { "RightHip", "LeftHip", "RightKnee", "LeftKnee", "RightShoulder", "LeftShoulder", "RightElbow", "LeftElbow" }
 
-local function level(): number
-	return MountsConfig.ClampLevel("Camel", player:GetAttribute(MountsConfig.AttributeName("Camel")))
-end
-
-local function refreshButton()
-	-- Eski yüzen daire düğme kapalı kalır; eylem alt-sol ActionDock'ta görünür.
-	if gui then
-		gui.Enabled = false
+-- Deve üstündeyken zıplamayı kapatır; inince geri açar (Space sadece yumuşak iniş yapar).
+local function applyJumpLock()
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return
 	end
-	local blocked = menuContext.Enabled or placementContext.Enabled
 	local mounted = player:GetAttribute("Mounted") == true
-	ActionDock.Update("Camel", {
-		Visible = level() >= 1 and not blocked,
-		Label = if mounted then "Get off" else "Camel",
-		Active = mounted,
-	})
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, not mounted)
+	if mounted then
+		humanoid.Jump = false
+	end
 end
 
-local function request()
+local function requestDismount()
+	if player:GetAttribute("Mounted") ~= true then
+		return
+	end
 	if UserInputService:GetFocusedTextBox() then
 		return
 	end
-	if level() < 1 then
+	if (menuContext and menuContext.Enabled) or (placementContext and placementContext.Enabled) then
 		return
 	end
-	mountRequest:FireServer()
+	local now = os.clock()
+	if now - lastDismountSend < 0.25 then
+		return
+	end
+	lastDismountSend = now
+	mountRequest:FireServer("Dismount")
 end
 
 local function tryBuild(model: Model): boolean
@@ -124,11 +128,13 @@ local function tryBuild(model: Model): boolean
 		table.insert(bags, { Part = part, W = w, Gauge = gauge, GW = gw, Side = part:GetAttribute("Side") or 1 })
 		joints["Bag" .. side] = { W = w, Base = w.C0 }
 	end
+	local now = os.clock()
 	local seed = math.random() * 100
 	rigs[model] = {
 		Model = model,
 		Body = body,
 		Ride = ride,
+		RidePart0 = ride.Part0,
 		RideBase = ride.C0,
 		J = joints,
 		LegUp = {
@@ -145,11 +151,15 @@ local function tryBuild(model: Model): boolean
 		Accum = 0,
 		Level = -1,
 		LevelSet = -1,
-		NextWag = os.clock() + 1 + seed % 3,
+		NextWag = now + 1 + seed % 3,
 		WagStart = -10,
-		NextFlick = { os.clock() + 1 + seed % 2, os.clock() + 2 + seed % 3 },
+		NextFlick = { now + 1 + seed % 2, now + 2 + seed % 3 },
 		FlickStart = { -10, -10 },
-		Owner = nil,
+		NextLook = now + 1.5 + seed % 2.5,
+		TargetLookYaw = 0,
+		TargetLookPitch = 0,
+		LookYaw = 0,
+		LookPitch = 0,
 		Seed = seed,
 		Rider = nil,
 		RiderChar = nil,
@@ -160,7 +170,7 @@ end
 
 local function onModelAdded(model: Instance)
 	if model:IsA("Model") and not rigs[model] and not tryBuild(model) then
-		pending[model] = true -- parçalar henüz gelmemiş olabilir (akış): sonra tekrar denenir
+		pending[model] = true
 	end
 end
 
@@ -178,18 +188,33 @@ local function put(j: Joint, rot: CFrame)
 	j.W.C0 = j.Base * rot
 end
 
--- Tulum şişliği: sahibin Water / Capacity oranı (yumuşak). Boyut ve ölçek sadece değişince yazılır.
-local function updateLevel(rig: Rig, dt: number)
-	local owner = rig.Owner
-	if not owner then
-		local character = rig.Model.Parent
-		owner = character and Players:GetPlayerFromCharacter(character)
-		rig.Owner = owner
+local function getRiderPlayer(model: Model): Player?
+	local uid = model:GetAttribute("RiderUserId")
+	if type(uid) == "number" and uid > 0 then
+		return Players:GetPlayerByUserId(uid)
 	end
+	return nil
+end
+
+local function getBagSourcePlayer(model: Model): Player?
+	local rider = getRiderPlayer(model)
+	if rider then
+		return rider
+	end
+	local ownerId = model:GetAttribute("OwnerUserId")
+	if type(ownerId) == "number" and ownerId > 0 then
+		return Players:GetPlayerByUserId(ownerId)
+	end
+	return nil
+end
+
+-- Tulum şişliği: binicinin (parktaysa sahibin) Water / Capacity oranı.
+local function updateLevel(rig: Rig, dt: number)
+	local src = getBagSourcePlayer(rig.Model)
 	local target = 0
-	if owner then
-		local water = owner:GetAttribute("Water")
-		local cap = owner:GetAttribute("Capacity")
+	if src then
+		local water = src:GetAttribute("Water")
+		local cap = src:GetAttribute("Capacity")
 		if type(water) == "number" and type(cap) == "number" and cap > 0 then
 			target = math.clamp(water / cap, 0, 1)
 		end
@@ -204,51 +229,117 @@ local function updateLevel(rig: Rig, dt: number)
 	end
 	rig.LevelSet = rig.Level
 	local s = CFG.BagEmpty + (CFG.BagFull - CFG.BagEmpty) * rig.Level
-	local h = 1.15 * s -- tulum boyu
-	local d = 0.8 * s -- çap
+	local h = 1.15 * s
+	local d = 0.8 * s
 	local gaugeH = math.max(0.8 * s * rig.Level, 0.05)
 	local rotInv = CFrame.Angles(0, 0, math.rad(-90))
 	for _, bag in rig.Bags do
-		-- Silindir ekseni X (dikey için Z'de 90°). Üst nokta sabit kalır.
 		bag.Part.Size = Vector3.new(h, d, d)
 		bag.W.C1 = rotInv * CFrame.new(0, h / 2, 0)
 		bag.Gauge.Transparency = if rig.Level < 0.03 then 1 else 0.1
 		bag.Gauge.Size = Vector3.new(0.07, gaugeH, 0.22)
-		-- Şerit tulum yerel eksenlerinde: X = dünya Y, Y = -dünya X. Üste dönük kalması için ters döner.
 		bag.GW.C0 = CFrame.new(-h / 2 + gaugeH / 2 + 0.08 * s, -bag.Side * (d / 2 + 0.02), 0) * rotInv
 	end
 end
 
+-- Park halindeki devenin canlı baş/boyun hedef açısı (yaklaşan oyuncuya nazikçe bakar, yoksa etrafı süzer).
+local function computeIdleLook(rig: Rig, now: number): (number, number)
+	local lookCfg = CFG.LookAround
+	local char = player.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+	if myRoot and myRoot:IsA("BasePart") then
+		local localPos = rig.Body.CFrame:PointToObjectSpace(myRoot.Position)
+		local horizDist = math.sqrt(localPos.X * localPos.X + localPos.Z * localPos.Z)
+		-- Ön yarı alandaki yakın oyuncuya başını çevirir (-Z devenin önüdür)
+		if horizDist <= CFG.PlayerLookDistance and localPos.Z < 3.5 then
+			local yaw = math.clamp(math.atan2(-localPos.X, math.max(-localPos.Z, 1.5)), -lookCfg.YawMax, lookCfg.YawMax)
+			local pitch = math.clamp((localPos.Y - 2.6) / math.max(horizDist, 4) * 0.45, lookCfg.PitchMin, lookCfg.PitchMax)
+			return yaw, pitch
+		end
+	end
+
+	if now >= rig.NextLook then
+		rig.NextLook = now + lookCfg.Min + math.random() * (lookCfg.Max - lookCfg.Min)
+		if math.random() < 0.35 then
+			rig.TargetLookYaw = 0
+			rig.TargetLookPitch = 0
+		else
+			rig.TargetLookYaw = (math.random() * 2 - 1) * lookCfg.YawMax
+			rig.TargetLookPitch = lookCfg.PitchMin + math.random() * (lookCfg.PitchMax - lookCfg.PitchMin)
+		end
+	end
+	return rig.TargetLookYaw, rig.TargetLookPitch
+end
+
 local function animate(rig: Rig, dt: number, now: number)
 	local root = rig.Ride.Part0
-	local velocity = if root then root.AssemblyLinearVelocity else Vector3.zero
-	local speed = math.sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z)
+	-- Binici değiştiğinde (veya yeni binildiğinde) sunucunun yazdığı RideWeld.C0 tabanını yakala
+	if root ~= rig.RidePart0 then
+		rig.RidePart0 = root
+		if root then
+			rig.RideBase = rig.Ride.C0
+		end
+	end
+
+	local ridden = root ~= nil
+	local speed = 0
+	if ridden and root then
+		local velocity = root.AssemblyLinearVelocity
+		speed = math.sqrt(velocity.X * velocity.X + velocity.Z * velocity.Z)
+	end
+
 	local target = if speed < 0.5 then 0 else math.clamp(speed / 16, 0, CFG.MaxSpeedFactor)
 	rig.K += (target - rig.K) * (1 - math.exp(-dt * CFG.Smooth))
-	rig.Phase = (rig.Phase + dt * speed / CFG.StrideLength * TAU) % (TAU * 8)
+	if speed > 0.2 then
+		rig.Phase = (rig.Phase + dt * speed / CFG.StrideLength * TAU) % (TAU * 8)
+	end
 	local k = rig.K
 	local p = rig.Phase
 	local breath = math.sin(now * TAU * CFG.Breath.Hz + rig.Seed) * CFG.Breath.Pitch
 
-	-- Bacaklar: çapraz çiftler (FL+BR, FR+BL)
+	-- Parkta etrafa bakınma / biniliyken öne dönüş
+	local goalYaw, goalPitch = 0, 0
+	if not ridden then
+		goalYaw, goalPitch = computeIdleLook(rig, now)
+	end
+	local lookAlpha = 1 - math.exp(-dt * CFG.LookAround.Smooth)
+	rig.LookYaw += (goalYaw - rig.LookYaw) * lookAlpha
+	rig.LookPitch += (goalPitch - rig.LookPitch) * lookAlpha
+
+	-- Bacaklar: yürürken çapraz çiftler, parkta yere sağlam basar
 	for i = 1, 4 do
 		local a = p + LEG_OFFSET[i]
 		put(rig.LegUp[i], CFrame.Angles(math.sin(a) * CFG.LegSwing * k, 0, 0))
 		put(rig.LegLow[i], CFrame.Angles(-math.max(0, math.cos(a)) * CFG.KneeBend * k, 0, 0))
 	end
 
-	-- Gövde: iniş-kalkış ve yana sallanma (köke bağlı Weld)
-	rig.Ride.C0 = rig.RideBase
-		* CFrame.new(0, math.abs(math.sin(p)) * CFG.BodyBob * k + breath * 0.8, 0)
-		* CFrame.Angles(0, 0, math.sin(p) * CFG.BodyRoll * k)
+	-- Gövde sallanması sadece biniliyken (köke bağlı RideWeld)
+	if ridden then
+		rig.Ride.C0 = rig.RideBase
+			* CFrame.new(0, math.abs(math.sin(p)) * CFG.BodyBob * k + breath * 0.8, 0)
+			* CFrame.Angles(0, 0, math.sin(p) * CFG.BodyRoll * k)
+	end
 
-	-- Boyun ve baş: öne arkaya iner kalkar, sağa sola salınır
+	-- Boyun ve baş: yürüyüş salınımı + parkta nefes ve canlı etrafa bakınma
+	local idleShift = if not ridden then math.sin(now * TAU * CFG.IdleShift.Hz + rig.Seed) * CFG.IdleShift.Roll else 0
 	local nb = math.sin(2 * p + 0.6)
-	set(rig, "NeckLow", CFrame.Angles(nb * CFG.NeckBob * k + breath, math.sin(p) * CFG.NeckYaw * k, math.sin(p + 0.5) * 0.03 * k))
-	set(rig, "NeckUp", CFrame.Angles(-nb * CFG.NeckBob * 0.8 * k - breath * 0.5, math.sin(p + 0.3) * CFG.NeckYaw * 0.6 * k, 0))
-	set(rig, "Head", CFrame.Angles(math.sin(2 * p + 1.2) * CFG.NeckBob * 0.7 * k, 0, math.sin(p) * 0.04 * k))
-	set(rig, "Hump", CFrame.Angles(math.sin(2 * p + 0.4) * CFG.HumpSway * k + breath * 0.5, 0, math.sin(p) * 0.02 * k))
-	local bagRot = CFrame.Angles(math.sin(2 * p + 0.2) * CFG.BagSway * 0.5 * k, 0, math.sin(p + 0.8) * CFG.BagSway * k)
+	set(
+		rig,
+		"NeckLow",
+		CFrame.Angles(nb * CFG.NeckBob * k + breath + rig.LookPitch * 0.35, math.sin(p) * CFG.NeckYaw * k + rig.LookYaw * 0.45, math.sin(p + 0.5) * 0.03 * k + idleShift)
+	)
+	set(
+		rig,
+		"NeckUp",
+		CFrame.Angles(-nb * CFG.NeckBob * 0.8 * k - breath * 0.5 + rig.LookPitch * 0.35, math.sin(p + 0.3) * CFG.NeckYaw * 0.6 * k + rig.LookYaw * 0.35, 0)
+	)
+	set(
+		rig,
+		"Head",
+		CFrame.Angles(math.sin(2 * p + 1.2) * CFG.NeckBob * 0.7 * k + rig.LookPitch * 0.5, rig.LookYaw * 0.45, math.sin(p) * 0.04 * k - idleShift * 0.5)
+	)
+	set(rig, "Hump", CFrame.Angles(math.sin(2 * p + 0.4) * CFG.HumpSway * k + breath * 0.6, 0, math.sin(p) * 0.02 * k + idleShift))
+	local bagRot = CFrame.Angles(math.sin(2 * p + 0.2) * CFG.BagSway * 0.5 * k + breath * 0.2, 0, math.sin(p + 0.8) * CFG.BagSway * k + idleShift * 0.8)
 	put(rig.BagJ[1], bagRot)
 	put(rig.BagJ[2], bagRot)
 
@@ -278,11 +369,13 @@ local function animate(rig: Rig, dt: number, now: number)
 	updateLevel(rig, dt)
 end
 
--- Binici pozu: kalça ve diz açık, kollar rahat. Karakter eklemleri Motor6D ya da AnimationConstraint olabilir
--- (ikisinde de Transform var); animasyondan sonra, PreSimulation'da her karede yazılır.
+-- Binici pozu: sadece biri biniyorken (RiderUserId > 0) o karakterin eklemlerine uygulanır.
 local function findRider(rig: Rig): { [string]: Instance }?
-	local character = rig.Model.Parent
-	if not character or not character:IsA("Model") then
+	local riderPlayer = getRiderPlayer(rig.Model)
+	local character = riderPlayer and riderPlayer.Character
+	if not character then
+		rig.RiderChar = nil
+		rig.Rider = nil
 		return nil
 	end
 	if rig.RiderChar == character and rig.Rider then
@@ -309,25 +402,24 @@ local function poseRider(rig: Rig)
 	end
 	local R = CFG.Rider
 	local sp = R.HipSpread
-	-- yürürken gövde hafif öne arkaya: bacaklar da biraz oynar
 	local bounce = math.sin(2 * rig.Phase) * 0.05 * rig.K
-	local function put(name: string, cf: CFrame)
+	local function applyJoint(name: string, cf: CFrame)
 		local joint: any = j[name]
 		if joint then
 			joint.Transform = cf
 		end
 	end
-	put("RightHip", CFrame.Angles(R.HipFlex + bounce, 0, sp))
-	put("LeftHip", CFrame.Angles(R.HipFlex + bounce, 0, -sp))
-	put("RightKnee", CFrame.Angles(-R.Knee, 0, -sp * 0.9))
-	put("LeftKnee", CFrame.Angles(-R.Knee, 0, sp * 0.9))
-	put("RightShoulder", CFrame.Angles(R.ShoulderFlex, 0, 0.1))
-	put("LeftShoulder", CFrame.Angles(R.ShoulderFlex, 0, -0.1))
-	put("RightElbow", CFrame.Angles(R.Elbow, 0, 0))
-	put("LeftElbow", CFrame.Angles(R.Elbow, 0, 0))
+	applyJoint("RightHip", CFrame.Angles(R.HipFlex + bounce, 0, sp))
+	applyJoint("LeftHip", CFrame.Angles(R.HipFlex + bounce, 0, -sp))
+	applyJoint("RightKnee", CFrame.Angles(-R.Knee, 0, -sp * 0.9))
+	applyJoint("LeftKnee", CFrame.Angles(-R.Knee, 0, sp * 0.9))
+	applyJoint("RightShoulder", CFrame.Angles(R.ShoulderFlex, 0, 0.1))
+	applyJoint("LeftShoulder", CFrame.Angles(R.ShoulderFlex, 0, -0.1))
+	applyJoint("RightElbow", CFrame.Angles(R.Elbow, 0, 0))
+	applyJoint("LeftElbow", CFrame.Angles(R.Elbow, 0, 0))
 end
 
--- Teşhis: workspace attribute "ProfileCamel" = true olunca "Prof_Camel" (ms/kare, hareket + binici pozu) yazılır.
+-- Teşhis: workspace attribute "ProfileCamel" = true olunca "Prof_Camel" yazılır.
 local profTotal, profFrames, profSince = 0, 0, 0
 local stepInner
 
@@ -373,15 +465,11 @@ stepInner = function(dt: number)
 			continue
 		end
 		rig.Accum += dt
-		-- Yakında her kare, uzakta her 3. kare (G37 kuralı); kendi devem her zaman
-		local mine = model.Parent == player.Character
-		local idle = rig.K < 0.02 -- dururken hareket yavaş: her 3. kare yeter
+		-- Yakında (ve kendi bindiğim devede) her kare, uzakta her 3. kare
+		local mine = model:GetAttribute("RiderUserId") == player.UserId
+		local near = mine or dist <= CFG.NearDistance
 		local turn = (frameCount + rig.Seed // 1) % 3 == 0
-		local run = turn
-		if not idle and (mine or dist <= CFG.NearDistance) then
-			run = true
-		end
-		if run then
+		if near or turn then
 			animate(rig, math.min(rig.Accum, 0.1), now)
 			rig.Accum = 0
 		end
@@ -403,32 +491,39 @@ end
 function MountController:Init()
 	mountRequest = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("MountRequest") :: RemoteEvent
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
-	mountAction = contexts:WaitForChild("Gameplay"):WaitForChild("Mount") :: InputAction
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
 	placementContext = contexts:WaitForChild("Placement") :: InputContext
 	local playerGui = player:WaitForChild("PlayerGui")
-	gui = playerGui:WaitForChild("MountButton") :: ScreenGui
-	button = (gui :: ScreenGui):WaitForChild("Button") :: TextButton
+	local mb = playerGui:FindFirstChild("MountButton")
+	if mb and mb:IsA("ScreenGui") then
+		gui = mb
+		gui.Enabled = false
+	end
 end
 
 function MountController:Start()
-	mountAction.Pressed:Connect(request)
-	ActionDock.Register({
-		Id = "Camel",
-		Order = 2,
-		Label = "Camel",
-		KeyDesktop = "C",
-		KeyGamepad = "X",
-		Visible = false,
-		Active = false,
-		OnActivate = request,
-	})
-	refreshButton()
-	player:GetAttributeChangedSignal(MountsConfig.AttributeName("Camel")):Connect(refreshButton)
-	player:GetAttributeChangedSignal("Mounted"):Connect(refreshButton)
-	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshButton)
-	menuContext:GetPropertyChangedSignal("Enabled"):Connect(refreshButton)
-	placementContext:GetPropertyChangedSignal("Enabled"):Connect(refreshButton)
+	-- Eski yüzen düğme her zaman kapalı kalır; C tuşu / ActionDock düğmesi tamamen kalktı.
+	if gui then
+		gui.Enabled = false
+	end
+
+	-- Space (PC), A (Gamepad) veya dokunmatik zıplama tuşu: devedeyken zıplamadan yumuşakça indirir.
+	UserInputService.JumpRequest:Connect(requestDismount)
+	UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.ButtonA then
+			requestDismount()
+		end
+	end)
+
+	player:GetAttributeChangedSignal("Mounted"):Connect(applyJumpLock)
+	player.CharacterAdded:Connect(function(character)
+		character:WaitForChild("Humanoid", 10)
+		applyJumpLock()
+	end)
+	applyJumpLock()
 
 	for _, model in CollectionService:GetTagged(MODEL_TAG) do
 		onModelAdded(model)

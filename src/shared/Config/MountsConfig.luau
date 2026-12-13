@@ -36,8 +36,23 @@ for _, m in MountsConfig.List do
 end
 
 -- Teknik (denge değil)
-MountsConfig.ToggleCooldown = 0.5 -- sn; binme/inme isteği aralığı (oyuncu başına)
+MountsConfig.ToggleCooldown = 0.45 -- sn; binme/inme isteği aralığı (oyuncu başına)
 MountsConfig.RideHeight = 2.6 -- binince karakter bu kadar yükselir (HipHeight artışı, stud)
+MountsConfig.BodyHeight = 2.0 -- deve gövdesinin zeminden yüksekliği (toynaklar zemine basar, stud)
+MountsConfig.MountDistance = 10 -- ProximityPrompt (E) etkileşim uzaklığı (stud)
+MountsConfig.InteractSlack = 6 -- sunucu uzaklık doğrulama payı (stud)
+MountsConfig.DismountSideOffset = 3.4 -- inerken karakterin devenin yanına bırakılma mesafesi (stud)
+
+-- Sahibi deveye sahipken (ilk girişte veya satın alınca) devenin vahada doğduğu açık noktalar
+MountsConfig.OasisSpawnSlots = {
+	{ Position = Vector3.new(7.5, 0.1, -23.5), LookAt = Vector3.new(0, 0.1, -22.0) },
+	{ Position = Vector3.new(-7.5, 0.1, -23.5), LookAt = Vector3.new(0, 0.1, -22.0) },
+	{ Position = Vector3.new(14.5, 0.1, -25.5), LookAt = Vector3.new(0, 0.1, -22.0) },
+	{ Position = Vector3.new(-14.5, 0.1, -25.5), LookAt = Vector3.new(0, 0.1, -22.0) },
+	{ Position = Vector3.new(23.5, 0.1, -8.0), LookAt = Vector3.new(0, 0.1, 0) },
+	{ Position = Vector3.new(-23.5, 0.1, -8.0), LookAt = Vector3.new(0, 0.1, 0) },
+}
+MountsConfig.OasisFallbackRadius = 24.5 -- 6'dan fazla oyuncu olursa vaha çevresinde yedek halka yarıçapı
 
 -- Player attribute adı: "MountCamel" gibi.
 function MountsConfig.AttributeName(id: string): string

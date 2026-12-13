@@ -125,9 +125,13 @@ function WaterService:ApplyWalkSpeed(player: Player)
 	end
 	local level = player:GetAttribute(UpgradesConfig.AttributeName("WalkSpeed"))
 	local speed = GameConfig.BaseWalkSpeed * UpgradesConfig.GetMultiplier("WalkSpeed", if type(level) == "number" then level else 0)
-	-- G21: binmişse deve çarpanı (Mounted attribute'unu MountService yazar)
+	-- G21 + canlı deve: binmişse binilen devenin seviye çarpanı (başkasının devesi de olabilir)
 	if player:GetAttribute("Mounted") == true then
-		speed *= MountsConfig.GetSpeedMultiplier("Camel", player:GetAttribute(MountsConfig.AttributeName("Camel")))
+		local rideLevel = player:GetAttribute("RidingCamelLevel")
+		if type(rideLevel) ~= "number" then
+			rideLevel = player:GetAttribute(MountsConfig.AttributeName("Camel"))
+		end
+		speed *= MountsConfig.GetSpeedMultiplier("Camel", rideLevel)
 	end
 	-- G42: hava çarpanı (kum fırtınasında yavaşlama); binekte de aynı oran
 	if BoostService then
