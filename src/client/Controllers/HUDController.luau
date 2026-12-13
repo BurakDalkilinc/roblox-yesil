@@ -84,6 +84,9 @@ local TOAST_TEXT = {
 	DroneSent = "Drone sent!",
 	DroneRecalled = "Drone called back",
 	DroneDone = "Your drone finished a zone",
+	-- G48: günlük giriş ödülü ve Rebirth tanıtımı
+	DailyReward = "Daily reward collected!",
+	RebirthSoon = "Rebirth is coming soon!",
 	-- G46: Robux paketleri
 	PassOwned = "You already have this boost",
 	PassLocked = "Get the previous boost first",

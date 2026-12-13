@@ -91,6 +91,9 @@ local function playerTemplate()
 		Hose = 0, -- G44: hortum seviyesi, 0 = yok. reconcile ekler, Version artmaz
 		Drones = {}, -- G47: { { Level, ZoneId } } dronlar (ZoneId 0 = boşta). reconcile ekler, Version artmaz
 		Stats = { TotalPoured = 0 },
+		-- G48: günlük giriş ödülü. Day = son alınan seri günü (0 = hiç, 1..7), LastClaimDay = ödülün alındığı son UTC gün
+		-- numarası (QuestService gün hesabı). DailyLoginService yazar. reconcile ekler, Version artmaz.
+		Login = { Day = 0, LastClaimDay = 0 },
 		-- G40: görevler. Story.Step 0 = sisteme henüz girmedi (QuestService ilk girişte yapılmış adımları atlar).
 		-- Daily.List = { { Id, Target, Count, Reward, Done } }. reconcile ekler, Version artmaz.
 		-- G44: Story.Ver = zincir sürümü (eski kayıtta yok -> 1, QuestService taşır), Story.Replay = bu adım numarasına kadar

@@ -24,6 +24,7 @@ local BAR_TWEEN = 0.25
 local FLOAT_TIME = 1.1
 local TIMER_STEP = 1 -- sn; "Resets in" güncellemesi
 local GUIDE_STEP = 0.5 -- sn; işaret hedefi ve uzaklık kontrolü
+local REBIRTH_TOAST_DELAY = 2 -- sn; "Quest complete!" toast'undan sonra (G48)
 local ROW_HEIGHT = 0.235 -- günlük satırlar + ortak görev satırı panele sığsın diye (şablon 0.31)
 
 local QuestController = {}
@@ -124,6 +125,12 @@ local function onStepChanged()
 			end
 		end
 		celebrate(ui.Card, ui.CardPop, reward)
+		-- G48: zincir bitti, Rebirth tanıtımı (sadece bildirim, mantık yok)
+		if step > #QuestsConfig.Story and knownStep <= #QuestsConfig.Story then
+			task.delay(REBIRTH_TOAST_DELAY, function()
+				HUDController:Toast("RebirthSoon")
+			end)
+		end
 	end
 	knownStep = step
 end

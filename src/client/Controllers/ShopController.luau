@@ -76,6 +76,7 @@ local droneCards: { [number]: Frame } = {} -- G47: Upgrades sekmesinde, hortumun
 local passCards: { [number]: Frame } = {} -- G46: [Tier]
 local passPrices: { [number]: number | false } = {} -- G46: [Tier] = Robux (false = alınamadı), nil = yükleniyor
 local awaitingPass = false -- G46: bu oturumda satın alma penceresi açıldı mı (girişteki yüklemede kutlama olmasın)
+local rebirthCard: Frame? = nil -- G48: "Coming soon" tanıtım kartı (Boosts sekmesi)
 local currentTab = "Containers" -- mağaza açılınca son açık sekme korunur
 local isOpen = false
 local pending = false
@@ -523,6 +524,9 @@ local function render()
 			card.Visible = currentTab == "Boosts"
 		end
 	end
+	if rebirthCard then
+		rebirthCard.Visible = currentTab == "Boosts" -- G48
+	end
 	for name, button in tabButtons do
 		setBuyTags(button, if name == currentTab then "Green" else "Gray")
 	end
@@ -907,6 +911,25 @@ local function buildCards()
 				onBuyPass(pass)
 			end)
 		end
+		-- G48: Rebirth tanıtımı. Satın alınamaz, sadece "Coming soon" (mantık yok). Pass kartının kopyası, fiyat/çarpan gizli.
+		local rebirth = passTemplate:Clone()
+		rebirth.Name = "Rebirth"
+		rebirth.LayoutOrder = 399
+		rebirth.Visible = false
+		for _, name in { "PriceIcon", "PriceValue", "MultLabel", "MultValue", "NeedText", "NeedValue", "BuyButton" } do
+			local part = rebirth:FindFirstChild(name) :: GuiObject?
+			if part then
+				part.Visible = false
+			end
+		end
+		;(rebirth:FindFirstChild("Name") :: TextLabel).Text = "Rebirth"
+		rebirth.Desc.Text = "Start a new desert with a lasting bonus."
+		rebirth.Status.Text = "Coming soon"
+		rebirth.Status.Visible = true
+		setDim(rebirth, true)
+		rebirth.BackgroundTransparency = 0.35
+		rebirth.Parent = list
+		rebirthCard = rebirth
 	end
 	-- G20: boru kartı yapıların başında
 	local card = structureTemplate:Clone()

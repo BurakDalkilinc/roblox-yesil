@@ -1093,6 +1093,15 @@ function QuestService:SetTimeOffset(seconds: number)
 	markSharedDirty()
 end
 
+-- G48: UTC gün numarası ve sonraki gün sınırı (unix sn, gerçek saat). DailyLoginService aynı gün hesabını kullanır.
+function QuestService:GetDay(): number
+	return dayNumber()
+end
+
+function QuestService:GetDayEndsAt(day: number): number
+	return (day + 1) * QuestsConfig.DayLength - timeOffset
+end
+
 function QuestService:IsReady(player: Player): boolean
 	return ready[player] == true
 end

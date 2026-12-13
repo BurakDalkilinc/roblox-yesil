@@ -621,6 +621,15 @@ local GameConfig = {
 		MaxCapacityBoost = 16,
 	},
 
+	-- G48: günlük giriş ödülü (DailyLoginService). Rewards[gün] = Leaves, çarpansız (AddLeaves). Seri bozulmaz: kaçırılan
+	-- gün sayılmaz, kalınan yerden devam eder; son günden sonra 1. güne döner. Her günlük ödül UTC gününde bir kez verilir.
+	-- BonusSkin: son gün için G49 görünüm Id'si (şimdilik nil = sadece Leaves; G49 doldurur ve Claimed sinyalini dinler).
+	DailyLogin = {
+		Rewards = { 50, 75, 100, 150, 200, 300, 500 },
+		BonusSkin = nil :: string?,
+		CheckInterval = 15, -- sn; açık oyunda gün dönümü kontrolü
+	},
+
 	-- G41: test kancası. Sadece Studio testinde true yapılır, yayında KAPALI kalmalı.
 	-- Açıkken sunucu workspace attribute'larını dinler: DebugHour (saat 0-24), DebugRain (sn; 0 = bitir), DebugRainNow (sn; uyarısız).
 	-- G42: DebugStorm (sn; 0 = bitir), DebugStormNow (sn; uyarısız).
