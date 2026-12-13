@@ -10,11 +10,12 @@
 --   Speed         AudioPlayer.PlaybackSpeed tabanı
 --   PitchJitter   her çalmada ±oran perde çeşitlemesi (robotik tekrarı önler)
 --   VolumeJitter  her çalmada ±oran düzey çeşitlemesi
---   Bus           2D sesler için hedef bus: "SFX" | "UI" | "Chime" | "Ambience" (varsayılan "SFX")
+--   Bus           2D sesler için hedef bus: "SFX" | "UI" | "Chime" | "Ambience" | "Pour" (varsayılan "SFX")
 --   MinInterval   aynı sesin art arda çalma aralığı (sn)
 --   MaxVoices     tek seferlik havuz boyutu
 --   Loop          döngü sesi mi
 --   Emitter       3D ses için AudioEmitter mesafe eğrisi: { [uzaklık stud] = düzey çarpanı }
+--   EQ            isteğe bağlı 3D ses EQ ayarları: { LowGain, MidGain, HighGain }
 
 local AudioConfig = {}
 
@@ -42,23 +43,67 @@ AudioConfig.Buses = {
 		Volume = 0.9,
 		EQ = { LowGain = 0.5, MidGain = 0, HighGain = -4.0 },
 	},
+	-- İpeksi, berrak ve havadar su dökme bus'ı (AudioFader -> AudioEqualizer -> hafif AudioReverb -> MasterLimiter)
+	Pour = {
+		Volume = 0.96,
+		EQ = { LowGain = 1.5, MidGain = -0.8, HighGain = -2.2 },
+		Reverb = { DecayTime = 0.55, WetLevel = -19, DryLevel = 0 },
+	},
+}
+
+-- 3D döngüler (fıskiye, pompa) için varsayılan tiz yumuşatma EQ'su
+AudioConfig.Loop3DEQ = {
+	LowGain = 0.5,
+	MidGain = 0,
+	HighGain = -3.5,
+}
+
+-- Kap başına 3 katmanlı dinamik döküm profilleri (ContainersConfig.List + Nozzle + Default)
+-- Trickle: ince parıltılı şırıltı | Stream: havadar bahçe akışı | Heavy: dolgun basınçlı gövde
+-- Pitch: akış temel perdesi | Volume: genel düzey çarpanı | WetScale/WetPitch: zemin ıslanma damlacığı ölçeği
+-- TailPitch: bırakış son damla perdesi | EmptyPitch: kap boşaldı oyuk ses perdesi
+AudioConfig.PourProfiles = {
+	Spoon = { Trickle = 0.85, Stream = 0.10, Heavy = 0.00, Pitch = 1.22, Volume = 0.78, WetScale = 0.70, WetPitch = 1.12, TailPitch = 1.24, EmptyPitch = 1.28 },
+	Cup = { Trickle = 0.78, Stream = 0.26, Heavy = 0.00, Pitch = 1.12, Volume = 0.86, WetScale = 0.80, WetPitch = 1.08, TailPitch = 1.15, EmptyPitch = 1.18 },
+	Bottle = { Trickle = 0.38, Stream = 0.70, Heavy = 0.05, Pitch = 1.06, Volume = 0.94, WetScale = 0.88, WetPitch = 1.04, TailPitch = 1.08, EmptyPitch = 1.10 },
+	Bucket = { Trickle = 0.26, Stream = 0.78, Heavy = 0.24, Pitch = 0.98, Volume = 1.00, WetScale = 1.00, WetPitch = 1.00, TailPitch = 1.00, EmptyPitch = 0.98 },
+	WateringCan = { Trickle = 0.42, Stream = 0.86, Heavy = 0.10, Pitch = 1.03, Volume = 1.00, WetScale = 1.08, WetPitch = 1.03, TailPitch = 1.06, EmptyPitch = 1.02 },
+	Jerrycan = { Trickle = 0.20, Stream = 0.76, Heavy = 0.38, Pitch = 0.94, Volume = 1.04, WetScale = 1.05, WetPitch = 0.97, TailPitch = 0.96, EmptyPitch = 0.92 },
+	Barrel = { Trickle = 0.14, Stream = 0.58, Heavy = 0.68, Pitch = 0.86, Volume = 1.08, WetScale = 1.14, WetPitch = 0.92, TailPitch = 0.88, EmptyPitch = 0.82 },
+	TankCart = { Trickle = 0.12, Stream = 0.52, Heavy = 0.84, Pitch = 0.82, Volume = 1.14, WetScale = 1.20, WetPitch = 0.88, TailPitch = 0.84, EmptyPitch = 0.76 },
+	Nozzle = { Trickle = 0.26, Stream = 0.62, Heavy = 0.74, Pitch = 0.92, Volume = 1.12, WetScale = 1.18, WetPitch = 0.98, TailPitch = 0.98, EmptyPitch = 0.94 },
+	Default = { Trickle = 0.35, Stream = 0.70, Heavy = 0.15, Pitch = 1.00, Volume = 0.95, WetScale = 0.95, WetPitch = 1.00, TailPitch = 1.00, EmptyPitch = 1.00 },
 }
 
 -- Dinamik perde, akor ve yumuşak geçiş ayarları
 AudioConfig.Dynamics = {
 	-- Doldururken doluluk oranına (0..1) göre yükselen perde
 	FillPitch = { Min = 0.86, Max = 1.24 },
-	-- Sürekli su dökme akışı (basılı tutarken)
-	PourLoop = {
-		FadeIn = 0.08,
-		FadeOut = 0.16,
-		RateRef = 10,
-		SpeedMin = 1.18, -- küçük kap: ince, daha tiz akış
-		SpeedMax = 0.86, -- büyük kap / hortum: dolgun, daha tok akış
-		VolMin = 0.55,
-		VolMax = 1.15,
+	-- 3 katmanlı sürekli su dökme mikseri (PourTrickle + PourStream + PourHeavy)
+	PourMixer = {
+		FadeIn = 0.08, -- sn; yumuşak akış başlangıcı
+		FadeOut = 0.14, -- sn; görsel TailDrainTime (0.14 sn) ile uyumlu süzülüş
+		GapGrace = 0.22, -- sn; tuş basılıyken yürürken kısa bölge boşluğunda akışı kesip yeniden başlatma
+		LayerSmooth = 10, -- 1/sn; katmanlar arası çapraz geçiş hızı
+		FillSmooth = 7, -- 1/sn; Water/Capacity azalma yumuşatması
+		EmptyPitchLift = 0.09, -- kap boşaldıkça perde artışı (gerçek kap gibi hafif tizleşme)
+		EmptyTrickleBoost = 0.18, -- kap azaldıkça ince şırıltı oranı artışı
+		EmptyHeavyDrop = 0.22, -- kap azaldıkça dolgun gövdenin incelmesi
+		BreathHz = 1.35, -- Hz; uzun dökümde tekdüzeliği kıran hafif organik nefes
+		BreathPitchAmp = 0.018, -- ±perde nefes genliği
+		BreathVolAmp = 0.04, -- ±düzey nefes genliği
+		WetLocalMargin = 8, -- stud; yerel dökümde PourWet profili bu menzil içinde uygulanır
+		SpeedMin = 0.45,
+		SpeedMax = 2.4,
 	},
-	-- Hızlı yeşillendirmede pentatonik yükselen pop kombosu
+	-- Döküm bırakılınca (su kalmışsa ve en az MinHold döküldüyse) 2 damlalı süzülme kuyruğu
+	PourTail = {
+		MinHold = 0.15, -- sn; çok kısa dokunuşta kuyruk damlası çalmaz
+		Delays = { 0.03, 0.13 }, -- sn; görsel 0.14 sn kuyruk süzülmesiyle uyumlu
+		Speeds = { 1.18, 0.96 }, -- hafif alçalan 2 berrak damla
+		Volumes = { 0.85, 0.56 },
+	},
+	-- Hızlı yeşillendirmede pentatonik yükselen pop kombosu (geriye dönük uyumluluk)
 	PopCombo = {
 		Window = 1.4,
 		Steps = { 1.00, 1.06, 1.12, 1.19, 1.26, 1.33, 1.41 },
@@ -83,8 +128,9 @@ AudioConfig.Dynamics = {
 		Speed = 1.55,
 		Volume = 0.30,
 	},
-	-- Binek ve hortum aç/kapa perde ayrımı
+	-- Hortum aç/kapa ve deve bin/in perde ayrımı
 	TogglePitch = { On = 1.22, Off = 0.94 },
+	MountPitch = { On = 1.05, Off = 0.90 },
 }
 
 AudioConfig.Sounds = {
@@ -97,28 +143,85 @@ AudioConfig.Sounds = {
 		Speed = 1,
 		Loop = true,
 	},
-	-- Sürekli su dökme akışı (2D, döngü; basılı dökümde su akarken yumuşakça çalar)
-	PourLoop = {
-		Id = 9126198525,
-		Source = "Water Pour Leaf Small Stream Dripping Splatting 2 (SFX), ProSoundEffects",
-		Bus = "Ambience",
-		Volume = 0.42,
-		Speed = 1,
+	-- 3 katmanlı su dökme döngüleri (2D, Pour bus; PourProfiles ile çapraz karışır)
+	-- Katman 1: ince, berrak, parıltılı şırıltı (Spoon, Cup + üst hava parıltısı)
+	PourTrickle = {
+		Id = 9126175737,
+		Source = "Water Dribble Trickle In Bath Cu Clean Drippy 3 (SFX), ProSoundEffects",
+		Bus = "Pour",
+		Volume = 0.44,
+		Speed = 1.0,
 		Loop = true,
 	},
-	-- Dökme: döküm noktasında hafif su sıçraması (3D)
-	Pour = {
-		Id = 9125703162,
-		Source = "Mud Puddle Splash Shallow Water Impacts Hits 19 (SFX), ProSoundEffects",
+	-- Katman 2: havadar, ferahlatıcı bahçe sulama akışı (Bottle, Bucket, WateringCan, Jerrycan)
+	PourStream = {
+		Id = 9120564947,
+		Source = "Watering Can Large Plastic 3 (SFX), ProSoundEffects",
+		Bus = "Pour",
 		Volume = 0.42,
-		Speed = 1.04,
+		Speed = 1.0,
+		Loop = true,
+	},
+	-- Katman 3: dolgun, sıcak, basınçlı su gövdesi (Barrel, TankCart, Nozzle)
+	PourHeavy = {
+		Id = 9126195443,
+		Source = "Water Movement Splashing Drips Bathtub Constant 5 (SFX), ProSoundEffects",
+		Bus = "Pour",
+		Volume = 0.40,
+		Speed = 0.92,
+		Loop = true,
+	},
+	-- Zemin ıslanma damlacıkları (3D; basılı dökümde yumuşak organik serpinti, tekrarlayan başlangıç atağı yok)
+	PourWet = {
+		Id = 9120542082,
+		Source = "Water Drips Leaf Small Single Drops 16 (SFX), ProSoundEffects",
+		Volume = 0.16,
+		Speed = 1.06,
+		PitchJitter = 0.14,
+		VolumeJitter = 0.12,
+		RandomStart = 0.45,
+		MinInterval = 0.75,
+		MaxVoices = 4,
+		Emitter = { [0] = 1, [35] = 0.52, [95] = 0 },
+		EQ = { LowGain = 0.5, MidGain = -1.2, HighGain = -2.5 },
+	},
+	-- Döküm bırakış son damla kuyruğu (2D, Pour bus; 2 damlalı alçalan süzülme)
+	PourTail = {
+		Id = 9120543413,
+		Source = "Water Drips Leaf Small Splatting Drops 8 (SFX), ProSoundEffects",
+		Bus = "Pour",
+		Volume = 0.32,
+		Speed = 1.0,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.06,
+		MinInterval = 0.14,
+		MaxVoices = 4,
+	},
+	-- Kap dökerken boşaldı geri bildirimi (2D, SFX bus; sıcak, yumuşak oyuk kap tınısı)
+	ContainerEmpty = {
+		Id = 9114611730,
+		Source = "Glass Pot Set Down 21 (SFX), ProSoundEffects",
+		Bus = "SFX",
+		Volume = 0.40,
+		Speed = 1.0,
+		PitchJitter = 0.04,
+		VolumeJitter = 0.05,
+		MinInterval = 0.35,
+		MaxVoices = 2,
+	},
+	-- Dökme: geriye dönük uyumluluk için hafif temiz su damlacığı (3D)
+	Pour = {
+		Id = 9117944686,
+		Source = "Puddle Impact Small Footsteps 17 (SFX), ProSoundEffects",
+		Volume = 0.26,
+		Speed = 1.06,
 		PitchJitter = 0.12,
 		VolumeJitter = 0.10,
 		MinInterval = 0.55,
 		MaxVoices = 4,
 		Emitter = { [0] = 1, [40] = 0.55, [110] = 0 },
 	},
-	-- Yeşillenme "pop"u: döküm noktasında kombo perdeli (3D)
+	-- Geriye dönük uyumluluk: basılı dökümde çalmaz, sadece doğrudan çağrılırsa (3D)
 	Pop = {
 		Id = 9112751536,
 		Source = "Bubble Bloop High Pitched Cute 1 (SFX), ProSoundEffects",
@@ -274,15 +377,16 @@ AudioConfig.Sounds = {
 		MinInterval = 0.08,
 		MaxVoices = 2,
 	},
-	-- Deveye binme / inme (2D)
+	-- Deveye binme / inme (2D; yumuşak eyer/kumaş yerleşme sesi, keskin kırbaç/swish yok)
 	MountToggle = {
-		Id = 9119690582,
-		Source = "Swish 2 (SFX), ProSoundEffects",
+		Id = 9113824230,
+		Source = "Cloth Movement 24 (SFX), ProSoundEffects",
 		Bus = "SFX",
-		Volume = 0.28,
-		Speed = 1.15,
-		PitchJitter = 0.06,
-		MinInterval = 0.22,
+		Volume = 0.22,
+		Speed = 0.96,
+		PitchJitter = 0.04,
+		VolumeJitter = 0.05,
+		MinInterval = 0.24,
 		MaxVoices = 2,
 	},
 	-- Hortum takma / bırakma (2D)

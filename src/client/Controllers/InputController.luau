@@ -172,6 +172,11 @@ function InputController.IsPouring(): boolean
 	return pouring
 end
 
+-- Oyuncu dökme tuşunu hâlâ basılı tutuyor mu (yürürken bölge kenarından geçerken sesin tekrar başlamaması için).
+function InputController.IsPourHeld(): boolean
+	return held and not menuOpen()
+end
+
 local function updatePourButton()
 	local playerGui = player:WaitForChild("PlayerGui")
 	local gui = playerGui:FindFirstChild("PourButton")

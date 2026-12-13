@@ -5,8 +5,10 @@
 -- Yeni özellikler (oyun kuralına dokunmaz, yeni remote yok):
 --   * Her tek seferlik seste organik perde/düzey çeşitlemesi (PitchJitter / VolumeJitter).
 --   * Doldururken (Fill) su doluluk oranıyla yükselen perde + %100 dolunca 2 notalı parlak sinyal (ContainerFull).
---   * Basılı dökümde yumuşak giriş/çıkışlı sürekli su akışı döngüsü (PourLoop), akış hızına göre perde/düzey uyarlamalı.
---   * Hızlı yeşillendirmede pentatonik yükselen Pop kombosu.
+--   * 3 katmanlı dinamik su dökme mikseri (PourTrickle + PourStream + PourHeavy -> PourBus EQ + hafif Reverb):
+--     kap profiline göre (Spoon..TankCart + Nozzle) yumuşak çapraz geçiş, Water/Capacity azaldıkça gerçekçi perde/gövde kayması.
+--   * Basılı dökümde zemin ıslanma damlacıkları (PourWet); bırakınca 2 damlalı süzülme kuyruğu (PourTail);
+--     kap boşalınca sıcak oyuk geri bildirim (ContainerEmpty).
 --   * Bölge tamamlamada 3 notalı armonik akor + hafif vaha yankısı; satın almada ışıltı katmanı.
 --   * Tüm döngülerde tık/patlama yapmayan yumuşak fade-in/out.
 --   * UI tıklama / panel aç-kapa + Deve / Hortum geçiş sesleri.
@@ -32,6 +34,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared:WaitForChild("Config"):WaitForChild("AudioConfig"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
+local TWO_PI = math.pi * 2
+
 local player = Players.LocalPlayer
 
 type Voice = {
@@ -40,6 +44,14 @@ type Voice = {
 	Part: Part?,
 	BusyUntil: number,
 	FadeTween: Tween?,
+}
+
+type PourLayer = {
+	Key: string,
+	SoundName: string,
+	Voice: Voice,
+	Weight: number,
+	Playing: boolean,
 }
 
 local AudioController = {}
@@ -53,16 +65,37 @@ local lastPlay: { [string]: number } = {}
 local started = false
 local inputController: any = nil -- geç yüklenir (döngüsel require yok)
 
--- Pop kombo ve tek-tık dökme kilidi (basılı tutarken "dınk/pop" sadece ilk tıklamada çalar)
+-- Pop kombo durumu (geriye dönük uyumluluk; basılı dökümde Pop engellenir)
 local popComboStep = 0
 local popLastTime = 0
-local pourPressPopped = false
 
 local function isLocalPouring(): boolean
 	if inputController and inputController.IsPouring then
 		return inputController.IsPouring() == true
 	end
 	return player:GetAttribute("Pouring") == true
+end
+
+local function isPourHeld(): boolean
+	if inputController and inputController.IsPourHeld then
+		return inputController.IsPourHeld() == true
+	end
+	return isLocalPouring()
+end
+
+local function getActivePourProfileId(): string
+	if player:GetAttribute("HoseOn") == true then
+		return "Nozzle"
+	end
+	local id = player:GetAttribute("Container")
+	if type(id) == "string" and AudioConfig.PourProfiles[id] then
+		return id
+	end
+	return "Default"
+end
+
+local function getPourProfile(id: string)
+	return AudioConfig.PourProfiles[id] or AudioConfig.PourProfiles.Default
 end
 
 -- ===== Altyapı =====
@@ -119,6 +152,11 @@ local function fadeLoop(voice: Voice, targetVol: number, duration: number, start
 		else
 			local tw = TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = targetVol })
 			voice.FadeTween = tw
+			tw.Completed:Once(function()
+				if voice.FadeTween == tw then
+					voice.FadeTween = nil
+				end
+			end)
 			tw:Play()
 		end
 	else
@@ -134,9 +172,12 @@ local function fadeLoop(voice: Voice, targetVol: number, duration: number, start
 		local tw = TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = 0 })
 		voice.FadeTween = tw
 		tw.Completed:Once(function(state)
-			if state == Enum.PlaybackState.Completed and voice.FadeTween == tw then
+			if voice.FadeTween == tw then
 				voice.FadeTween = nil
-				p:Stop()
+				if state == Enum.PlaybackState.Completed then
+					p:Stop()
+					p.Volume = 0
+				end
 			end
 		end)
 		tw:Play()
@@ -223,13 +264,14 @@ local function makeVoice(name: string, def): Voice
 		emitter:SetDistanceAttenuation(def.Emitter)
 		emitter.Parent = part
 		p.Parent = part
-		-- 3D döngülerde (fıskiye vb.) sert tizliği yumuşat
-		if def.Loop then
+		-- 3D seslerde özel EQ ya da döngü tiz yumuşatması (ayarlar AudioConfig'ten gelir)
+		local eqCfg = def.EQ or (if def.Loop then AudioConfig.Loop3DEQ else nil)
+		if eqCfg then
 			local eq = Instance.new("AudioEqualizer")
 			eq.Name = name .. "EQ"
-			eq.HighGain = -3.5
-			eq.MidGain = 0
-			eq.LowGain = 0.5
+			eq.HighGain = eqCfg.HighGain or 0
+			eq.MidGain = eqCfg.MidGain or 0
+			eq.LowGain = eqCfg.LowGain or 0
 			eq.Parent = part
 			wireUp(p, eq, part, name .. "WireIn")
 			wireUp(eq, emitter, part, name .. "WireOut")
@@ -253,13 +295,15 @@ local function playVoice(voice: Voice, def, position: Vector3?, volumeScale: num
 	local spd = (def.Speed or 1) * (speedScale or 1) * jitter(def.PitchJitter)
 	voice.Player.Volume = math.max(0, vol)
 	voice.Player.PlaybackSpeed = math.clamp(spd, 0.25, 3.0)
-	voice.Player.TimePosition = 0
-	voice.Player:Play()
 	local length = voice.Player.TimeLength
-	if length <= 0 then
-		length = 0.8
+	local startPos = 0
+	if def.RandomStart and def.RandomStart > 0 and length > 0.3 then
+		startPos = math.random() * length * math.min(def.RandomStart, 0.7)
 	end
-	voice.BusyUntil = os.clock() + length / math.max(spd, 0.25) + 0.04
+	voice.Player.TimePosition = startPos
+	voice.Player:Play()
+	local remaining = if length > 0 then math.max(length - startPos, 0.2) else 0.8
+	voice.BusyUntil = os.clock() + remaining / math.max(spd, 0.25) + 0.04
 end
 
 -- Tek seferlik ses: aralık ve havuz sınırı uygulanır. bypassInterval: akor notaları için.
@@ -297,17 +341,23 @@ end
 -- ===== Dışa açılan çağrılar =====
 
 function AudioController.PlayAt(name: string, position: Vector3, delay: number?)
-	-- Basılı dökümde "Pop" (dınk/bloop) sadece ilk tıklamada bir kez çalar; bırakıp tekrar basınca yenilenir.
-	if name == "Pop" and isLocalPouring() then
-		if pourPressPopped then
-			bump("Blocked", name)
-			return
-		end
-		pourPressPopped = true
+	-- Basılı dökümde tekrarlayan "Pop" (dınk/bloop) çalmaz; yerine doğal zemin ıslanma damlacıkları (PourWet) kullanılır.
+	if name == "Pop" and (isLocalPouring() or isPourHeld()) then
+		bump("Blocked", name)
+		return
 	end
 	local function fire()
+		local volumeScale: number? = nil
 		local speedScale: number? = nil
-		if name == "Pop" then
+		if name == "PourWet" and isLocalPouring() then
+			local char = player.Character
+			local rootPart = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if rootPart and (rootPart.Position - position).Magnitude <= GameConfig.PourReach + AudioConfig.Dynamics.PourMixer.WetLocalMargin then
+				local profile = getPourProfile(getActivePourProfileId())
+				volumeScale = profile.WetScale
+				speedScale = profile.WetPitch
+			end
+		elseif name == "Pop" then
 			local combo = AudioConfig.Dynamics.PopCombo
 			local now = os.clock()
 			if now - popLastTime <= combo.Window then
@@ -318,7 +368,7 @@ function AudioController.PlayAt(name: string, position: Vector3, delay: number?)
 			popLastTime = now
 			speedScale = combo.Steps[popComboStep]
 		end
-		playOneShot(name, position, nil, speedScale, false)
+		playOneShot(name, position, volumeScale, speedScale, false)
 	end
 	if delay and delay > 0 then
 		task.delay(delay, fire)
@@ -477,40 +527,199 @@ local function onWaterChanged()
 	fillLast = water
 end
 
--- Sürekli dökme akışı (PourLoop): basılı dökümde su akarken yumuşakça çalar, akış hızına göre tonu değişir.
-local pourLoopVoice: Voice? = nil
-local pourLoopActive = false
+-- 3 katmanlı dinamik su dökme mikseri (PourTrickle + PourStream + PourHeavy -> PourBus).
+-- Kare başına Instance.new veya Tween oluşturmaz; hızlı bas-bırak spamında takılı ses bırakmaz.
+local pourLayers: { PourLayer } = {}
+local pourActive = false
+local pourStartTime = 0
+local pourLastValidTime = 0
+local pourWasHose = false
+local pourProfileId = "Default"
+local pourEnv = 0 -- 0..1 genel akış zarfı
+local smoothFillFrac = 1 -- 0..1 yumuşatılmış Water / Capacity oranı
+local tailToken = 0 -- tekrar basılınca bekleyen 2. kuyruk damlasını iptal eder
 
-local function updatePourLoop()
-	local voice = pourLoopVoice
-	if not voice then
+local function playPourTail(profile)
+	local cfg = AudioConfig.Dynamics.PourTail
+	if not cfg or #cfg.Delays == 0 then
 		return
 	end
-	local pouring = isLocalPouring()
-	if not pouring then
-		pourPressPopped = false
-	end
-	local water = player:GetAttribute("Water")
-	local hoseOn = player:GetAttribute("HoseOn") == true
-	local hasWater = hoseOn or (type(water) == "number" and water > 0.01)
-	local want = pouring and hasWater
+	tailToken += 1
+	local myToken = tailToken
+	local pitchMul = profile.TailPitch or 1
+	local d1 = cfg.Delays[1] or 0
+	local s1 = (cfg.Speeds[1] or 1) * pitchMul
+	local v1 = cfg.Volumes[1] or 1
 
-	local cfg = AudioConfig.Dynamics.PourLoop
-	if want then
-		local rate = player:GetAttribute("PourRate")
-		local r = if type(rate) == "number" and rate > 0 then rate else 2
-		local t = math.clamp(math.sqrt(r / cfg.RateRef), 0, 1)
-		voice.Player.PlaybackSpeed = cfg.SpeedMin + (cfg.SpeedMax - cfg.SpeedMin) * t
-		local targetVol = AudioConfig.Sounds.PourLoop.Volume * AudioConfig.MasterVolume * (cfg.VolMin + (cfg.VolMax - cfg.VolMin) * t)
-		if not pourLoopActive then
-			pourLoopActive = true
-			fadeLoop(voice, targetVol, cfg.FadeIn, true)
-		elseif not voice.FadeTween then
-			voice.Player.Volume = targetVol
+	local function fireFirst()
+		if myToken ~= tailToken or pourActive then
+			return
 		end
-	elseif pourLoopActive then
-		pourLoopActive = false
-		fadeLoop(voice, 0, cfg.FadeOut, false)
+		local ok = playOneShot("PourTail", nil, v1, s1, false)
+		if not ok then
+			return
+		end
+		for i = 2, #cfg.Delays do
+			local waitNext = math.max((cfg.Delays[i] or 0) - d1, 0)
+			local si = (cfg.Speeds[i] or 1) * pitchMul
+			local vi = cfg.Volumes[i] or 1
+			task.delay(waitNext, function()
+				if myToken ~= tailToken or pourActive then
+					return
+				end
+				playOneShot("PourTail", nil, vi, si, true)
+			end)
+		end
+	end
+
+	if d1 > 0 then
+		task.delay(d1, fireFirst)
+	else
+		fireFirst()
+	end
+end
+
+local function stopAllPourLayers()
+	for _, layer in pourLayers do
+		if layer.Playing or layer.Voice.Player.IsPlaying then
+			layer.Voice.Player:Stop()
+		end
+		layer.Voice.Player.Volume = 0
+		layer.Playing = false
+	end
+end
+
+local function updatePourMixer(dt: number)
+	if #pourLayers == 0 then
+		return
+	end
+	local now = os.clock()
+	local stepDt = math.min(dt, 0.1)
+	local pouring = isLocalPouring()
+	local held = isPourHeld()
+	local hoseOn = player:GetAttribute("HoseOn") == true
+	local water = player:GetAttribute("Water")
+	local cap = player:GetAttribute("Capacity")
+	local hasWater = hoseOn or (type(water) == "number" and math.floor(water) >= 1)
+	local profileId = getActivePourProfileId()
+	local profile = getPourProfile(profileId)
+	local mcfg = AudioConfig.Dynamics.PourMixer
+
+	if pouring and hasWater then
+		pourLastValidTime = now
+	end
+	-- Yürürken sol tık hâlâ basılıysa bölge kenarındaki kısa boşluklarda akış sesi kesilip yeniden başlamaz
+	local inGapGrace = pourActive and held and hasWater and (now - pourLastValidTime) <= (mcfg.GapGrace or 0.22)
+	local want = (pouring and hasWater) or inGapGrace
+
+	if want and not pourActive then
+		-- Dökme başlangıcı
+		pourActive = true
+		pourStartTime = now
+		pourLastValidTime = now
+		pourWasHose = hoseOn
+		pourProfileId = profileId
+		tailToken += 1
+		if pourEnv < 0.05 then
+			smoothFillFrac = if hoseOn
+				then 1
+				elseif type(water) == "number" and type(cap) == "number" and cap > 0 then math.clamp(water / cap, 0, 1)
+				else 1
+			for _, layer in pourLayers do
+				layer.Weight = profile[layer.Key] or 0
+			end
+		end
+	elseif not want and pourActive then
+		-- Dökme bitişi: kap mı boşaldı yoksa oyuncu mu bıraktı?
+		local heldDuration = now - pourStartTime
+		local prevWasHose = pourWasHose
+		local prevProfileId = pourProfileId
+		local prevProfile = getPourProfile(prevProfileId)
+		pourActive = false
+
+		local emptied = not prevWasHose
+			and not hoseOn
+			and player:GetAttribute("DataLoaded") == true
+			and type(water) == "number"
+			and water < 1
+			and profileId == prevProfileId
+
+		if emptied then
+			tailToken += 1
+			playOneShot("ContainerEmpty", nil, nil, prevProfile.EmptyPitch, false)
+		elseif not held and heldDuration >= AudioConfig.Dynamics.PourTail.MinHold then
+			-- Sadece oyuncu tuşu gerçekten bıraktığında son damla kuyruğu çal (yürürken bölge kenarında değil)
+			playPourTail(prevProfile)
+		end
+	elseif pourActive then
+		pourWasHose = hoseOn
+		pourProfileId = profileId
+	end
+
+	if pourActive then
+		pourEnv = math.min(1, pourEnv + stepDt / math.max(mcfg.FadeIn, 0.01))
+		local targetFrac = if hoseOn
+			then 1
+			elseif type(water) == "number" and type(cap) == "number" and cap > 0 then math.clamp(water / cap, 0, 1)
+			else 1
+		local fillK = 1 - math.exp(-stepDt * mcfg.FillSmooth)
+		smoothFillFrac += (targetFrac - smoothFillFrac) * fillK
+		local layerK = 1 - math.exp(-stepDt * mcfg.LayerSmooth)
+		for _, layer in pourLayers do
+			local targetW = profile[layer.Key] or 0
+			layer.Weight += (targetW - layer.Weight) * layerK
+		end
+	else
+		if pourEnv <= 0 then
+			return
+		end
+		pourEnv = math.max(0, pourEnv - stepDt / math.max(mcfg.FadeOut, 0.01))
+		if pourEnv <= 0.001 then
+			pourEnv = 0
+			stopAllPourLayers()
+			return
+		end
+	end
+
+	-- Aktif profil (fade-out sırasında son aktif kabın tonunu koru)
+	local activeProfile = if pourActive then profile else getPourProfile(pourProfileId)
+	local envGain = pourEnv * (2 - pourEnv)
+	local drain = 1 - math.clamp(smoothFillFrac, 0, 1)
+	local breath = math.sin(now * mcfg.BreathHz * TWO_PI)
+	local drainPitch = 1 + drain * mcfg.EmptyPitchLift + breath * mcfg.BreathPitchAmp
+	local breathVol = 1 + breath * mcfg.BreathVolAmp
+
+	for _, layer in pourLayers do
+		local def = AudioConfig.Sounds[layer.SoundName]
+		local drainMul = 1
+		if layer.Key == "Trickle" then
+			drainMul = 1 + drain * mcfg.EmptyTrickleBoost
+		elseif layer.Key == "Heavy" then
+			drainMul = math.max(0, 1 - drain * mcfg.EmptyHeavyDrop)
+		end
+		local targetVol = def.Volume * AudioConfig.MasterVolume * activeProfile.Volume * layer.Weight * drainMul * envGain * breathVol
+		local targetSpeed = math.clamp((def.Speed or 1) * activeProfile.Pitch * drainPitch, mcfg.SpeedMin, mcfg.SpeedMax)
+		local p = layer.Voice.Player
+		if targetVol > 0.002 then
+			p.PlaybackSpeed = targetSpeed
+			p.Volume = targetVol
+			if not layer.Playing and p.IsReady then
+				if p.TimeLength > 0.25 then
+					p.TimePosition = math.random() * math.max(p.TimeLength - 0.2, 0)
+				else
+					p.TimePosition = 0
+				end
+				p:Play()
+				layer.Playing = true
+				bump("Played", layer.SoundName)
+			end
+		else
+			if layer.Playing or p.IsPlaying then
+				p:Stop()
+			end
+			p.Volume = 0
+			layer.Playing = false
+		end
 	end
 end
 
@@ -671,9 +880,22 @@ function AudioController:Init()
 	fillVoice = makeVoice("Fill", AudioConfig.Sounds.Fill)
 	fillVoice.Player.Volume = 0
 	table.insert(toPreload, fillVoice.Player)
-	pourLoopVoice = makeVoice("PourLoop", AudioConfig.Sounds.PourLoop)
-	pourLoopVoice.Player.Volume = 0
-	table.insert(toPreload, pourLoopVoice.Player)
+	for _, spec in {
+		{ Key = "Trickle", SoundName = "PourTrickle" },
+		{ Key = "Stream", SoundName = "PourStream" },
+		{ Key = "Heavy", SoundName = "PourHeavy" },
+	} do
+		local voice = makeVoice(spec.SoundName, AudioConfig.Sounds[spec.SoundName])
+		voice.Player.Volume = 0
+		table.insert(pourLayers, {
+			Key = spec.Key,
+			SoundName = spec.SoundName,
+			Voice = voice,
+			Weight = 0,
+			Playing = false,
+		})
+		table.insert(toPreload, voice.Player)
+	end
 	windVoice = makeVoice("Wind", AudioConfig.Sounds.Wind)
 	windVoice.Player.Volume = 0
 	table.insert(toPreload, windVoice.Player)
@@ -704,7 +926,7 @@ end
 function AudioController:Start()
 	started = true
 
-	-- InputController'ı güvenle bağla (PourLoop için anlık basılı tutma bilgisi)
+	-- InputController'ı güvenle bağla (3 katmanlı döküm mikseri için anlık basılı tutma bilgisi)
 	local okInput, mod = pcall(function()
 		return require(script.Parent:WaitForChild("InputController", 5))
 	end)
@@ -723,8 +945,8 @@ function AudioController:Start()
 		if nowMounted ~= lastMounted then
 			lastMounted = nowMounted
 			if player:GetAttribute("DataLoaded") == true then
-				local tp = AudioConfig.Dynamics.TogglePitch
-				playOneShot("MountToggle", nil, nil, if nowMounted then tp.On else tp.Off, false)
+				local mp = AudioConfig.Dynamics.MountPitch or AudioConfig.Dynamics.TogglePitch
+				playOneShot("MountToggle", nil, nil, if nowMounted then mp.On else mp.Off, false)
 			end
 		end
 	end)
@@ -777,7 +999,7 @@ function AudioController:Start()
 		if fillActive and os.clock() - fillLastIncrease > AudioConfig.FillStopDelay then
 			setFillPlaying(false)
 		end
-		updatePourLoop()
+		updatePourMixer(dt)
 		sinceWind += dt
 		if sinceWind >= AudioConfig.Wind.UpdateInterval then
 			sinceWind = 0

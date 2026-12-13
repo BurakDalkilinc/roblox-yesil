@@ -19,7 +19,6 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local CellCodec = require(Shared:WaitForChild("Util"):WaitForChild("CellCodec"))
-local AudioConfig = require(Shared:WaitForChild("Config"):WaitForChild("AudioConfig"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local WaterFxController = require(script.Parent:WaitForChild("WaterFxController")) -- G29: sıçrama akışın değdiği yerde
 
@@ -116,9 +115,8 @@ local function playPourFx(point: Vector3, amount: number)
 	local root = math.sqrt(math.max(amount, 1))
 	local ground = Vector3.new(point.X, SURFACE_TOP, point.Z)
 
-	-- G27: ses efektle aynı anda başlar. Pop döküm başına bir kez, karo dalgası yetişsin diye kısa gecikmeli.
-	AudioController.PlayAt("Pour", ground + Vector3.new(0, 0.5, 0))
-	AudioController.PlayAt("Pop", ground + Vector3.new(0, 0.5, 0), AudioConfig.PopDelay)
+	-- G27: ses efektle aynı anda başlar. Doğal zemin ıslanma damlacıkları (sert çamur sesi / tekrarlayan bloop yok).
+	AudioController.PlayAt("PourWet", ground + Vector3.new(0, 0.5, 0))
 
 	splashNext = splashNext % #splashPool + 1
 	local sp = splashPool[splashNext]
