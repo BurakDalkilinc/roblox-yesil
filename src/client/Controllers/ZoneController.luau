@@ -787,6 +787,14 @@ function ZoneController.IsGreenAt(x: number, z: number): boolean
 end
 
 local function updateSignVisibility()
+	if GameConfig.ZoneSignMaxVisible <= 0 then
+		for _, hook in signHooks do
+			if hook.Billboard.Enabled then
+				hook.Billboard.Enabled = false
+			end
+		end
+		return
+	end
 	local char = Players.LocalPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local cam = workspace.CurrentCamera

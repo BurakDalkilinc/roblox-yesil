@@ -35,7 +35,7 @@ local GameConfig = {
 	ZoneTileSize = 4, -- zemin mesh'inin low-poly karo kenarı (stud; G39'dan beri sadece görünüş)
 	ZoneWaterCellSize = 2, -- G39: su hücresinin kenarı (stud); bölge başına 40x40 = 1.600 hücre
 	ZoneSignMaxDistance = 90, -- bölge tabelasının görünme mesafesi (stud)
-	ZoneSignMaxVisible = 2, -- G26: aynı anda görünen en çok tabela (içinde durulan bölge, sonra tamamlanmamış, sonra yakın)
+	ZoneSignMaxVisible = 0, -- gökyüzünde yüzen 3D bölge tabelaları kapalı (sağ HUD ZonePanel zaten gösterir)
 	ZoneSignInterval = 0.4, -- G26: tabela seçimi kontrol sıklığı (sn)
 	ConnectedToastWindow = 15, -- G26: "Connected!" toast'u oyuncunun son kurma isteğinden en çok bu kadar sn sonra çıkar
 	PlacementInputGrace = 0.4, -- G26: yerleştirme modu açılınca bu kadar sn Place/Cancel girdisi yok sayılır (telefonda ilk dokunuş iptali)
