@@ -12,6 +12,7 @@
 --   * Bölge tamamlamada 3 notalı armonik akor + hafif vaha yankısı; satın almada ışıltı katmanı.
 --   * Tüm döngülerde tık/patlama yapmayan yumuşak fade-in/out.
 --   * UI tıklama / panel aç-kapa + Deve / Hortum geçiş sesleri.
+--   * Yüzeye duyarlı, rahatlatıcı adım motoru (Kum / Çimen / Su, deve biniciliği ve yumuşak iniş; Roblox varsayılan adım sesi sessiz).
 --
 -- Dışarıya açılan fonksiyonlar (nokta ile çağrılır, `:` değil):
 --   AudioController.PlayAt(name, position, delay?)   3D tek seferlik ses
@@ -64,6 +65,7 @@ local voices: { [string]: { Voice } } = {} -- tek seferlik ses havuzları
 local lastPlay: { [string]: number } = {}
 local started = false
 local inputController: any = nil -- geç yüklenir (döngüsel require yok)
+local zoneController: any = nil -- geç yüklenir (ZoneController -> AudioController döngüsünü önler)
 
 -- Pop kombo durumu (geriye dönük uyumluluk; basılı dökümde Pop engellenir)
 local popComboStep = 0
@@ -796,6 +798,388 @@ local structuresFolder: Instance? = nil
 local structureLoops: { [string]: { [Instance]: Voice } } = { Sprinkler = {}, Pump = {} }
 local loopPool: { [string]: { Voice } } = { Sprinkler = {}, Pump = {} }
 
+-- ===== Rahatlatıcı yüzeye duyarlı adım motoru =====
+
+type CanalPool = {
+	Part: BasePart?,
+	IsBox: boolean,
+	X: number,
+	Z: number,
+	Y: number,
+	RadiusSq: number,
+	HalfX: number,
+	HalfZ: number,
+}
+
+local oasisWaterX = 0
+local oasisWaterZ = 0
+local oasisWaterY = 0
+local oasisWaterR2 = AudioConfig.Dynamics.Footsteps.OasisWaterRadius ^ 2
+local oasisGrassX = 0
+local oasisGrassZ = 0
+local oasisGrassR2 = AudioConfig.Dynamics.Footsteps.OasisGrassRadius ^ 2
+local canalPools: { CanalPool } = {}
+
+local footChar: Model? = nil
+local footHum: Humanoid? = nil
+local footRoot: BasePart? = nil
+local footConns: { RBXScriptConnection } = {}
+local stepAccum = 0
+local lastStepTime = 0
+local lastLandTime = 0
+local stepRight = false
+local lastFootSurface: string? = nil
+local lastFootIndex: { [string]: number } = {}
+
+-- Yatay yarıçap hesabı (dik silindirde yerel X dikeydir, çap Y/Z eksenindedir).
+local function partHorizontalRadius(part: BasePart, useMax: boolean): number
+	if part:IsA("Part") and part.Shape == Enum.PartType.Cylinder and math.abs(part.CFrame.XVector.Y) > 0.7 then
+		local d = if useMax then math.max(part.Size.Y, part.Size.Z) else math.min(part.Size.Y, part.Size.Z)
+		return d * 0.5
+	end
+	local d = if useMax then math.max(part.Size.X, part.Size.Z) else math.min(part.Size.X, part.Size.Z)
+	return d * 0.5
+end
+
+local function cacheOasisBounds(oasis: Instance)
+	local fcfg = AudioConfig.Dynamics.Footsteps
+	local water = oasis:FindFirstChild("WaterArea") or oasis:FindFirstChild("Water")
+	local waterR = fcfg.OasisWaterRadius
+	if water and water:IsA("BasePart") then
+		oasisWaterX = water.Position.X
+		oasisWaterZ = water.Position.Z
+		oasisWaterY = water.Position.Y
+		waterR = partHorizontalRadius(water, false)
+	else
+		local pivot = if oasis:IsA("Model") then oasis:GetPivot().Position else Vector3.zero
+		oasisWaterX, oasisWaterZ, oasisWaterY = pivot.X, pivot.Z, pivot.Y
+	end
+	oasisWaterR2 = waterR * waterR
+
+	oasisGrassX = oasisWaterX
+	oasisGrassZ = oasisWaterZ
+	local grassR = fcfg.OasisGrassRadius
+	local grass = oasis:FindFirstChild("GrassRing")
+	if grass then
+		if grass:IsA("BasePart") then
+			oasisGrassX = grass.Position.X
+			oasisGrassZ = grass.Position.Z
+			local r = partHorizontalRadius(grass, true)
+			if r > waterR then
+				grassR = r
+			end
+		elseif grass:IsA("Model") then
+			local cf, size = grass:GetBoundingBox()
+			oasisGrassX = cf.Position.X
+			oasisGrassZ = cf.Position.Z
+			local r = math.max(size.X, size.Z) * 0.5
+			if r > waterR then
+				grassR = r
+			end
+		end
+	end
+	oasisGrassR2 = grassR * grassR
+end
+
+local function refreshCanalPools()
+	table.clear(canalPools)
+	local folder = structuresFolder
+	if not folder then
+		return
+	end
+	local fallbackR = AudioConfig.Dynamics.Footsteps.CanalWaterRadius
+	local fallbackR2 = fallbackR * fallbackR
+	for _, model in folder:GetChildren() do
+		if not model:IsA("Model") then
+			continue
+		end
+		local kind = model:GetAttribute("Kind")
+		if kind ~= "Canal" and kind ~= "Channel" then
+			continue
+		end
+		if model:GetAttribute("Connected") ~= true and model:GetAttribute("Working") ~= true then
+			continue
+		end
+		local visual = model:FindFirstChild("Visual")
+		local poolPart = (visual and (visual:FindFirstChild("FillArea") or visual:FindFirstChild("WaterPool") or visual:FindFirstChild("Water")))
+			or model:FindFirstChild("FillArea")
+			or model:FindFirstChild("WaterPool")
+			or model:FindFirstChild("Water")
+		if poolPart and poolPart:IsA("BasePart") then
+			local isCyl = poolPart:IsA("Part") and poolPart.Shape == Enum.PartType.Cylinder
+			if isCyl then
+				local r = partHorizontalRadius(poolPart, true)
+				table.insert(canalPools, {
+					Part = poolPart,
+					IsBox = false,
+					X = poolPart.Position.X,
+					Z = poolPart.Position.Z,
+					Y = poolPart.Position.Y,
+					RadiusSq = r * r,
+					HalfX = 0,
+					HalfZ = 0,
+				})
+			else
+				table.insert(canalPools, {
+					Part = poolPart,
+					IsBox = true,
+					X = poolPart.Position.X,
+					Z = poolPart.Position.Z,
+					Y = poolPart.Position.Y,
+					RadiusSq = 0,
+					HalfX = poolPart.Size.X * 0.5,
+					HalfZ = poolPart.Size.Z * 0.5,
+				})
+			end
+		else
+			local pos = if model.PrimaryPart then model.PrimaryPart.Position else model:GetPivot().Position
+			table.insert(canalPools, {
+				Part = nil,
+				IsBox = false,
+				X = pos.X,
+				Z = pos.Z,
+				Y = pos.Y,
+				RadiusSq = fallbackR2,
+				HalfX = 0,
+				HalfZ = 0,
+			})
+		end
+	end
+end
+
+-- Yüzey algılama (sıfır tahsisat): 1) Su (vaha / bağlı kanal)  2) Çimen (vaha halkası / yeşillenen bölge)  3) Kum
+local function detectSurface(rootPos: Vector3): string
+	local fcfg = AudioConfig.Dynamics.Footsteps
+	local rx, ry, rz = rootPos.X, rootPos.Y, rootPos.Z
+
+	local dx = rx - oasisWaterX
+	local dz = rz - oasisWaterZ
+	if dx * dx + dz * dz <= oasisWaterR2 and math.abs(ry - oasisWaterY) <= fcfg.WaterMarginY then
+		return "Water"
+	end
+
+	for i = 1, #canalPools do
+		local pool = canalPools[i]
+		local part = pool.Part
+		if part and not part.Parent then
+			continue
+		end
+		if math.abs(ry - pool.Y) <= fcfg.WaterMarginY then
+			if pool.IsBox and part then
+				local rel = part.CFrame:PointToObjectSpace(rootPos)
+				if math.abs(rel.X) <= pool.HalfX and math.abs(rel.Z) <= pool.HalfZ then
+					return "Water"
+				end
+			else
+				local cdx = rx - pool.X
+				local cdz = rz - pool.Z
+				if cdx * cdx + cdz * cdz <= pool.RadiusSq then
+					return "Water"
+				end
+			end
+		end
+	end
+
+	local gdx = rx - oasisGrassX
+	local gdz = rz - oasisGrassZ
+	if gdx * gdx + gdz * gdz <= oasisGrassR2 then
+		return "Grass"
+	end
+
+	if zoneController and zoneController.IsGreenAt and zoneController.IsGreenAt(rx, rz) then
+		return "Grass"
+	end
+
+	return "Sand"
+end
+
+local function playFootstep(rootPos: Vector3, horizSpeed: number, mounted: boolean, isLanding: boolean)
+	local pools = AudioConfig.FootstepPools
+	if not pools then
+		return
+	end
+	local surface = detectSurface(rootPos)
+	local pool = pools[surface] or pools.Sand
+	if not pool or #pool == 0 then
+		return
+	end
+	if surface ~= lastFootSurface then
+		lastFootSurface = surface
+		if audioFolder then
+			audioFolder:SetAttribute("FootSurface", surface)
+		end
+	end
+
+	local count = #pool
+	local idx = 1
+	if count > 1 then
+		local prev = lastFootIndex[surface] or 0
+		idx = math.random(1, count - 1)
+		if idx >= prev then
+			idx += 1
+		end
+	end
+
+	local fcfg = AudioConfig.Dynamics.Footsteps
+	local volScale: number
+	local pitchScale: number
+	if isLanding then
+		volScale = fcfg.LandVolume
+		pitchScale = fcfg.LandPitch
+	else
+		stepRight = not stepRight
+		local lrPitch = if stepRight then fcfg.RightPitch else fcfg.LeftPitch
+		local speedRatio = horizSpeed / math.max(fcfg.SpeedRef, 1)
+		volScale = math.clamp(fcfg.SpeedVolMin + (1 - fcfg.SpeedVolMin) * speedRatio, fcfg.SpeedVolMin, fcfg.SpeedVolMax)
+		pitchScale = lrPitch
+		if mounted then
+			volScale *= fcfg.CamelVolume
+			pitchScale *= fcfg.CamelPitch
+		end
+	end
+
+	for offset = 0, count - 1 do
+		local tryIdx = (idx - 1 + offset) % count + 1
+		if playOneShot(pool[tryIdx], nil, volScale, pitchScale, false) then
+			lastFootIndex[surface] = tryIdx
+			return
+		end
+	end
+end
+
+-- Roblox'un sert varsayılan karakter yürüme/iniş seslerini temizce sustur (çift adım asla olmasın).
+local function silenceDefaultStepSound(inst: Instance, silenced: { [Instance]: boolean })
+	if silenced[inst] or not inst:IsA("Sound") then
+		return
+	end
+	if inst.Name ~= "Running" and inst.Name ~= "Landing" then
+		return
+	end
+	silenced[inst] = true
+	inst.Volume = 0
+	inst.SoundId = ""
+	if inst.IsPlaying then
+		inst:Stop()
+	end
+	table.insert(footConns, inst:GetPropertyChangedSignal("Volume"):Connect(function()
+		if inst.Volume ~= 0 then
+			inst.Volume = 0
+		end
+	end))
+end
+
+local function clearFootstepCharacter(removingChar: Model?)
+	if removingChar and removingChar ~= footChar then
+		return
+	end
+	for _, conn in footConns do
+		conn:Disconnect()
+	end
+	table.clear(footConns)
+	footChar = nil
+	footHum = nil
+	footRoot = nil
+	stepAccum = 0
+end
+
+local function bindFootstepCharacter(character: Model)
+	clearFootstepCharacter(nil)
+	footChar = character
+	local silenced: { [Instance]: boolean } = {}
+
+	local function attachRoot(root: BasePart)
+		footRoot = root
+		for _, child in root:GetChildren() do
+			silenceDefaultStepSound(child, silenced)
+		end
+	end
+
+	local function attachHumanoid(hum: Humanoid)
+		footHum = hum
+		table.insert(footConns, hum.StateChanged:Connect(function(_oldState, newState)
+			if newState == Enum.HumanoidStateType.Landed then
+				if player:GetAttribute("Mounted") == true then
+					return
+				end
+				local now = os.clock()
+				if now - lastLandTime < AudioConfig.Dynamics.Footsteps.LandMinInterval then
+					return
+				end
+				if footRoot and footRoot.Parent and footHum and footHum.Health > 0 then
+					lastLandTime = now
+					lastStepTime = now
+					stepAccum = 0
+					playFootstep(footRoot.Position, 0, false, true)
+				end
+			end
+		end))
+	end
+
+	local existingRoot = character:FindFirstChild("HumanoidRootPart")
+	if existingRoot and existingRoot:IsA("BasePart") then
+		attachRoot(existingRoot)
+	end
+	local existingHum = character:FindFirstChildOfClass("Humanoid")
+	if existingHum then
+		attachHumanoid(existingHum)
+	end
+
+	for _, desc in character:GetDescendants() do
+		silenceDefaultStepSound(desc, silenced)
+	end
+
+	-- RbxCharacterSounds spawn'dan kısa süre sonra Running/Landing eklerse anında sustur.
+	table.insert(footConns, character.DescendantAdded:Connect(function(desc)
+		if desc.Name == "HumanoidRootPart" and desc:IsA("BasePart") then
+			attachRoot(desc)
+		elseif desc:IsA("Humanoid") and not footHum then
+			attachHumanoid(desc)
+		else
+			silenceDefaultStepSound(desc, silenced)
+		end
+	end))
+end
+
+local function updateFootsteps(dt: number)
+	local hum = footHum
+	local root = footRoot
+	if not hum or not root or not root.Parent then
+		return
+	end
+	if hum.Health <= 0 or hum.FloorMaterial == Enum.Material.Air then
+		stepAccum = 0
+		return
+	end
+
+	local vel = root.AssemblyLinearVelocity
+	local vx, vz = vel.X, vel.Z
+	local horizSpeed = math.sqrt(vx * vx + vz * vz)
+	local fcfg = AudioConfig.Dynamics.Footsteps
+	local mounted = player:GetAttribute("Mounted") == true
+	local strideDist = if mounted then fcfg.CamelStepDistance else fcfg.StepDistance
+
+	if horizSpeed < fcfg.MinSpeed then
+		local idleCap = strideDist * fcfg.IdleCarry
+		if stepAccum > idleCap then
+			stepAccum = idleCap
+		end
+		return
+	end
+
+	local stepDt = math.min(dt, 0.1)
+	stepAccum += horizSpeed * stepDt
+	local minInterval = if mounted then fcfg.CamelMinInterval else fcfg.MinInterval
+	local now = os.clock()
+	if stepAccum >= strideDist and (now - lastStepTime) >= minInterval then
+		stepAccum -= strideDist
+		if stepAccum > strideDist then
+			stepAccum = 0
+		end
+		lastStepTime = now
+		playFootstep(root.Position, horizSpeed, mounted, false)
+	end
+end
+
 local function scanStructures()
 	local folder = structuresFolder
 	local camera = workspace.CurrentCamera
@@ -934,6 +1318,21 @@ function AudioController:Start()
 		inputController = mod
 	end
 
+	-- ZoneController'ı geç bağla (döngüsel require olmadan adım yüzeyi yeşillik sorgusu)
+	local okZone, zmod = pcall(function()
+		return require(script.Parent:WaitForChild("ZoneController", 5))
+	end)
+	if okZone then
+		zoneController = zmod
+	end
+
+	-- Yerel karakter adımları (varsayılan sert ayak sesini sustur + yüzeye duyarlı rahatlatıcı adım motoru)
+	player.CharacterAdded:Connect(bindFootstepCharacter)
+	player.CharacterRemoving:Connect(clearFootstepCharacter)
+	if player.Character then
+		bindFootstepCharacter(player.Character)
+	end
+
 	-- Doldurma
 	player:GetAttributeChangedSignal("Water"):Connect(onWaterChanged)
 	fillLast = player:GetAttribute("Water")
@@ -977,6 +1376,12 @@ function AudioController:Start()
 		local oasis = map:WaitForChild("Oasis")
 		local area = oasis:WaitForChild("WaterArea", 10) :: BasePart?
 		oasisPos = if area then area.Position else oasis:GetPivot().Position
+		cacheOasisBounds(oasis)
+		oasis.ChildAdded:Connect(function(child)
+			if child.Name == "WaterArea" or child.Name == "Water" or child.Name == "GrassRing" then
+				cacheOasisBounds(oasis)
+			end
+		end)
 		for _, name in { "OasisWater", "OasisBirds" } do
 			if AudioConfig.Sounds[name].Enabled == false then
 				continue
@@ -988,18 +1393,20 @@ function AudioController:Start()
 			fadeLoop(voice, AudioConfig.Sounds[name].Volume * AudioConfig.MasterVolume, AudioConfig.Dynamics.LoopFade.In, true)
 		end
 		structuresFolder = map:WaitForChild("Structures")
+		refreshCanalPools()
 		updateWind()
 	end)
 	if windVoice and AudioConfig.Wind.Enabled then
 		fadeLoop(windVoice, windTarget(), AudioConfig.Wind.FadeTime, true)
 	end
 
-	local sinceWind, sinceScan = 0, 0
+	local sinceWind, sinceScan, sinceCanal = 0, 0, 0
 	RunService.Heartbeat:Connect(function(dt)
 		if fillActive and os.clock() - fillLastIncrease > AudioConfig.FillStopDelay then
 			setFillPlaying(false)
 		end
 		updatePourMixer(dt)
+		updateFootsteps(dt)
 		sinceWind += dt
 		if sinceWind >= AudioConfig.Wind.UpdateInterval then
 			sinceWind = 0
@@ -1009,6 +1416,11 @@ function AudioController:Start()
 		if sinceScan >= AudioConfig.StructureLoops.ScanInterval then
 			sinceScan = 0
 			scanStructures()
+		end
+		sinceCanal += dt
+		if sinceCanal >= AudioConfig.Dynamics.Footsteps.CanalScanInterval then
+			sinceCanal = 0
+			refreshCanalPools()
 		end
 	end)
 end

@@ -10,7 +10,7 @@
 --   Speed         AudioPlayer.PlaybackSpeed tabanı
 --   PitchJitter   her çalmada ±oran perde çeşitlemesi (robotik tekrarı önler)
 --   VolumeJitter  her çalmada ±oran düzey çeşitlemesi
---   Bus           2D sesler için hedef bus: "SFX" | "UI" | "Chime" | "Ambience" | "Pour" (varsayılan "SFX")
+--   Bus           2D sesler için hedef bus: "SFX" | "UI" | "Chime" | "Ambience" | "Pour" | "Footsteps" (varsayılan "SFX")
 --   MinInterval   aynı sesin art arda çalma aralığı (sn)
 --   MaxVoices     tek seferlik havuz boyutu
 --   Loop          döngü sesi mi
@@ -48,6 +48,12 @@ AudioConfig.Buses = {
 		Volume = 0.96,
 		EQ = { LowGain = 1.5, MidGain = -0.8, HighGain = -2.2 },
 		Reverb = { DecayTime = 0.55, WetLevel = -19, DryLevel = 0 },
+	},
+	-- Rahatlatıcı, sıcak ve yumuşak adım bus'ı (AudioFader -> tiz törpüleyen EQ -> hafif havadar Reverb -> MasterLimiter)
+	Footsteps = {
+		Volume = 0.92,
+		EQ = { LowGain = 1.5, MidGain = -1.2, HighGain = -4.5 },
+		Reverb = { DecayTime = 0.38, WetLevel = -22, DryLevel = 0 },
 	},
 }
 
@@ -131,6 +137,31 @@ AudioConfig.Dynamics = {
 	-- Hortum aç/kapa ve deve bin/in perde ayrımı
 	TogglePitch = { On = 1.22, Off = 0.94 },
 	MountPitch = { On = 1.05, Off = 0.90 },
+	-- Rahatlatıcı, yüzeye duyarlı adım motoru (AudioController)
+	Footsteps = {
+		MinSpeed = 1.2, -- stud/sn; bu yatay hızın altında adım çalmaz
+		StepDistance = 4.6, -- stud; yaya sakin adım mesafesi (yüksek hızda bile telaşsız)
+		CamelStepDistance = 5.8, -- stud; devede ağırbaşlı, sakin adım aralığı
+		MinInterval = 0.24, -- sn; hızlı yürüyüş yükseltmelerinde makine tüfeği tıklaması olmasın
+		CamelMinInterval = 0.30, -- sn; devede en kısa adım aralığı
+		LeftPitch = 0.97, -- sol/sağ ayak arası ince doğal perde farkı
+		RightPitch = 1.03,
+		SpeedRef = 16, -- stud/sn; temel yürüyüş hızı referansı
+		SpeedVolMin = 0.72, -- yavaş yürürken fısıltı gibi yumuşak
+		SpeedVolMax = 1.08, -- hızlı koşuda bile kulak tırmalamayan üst sınır
+		CamelPitch = 0.84, -- devede daha sıcak ve tok tını
+		CamelVolume = 0.92,
+		LandVolume = 0.72, -- inişte tek yumuşak adım düzeyi
+		LandPitch = 0.92, -- inişte hafif tok perde
+		LandMinInterval = 0.28, -- sn; arka arkaya iniş titreşimini engeller
+		IdleCarry = 0.35, -- dururken birikmiş mesafeyi bu orana kıs (yeniden başlarken doğal gecikme)
+		-- Yüzey algılama yarıçapları / yedekleri (harita parçası yoksa kullanılır)
+		OasisWaterRadius = 18, -- stud (Map.Oasis.WaterArea yarıçapı)
+		OasisGrassRadius = 30, -- stud (Map.Oasis.GrassRing dış yarıçapı)
+		CanalWaterRadius = 8, -- stud (bağlı kanal havuzu yedek yarıçapı)
+		WaterMarginY = 10, -- stud; yaya ve deve binicisi için dikey su toleransı
+		CanalScanInterval = 0.5, -- sn; bağlı kanal havuzu önbelleği yenileme aralığı
+	},
 }
 
 AudioConfig.Sounds = {
@@ -464,6 +495,138 @@ AudioConfig.Sounds = {
 		Loop = true,
 		Emitter = { [0] = 1, [25] = 0.5, [70] = 0 },
 	},
+	-- Adım sesleri: yumuşak, sıcak ve yüzeye göre ayrışan çoklu havuzlar (2D, Footsteps bus)
+	-- Kum adımları (ipeksi, sıcak ve boğuk çöl kumu)
+	StepSand1 = {
+		Id = 98912102275037,
+		Source = "Sand Footstep (Creator Store)",
+		Bus = "Footsteps",
+		Volume = 0.21,
+		Speed = 0.96,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	StepSand2 = {
+		Id = 139482312225716,
+		Source = "Sand Footstep 3 (Creator Store)",
+		Bus = "Footsteps",
+		Volume = 0.21,
+		Speed = 0.98,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	StepSand3 = {
+		Id = 9118768193,
+		Source = "Sand Impacts 5 (SFX), ProSoundEffects",
+		Bus = "Footsteps",
+		Volume = 0.17,
+		Speed = 1.08,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	StepSand4 = {
+		Id = 9114165561,
+		Source = "Dragon Footsteps 7 (SFX), ProSoundEffects",
+		Bus = "Footsteps",
+		Volume = 0.18,
+		Speed = 1.30,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	-- Çimen adımları (yumuşak, taze ve huzurlu çimen hışırtısı)
+	StepGrass1 = {
+		Id = 82667401006591,
+		Source = "walk_grass_right (Creator Store)",
+		Bus = "Footsteps",
+		Volume = 0.22,
+		Speed = 0.98,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	StepGrass2 = {
+		Id = 106672010112184,
+		Source = "walk_grass_left (Creator Store)",
+		Bus = "Footsteps",
+		Volume = 0.22,
+		Speed = 1.00,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	StepGrass3 = {
+		Id = 102870135066164,
+		Source = "crouch_grass_right (Creator Store)",
+		Bus = "Footsteps",
+		Volume = 0.24,
+		Speed = 1.02,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 3,
+	},
+	-- Su adımları (hafif, duru ve serinletici sığ su şıpırtısı)
+	StepWater1 = {
+		Id = 9117942768,
+		Source = "Puddle Impact Small Footsteps 1 (SFX), ProSoundEffects",
+		Bus = "Footsteps",
+		Volume = 0.18,
+		Speed = 1.02,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 4,
+	},
+	StepWater2 = {
+		Id = 9117943121,
+		Source = "Puddle Impact Small Footsteps 2 (SFX), ProSoundEffects",
+		Bus = "Footsteps",
+		Volume = 0.18,
+		Speed = 1.04,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 4,
+	},
+	StepWater3 = {
+		Id = 9117943083,
+		Source = "Puddle Impact Small Footsteps 3 (SFX), ProSoundEffects",
+		Bus = "Footsteps",
+		Volume = 0.17,
+		Speed = 1.00,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 4,
+	},
+	StepWater4 = {
+		Id = 9117943470,
+		Source = "Puddle Impact Small Footsteps 5 (SFX), ProSoundEffects",
+		Bus = "Footsteps",
+		Volume = 0.18,
+		Speed = 1.06,
+		PitchJitter = 0.05,
+		VolumeJitter = 0.07,
+		MinInterval = 0.12,
+		MaxVoices = 4,
+	},
+}
+
+-- Yüzeye göre adım ses havuzları (AudioController aynı klibi art arda çalmaz)
+AudioConfig.FootstepPools = {
+	Sand = { "StepSand1", "StepSand2", "StepSand3", "StepSand4" },
+	Grass = { "StepGrass1", "StepGrass2", "StepGrass3" },
+	Water = { "StepWater1", "StepWater2", "StepWater3", "StepWater4" },
 }
 
 -- Doldurma: Water bu süre artmazsa döngü yumuşakça durur

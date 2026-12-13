@@ -718,6 +718,42 @@ local tuftHooks: { [number]: { Center: Vector3, IsOn: () -> boolean, Set: (boole
 -- önce oyuncunun içinde durduğu bölge, sonra tamamlanmamışlar, sonra en yakın olanlar.
 local signHooks: { [number]: { Billboard: BillboardGui, Bounds: BasePart, IsComplete: () -> boolean } } = {}
 
+-- Yüzey yeşillik sorgusu (AudioController adım yüzeyi algılama): O(1), sıfır tahsisat.
+type GreenState = {
+	Zone: Model,
+	X0: number,
+	Z0: number,
+	Disp: { number },
+}
+local greenGrid: { [number]: { [number]: GreenState } } = {}
+
+function ZoneController.IsGreenAt(x: number, z: number): boolean
+	local cx = math.floor((x + ZONE * 0.5) / ZONE)
+	local cz = math.floor((z + ZONE * 0.5) / ZONE)
+	local col = greenGrid[cx]
+	local state = col and col[cz]
+	if not state or not state.Zone.Parent then
+		return false
+	end
+	if state.Zone:GetAttribute("Completed") == true then
+		return true
+	end
+	local u = (x - state.X0) / CELL - 0.5
+	local v = (z - state.Z0) / CELL - 0.5
+	local c0 = math.clamp(math.floor(u), 0, CGRID - 1)
+	local r0 = math.clamp(math.floor(v), 0, CGRID - 1)
+	local tx = math.clamp(u - c0, 0, 1)
+	local ty = math.clamp(v - r0, 0, 1)
+	local c1 = if c0 < CGRID - 1 then c0 + 1 else c0
+	local r1 = if r0 < CGRID - 1 then r0 + 1 else r0
+	local dispArr = state.Disp
+	local rowA = r0 * CGRID + 1
+	local rowB = r1 * CGRID + 1
+	local top = dispArr[rowA + c0] + (dispArr[rowA + c1] - dispArr[rowA + c0]) * tx
+	local bot = dispArr[rowB + c0] + (dispArr[rowB + c1] - dispArr[rowB + c0]) * tx
+	return (top + (bot - top) * ty) >= G_FROM
+end
+
 local function updateSignVisibility()
 	local char = Players.LocalPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -854,6 +890,20 @@ local function setupZone(zone: Model)
 	local disp = table.create(n, 0) -- dokuda görünen doluluk (0..1, animasyonlu)
 	local flash = table.create(n, 0) -- dolan hücrenin kısa parlaması (0..1)
 	local wetCount, fullCount = 0, 0 -- hedef seviyesi > 0 / dolu hücre sayısı
+
+	do
+		local rowMap = greenGrid[def.Cell.X]
+		if not rowMap then
+			rowMap = {}
+			greenGrid[def.Cell.X] = rowMap
+		end
+		rowMap[def.Cell.Y] = {
+			Zone = zone,
+			X0 = x0,
+			Z0 = z0,
+			Disp = disp,
+		}
+	end
 
 	-- Çimen öbekleri (G12, G39): tohumlu hücre seçimi. Hücreler tohumlu rastgele sırayla dizilir, ilk
 	-- TileFraction × bütçe hücre öbek, bunların bir kısmı ek çiçek alır. Öbek hücre dolunca çıkar, konumu
