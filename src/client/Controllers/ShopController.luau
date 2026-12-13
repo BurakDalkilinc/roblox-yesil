@@ -1184,6 +1184,7 @@ local function setTab(name: string)
 	if currentTab == name then
 		return
 	end
+	AudioController.PlayClick()
 	currentTab = name
 	list.CanvasPosition = Vector2.zero
 	render()
@@ -1287,6 +1288,7 @@ function ShopController:Open()
 		return
 	end
 	isOpen = true
+	AudioController.PlayPanel(true)
 	loadPassPrices(function()
 		if isOpen then
 			render()
@@ -1314,6 +1316,7 @@ function ShopController:Close()
 		return
 	end
 	isOpen = false
+	AudioController.PlayPanel(false)
 	openToken += 1
 	local token = openToken
 	menuContext.Enabled = false

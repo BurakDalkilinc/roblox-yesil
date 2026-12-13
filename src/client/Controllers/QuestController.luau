@@ -427,12 +427,14 @@ function QuestController:Start()
 	renderShared()
 
 	ui.DailyButton.Activated:Connect(function()
+		AudioController.PlayClick()
 		setPanelOpen(not panelOpen)
 	end)
 	ui.QuestsAction.Pressed:Connect(function()
 		if UserInputService:GetFocusedTextBox() then
 			return
 		end
+		AudioController.PlayClick()
 		setPanelOpen(not panelOpen)
 	end)
 	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refreshDailyKeyHint)

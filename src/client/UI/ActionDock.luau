@@ -385,6 +385,14 @@ local function buildPill(spec: EntrySpec): EntryState
 		if isBlocked() or not state.Visible then
 			return
 		end
+		local controllers = script.Parent and script.Parent.Parent and script.Parent.Parent:FindFirstChild("Controllers")
+		local audioMod = controllers and controllers:FindFirstChild("AudioController")
+		if audioMod then
+			local ok, audio = pcall(require, audioMod)
+			if ok and audio and audio.PlayClick then
+				audio.PlayClick()
+			end
+		end
 		spec.OnActivate()
 	end)
 

@@ -160,6 +160,7 @@ local function openPanel()
 		return
 	end
 	isOpen = true
+	AudioController.PlayPanel(true)
 	openToken += 1
 	render()
 	menuContext.Enabled = true
@@ -181,6 +182,7 @@ local function closePanel()
 		return
 	end
 	isOpen = false
+	AudioController.PlayPanel(false)
 	openToken += 1
 	local token = openToken
 	menuContext.Enabled = false
