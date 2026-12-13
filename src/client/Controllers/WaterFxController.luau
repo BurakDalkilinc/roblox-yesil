@@ -926,7 +926,9 @@ local function stepStream(owner: Instance, now: number, dt: number, camera: Came
 	stream.ImpactMistEm.Rate = if hitting then lerp(PCFG.MistRateMin, PCFG.MistRateMax, RATE_T) * stream.Flow * profile.Splash else 0
 
 	setBeamShown(stream, true)
-	updateSheen(stream, dt, hitting, profile.Splash, pulse)
+	if PCFG.WetSheenEnabled ~= false then
+		updateSheen(stream, dt, hitting, profile.Splash, pulse)
+	end
 
 	if hitting then
 		local nearDetail = camDist <= PCFG.DetailDistance
@@ -938,7 +940,7 @@ local function stepStream(owner: Instance, now: number, dt: number, camera: Came
 			end
 		end
 		if nearDetail then
-			if now >= stream.NextRipple then
+			if PCFG.RippleEnabled ~= false and now >= stream.NextRipple then
 				stream.NextRipple = now + PCFG.RippleInterval
 				spawnRipple(stream.Landing, groundY, profile.Splash, now)
 			end

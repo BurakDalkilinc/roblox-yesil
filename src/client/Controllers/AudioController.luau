@@ -53,9 +53,17 @@ local lastPlay: { [string]: number } = {}
 local started = false
 local inputController: any = nil -- geç yüklenir (döngüsel require yok)
 
--- Pop kombo durumu
+-- Pop kombo ve tek-tık dökme kilidi (basılı tutarken "dınk/pop" sadece ilk tıklamada çalar)
 local popComboStep = 0
 local popLastTime = 0
+local pourPressPopped = false
+
+local function isLocalPouring(): boolean
+	if inputController and inputController.IsPouring then
+		return inputController.IsPouring() == true
+	end
+	return player:GetAttribute("Pouring") == true
+end
 
 -- ===== Altyapı =====
 
@@ -289,6 +297,14 @@ end
 -- ===== Dışa açılan çağrılar =====
 
 function AudioController.PlayAt(name: string, position: Vector3, delay: number?)
+	-- Basılı dökümde "Pop" (dınk/bloop) sadece ilk tıklamada bir kez çalar; bırakıp tekrar basınca yenilenir.
+	if name == "Pop" and isLocalPouring() then
+		if pourPressPopped then
+			bump("Blocked", name)
+			return
+		end
+		pourPressPopped = true
+	end
 	local function fire()
 		local speedScale: number? = nil
 		if name == "Pop" then
@@ -470,11 +486,9 @@ local function updatePourLoop()
 	if not voice then
 		return
 	end
-	local pouring = false
-	if inputController and inputController.IsPouring then
-		pouring = inputController.IsPouring() == true
-	else
-		pouring = player:GetAttribute("Pouring") == true
+	local pouring = isLocalPouring()
+	if not pouring then
+		pourPressPopped = false
 	end
 	local water = player:GetAttribute("Water")
 	local hoseOn = player:GetAttribute("HoseOn") == true

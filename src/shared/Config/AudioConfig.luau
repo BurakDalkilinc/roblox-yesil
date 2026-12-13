@@ -106,15 +106,15 @@ AudioConfig.Sounds = {
 		Speed = 1,
 		Loop = true,
 	},
-	-- Dökme: döküm noktasında su sıçraması (3D)
+	-- Dökme: döküm noktasında hafif su sıçraması (3D)
 	Pour = {
 		Id = 9125703162,
 		Source = "Mud Puddle Splash Shallow Water Impacts Hits 19 (SFX), ProSoundEffects",
-		Volume = 0.62,
+		Volume = 0.42,
 		Speed = 1.04,
 		PitchJitter = 0.12,
 		VolumeJitter = 0.10,
-		MinInterval = 0.38,
+		MinInterval = 0.55,
 		MaxVoices = 4,
 		Emitter = { [0] = 1, [40] = 0.55, [110] = 0 },
 	},
