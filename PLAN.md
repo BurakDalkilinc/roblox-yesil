@@ -948,6 +948,9 @@ Model önerisi: zor ve riskli işler (veri, güvenlik, mimari) için **Opus 5.5*
 | G44b | Halka 6–7: 52 yeni bölge (60 → 112), harita büyür; hortum ve kule UI düzeltmeleri (11.8) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G45 | Ortak görevler: günlük görevlerin bir kısmı çöldeki herkesin toplamıyla ilerler (11.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G46 | Robux: 2x / 4x / 8x Leaves ve kap kapasitesi game pass'leri (11.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı; pass Id'leri bekliyor) |
+| G47 | Dron: bölgeye gönderilen, kendi deposuyla 2x2 alan alan yukarıdan sulayan otomasyon (11.9) | Opus 5.5 | ⏳ sırada |
+| G48 | Günlük giriş ödülü (bozulmayan 7 günlük seri) + Rebirth "Coming soon" tanıtımı (11.9) | Sonnet 5.5 | bekliyor |
+| G49 | Kap ve deve görünümleri (Leaves ve ödüllerle açılır) (11.9) | Sonnet 5.5 | bekliyor |
 | G34 | Herkese açmadan önce: mağaza görselleri ve yaş/içerik anketi, arkadaşlarla test, telefon ve gamepad, herkese açma (10.4) | Sonnet 5.5 + kullanıcı | bekliyor (kullanıcıya bağlı; cila turu bitti) |
 | G35 | Kap cilası: detaylı modeller, içte su seviyesi, yürürken sallanma, vahada daldırma, canlı dökme, damla, yeni kap parlaması (10.6) | Sonnet 5.5 | ✅ bitti (kullanıcı onayladı) |
 | G35b | Nişanlı dökme: su nişangâhın baktığı 8x8 stud lekeye düşer, yana yayılmaz, saniyede 3 su, yeşil yerde su harcanmaz (10.7) | Opus 5.5 | ✅ bitti (kullanıcı onayladı) |
@@ -1057,6 +1060,18 @@ Görev dosyaları sırayla, bir önceki görevin raporu işlendikten sonra yazı
   - görevler (G40: "Green the whole desert", G44: 5 halkalık tur adımı → 7 halka);
   - pasif gelir (`ZoneIncome`);
   - performans (telefon).
+
+### 11.9 Kullanıcı istekleri: dron, giriş ödülü, görünümler (2026-12-13)
+- **Dron (G47):**
+  - Mağazadan Leaves ile alınır, seviyeli. Seviye hızı ve depoyu artırır. Sayı sınırlı (ör. 1–3, Config).
+  - Oyuncu dronu **bir bölgeye gönderir**. Dron orada yukarıdan uçarak kuru yerleri **4 kutu (2x2 hücre) 4 kutu** yavaş yavaş sular. Oyuncu bu sırada başka yerde oynar.
+  - **Kendi deposu var:** bitince vahaya (ya da bağlı kanala) uçup dolar, geri döner.
+  - Sunucu otoriter. Su G39 hücre kuralıyla yazılır, sığmayan su harcanmaz.
+- **Günlük giriş ödülü (G48):** 7 günlük seri, artan Leaves. **Seri bozulmaz:** gün kaçırılırsa kalınan yerden devam eder. 7'den sonra başa döner. 7. gün özel ödül (G49'dan bir görünüm).
+- **Rebirth (G48):** şimdi yapılmaz. Oyunda "Coming soon" olarak tanıtılır (ör. 112 bölge bitince ve mağazada kilitli bir kart: "Rebirth: coming soon").
+- **Görünümler (G49):** kap ve deve görünümleri, Robux yok. Kullanıcı edinme yolunu seçmedi. Planlama kararı: çoğu mağazada Leaves ile, birkaçı ödül (7. gün girişi, halka bitirme, hikaye sonu).
+- **Seçilmeyenler (şimdilik yok):** ekim seçimi, hasat, süsleme, vaha köyü, başarımlar/rozetler, haftalık etkinlik, su rengi, evcil hayvan, liderlik tablosu, kuyu, engeller, eğim.
+- **Sıra:** G47 dron → G48 giriş ödülü + Rebirth tanıtımı → G49 görünümler → G34.
 
 ## 10. M4 planı (2026-12-11)
 ### 10.1 Kullanıcı kararları
