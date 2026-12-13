@@ -142,6 +142,7 @@ local function readBase()
 	dayTarget.Ambient = base.Ambient:Lerp(day.Ambient, mix)
 	dayTarget.OutdoorAmbient = base.OutdoorAmbient:Lerp(day.OutdoorAmbient, mix)
 	dayTarget.ColorShiftTop = base.ColorShiftTop:Lerp(day.ColorShiftTop, mix)
+	dayTarget.ColorShiftBottom = day.ColorShiftBottom
 	if atmosphere then
 		dayTarget.AtmColor = base.AtmColor:Lerp(day.AtmosphereColor, mix)
 		dayTarget.AtmDecay = base.AtmDecay:Lerp(day.AtmosphereDecay, mix)
@@ -168,21 +169,24 @@ local function applyLighting(hour: number)
 	local height, d = sunState(hour)
 	local night = 1 - d
 	nightFactor = night
-	local dusk = math.clamp(1 - math.abs(height) / dn.DuskWidth, 0, 1) * dn.Dusk.Amount
+	-- Sabah (hour < 12) gül-altın şafak, akşam (hour >= 12) sıcak kayısı-kehribar günbatımı
+	local horizonCfg = if hour < 12 and dn.Dawn then dn.Dawn else dn.Dusk
+	local dusk = math.clamp(1 - math.abs(height) / dn.DuskWidth, 0, 1) * horizonCfg.Amount
 	local r = rainLevel
 
 	Lighting.ClockTime = hour
 	Lighting.Brightness = lerp(N.Brightness, base.Brightness, d) * (1 - rainCfg.Darken * r)
 	Lighting.Ambient = N.Ambient:Lerp(dayTarget.Ambient, d):Lerp(RAIN_GRAY, 0.25 * r)
 	Lighting.OutdoorAmbient = N.OutdoorAmbient:Lerp(dayTarget.OutdoorAmbient, d):Lerp(RAIN_GRAY, 0.3 * r)
-	Lighting.ColorShift_Top = N.ColorShiftTop:Lerp(dayTarget.ColorShiftTop, d):Lerp(dn.Dusk.ColorShiftTop, dusk):Lerp(RAIN_GRAY, 0.35 * r)
+	Lighting.ColorShift_Top = N.ColorShiftTop:Lerp(dayTarget.ColorShiftTop, d):Lerp(horizonCfg.ColorShiftTop, dusk):Lerp(RAIN_GRAY, 0.35 * r)
+	Lighting.ColorShift_Bottom = N.ColorShiftBottom:Lerp(dayTarget.ColorShiftBottom, d):Lerp(horizonCfg.ColorShiftBottom, dusk):Lerp(RAIN_GRAY, 0.35 * r)
 	Lighting.ExposureCompensation = lerp(N.ExposureCompensation, base.Exposure, d)
 	Lighting.EnvironmentSpecularScale = base.Specular + rainCfg.SpecularAdd * r
 
 	if atmosphere then
-		local color = N.AtmosphereColor:Lerp(dayTarget.AtmColor, d):Lerp(dn.Dusk.AtmosphereColor, dusk):Lerp(rainCfg.CloudColor, 0.55 * r)
+		local color = N.AtmosphereColor:Lerp(dayTarget.AtmColor, d):Lerp(horizonCfg.AtmosphereColor, dusk):Lerp(rainCfg.CloudColor, 0.55 * r)
 		atmosphere.Color = color
-		atmosphere.Decay = N.AtmosphereDecay:Lerp(dayTarget.AtmDecay, d):Lerp(dn.Dusk.AtmosphereDecay, dusk):Lerp(RAIN_GRAY, 0.5 * r)
+		atmosphere.Decay = N.AtmosphereDecay:Lerp(dayTarget.AtmDecay, d):Lerp(horizonCfg.AtmosphereDecay, dusk):Lerp(RAIN_GRAY, 0.5 * r)
 		atmosphere.Density = lerp(N.AtmosphereDensity, base.AtmDensity, d) + rainCfg.DensityAdd * r
 		atmosphere.Haze = lerp(N.AtmosphereHaze, base.AtmHaze, d) + rainCfg.HazeAdd * r
 		atmosphere.Glare = lerp(N.AtmosphereGlare, dayTarget.AtmGlare, d) * (1 - r)
@@ -191,22 +195,22 @@ local function applyLighting(hour: number)
 		colorCorrection.Saturation = lerp(N.Saturation, base.Sat, d) - rainCfg.SaturationDrop * r
 		colorCorrection.Contrast = lerp(N.Contrast, base.Con, d)
 		colorCorrection.Brightness = lerp(N.Brightness_CC, base.CCBright, d)
-		colorCorrection.TintColor = N.TintColor:Lerp(dayTarget.Tint, d):Lerp(dn.Dusk.TintColor, dusk):Lerp(rainCfg.TintColor, 0.6 * r)
+		colorCorrection.TintColor = N.TintColor:Lerp(dayTarget.Tint, d):Lerp(horizonCfg.TintColor, dusk):Lerp(rainCfg.TintColor, 0.6 * r)
 	end
 	if sunRays then
 		local sunAbove = smooth((height + D.SunRaysHorizonPad) / D.SunRaysFadeWidth)
 		local golden = math.clamp(1 - math.abs(height - D.GoldenPeakHeight) / D.GoldenWidth, 0, 1)
-		local targetRays = lerp(D.SunRaysIntensity, dn.Dusk.SunRaysIntensity, golden)
+		local targetRays = lerp(D.SunRaysIntensity, horizonCfg.SunRaysIntensity, golden)
 		sunRays.Intensity = targetRays * sunAbove * (1 - r)
 	end
 	if bloom then
-		local bloomVal = lerp(lerp(N.BloomIntensity, base.Bloom, d), dn.Dusk.BloomIntensity, dusk)
+		local bloomVal = lerp(lerp(N.BloomIntensity, base.Bloom, d), horizonCfg.BloomIntensity, dusk)
 		bloom.Intensity = bloomVal * (1 - rainCfg.BloomDrop * r)
 	end
 	if clouds then
 		clouds.Cover = lerp(lerp(N.CloudCover, base.CloudCover, d), rainCfg.CloudCover, r)
 		clouds.Density = lerp(base.CloudDensity, rainCfg.CloudDensity, r)
-		clouds.Color = N.CloudColor:Lerp(base.CloudColor, d):Lerp(rainCfg.CloudColor, r)
+		clouds.Color = N.CloudColor:Lerp(base.CloudColor, d):Lerp(horizonCfg.CloudColor, dusk * 0.85):Lerp(rainCfg.CloudColor, r)
 	end
 
 	-- G42: kum fırtınası, yağmur ve gecenin üstüne eklenir (ikisi aynı anda olmaz). Gece kum rengi koyulaşır.
