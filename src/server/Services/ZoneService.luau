@@ -45,14 +45,14 @@ end
 
 -- Bitkiler -------------------------------------------------------------
 
-local function newPart(parent: Instance, name: string, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3)
+local function newPart(parent: Instance, name: string, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?)
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Shape = shape
 	p.Size = size
 	p.CFrame = cf
 	p.Color = color
-	p.Material = Enum.Material.SmoothPlastic
+	p.Material = material or Enum.Material.SmoothPlastic
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanTouch = false
@@ -63,88 +63,36 @@ local function newPart(parent: Instance, name: string, shape: Enum.PartType, siz
 	return p
 end
 
+local function newWedge(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?)
+	local w = Instance.new("WedgePart")
+	w.Name = name
+	w.Size = size
+	w.CFrame = cf
+	w.Color = color
+	w.Material = material or Enum.Material.SmoothPlastic
+	w.Anchored = true
+	w.CanCollide = false
+	w.CanTouch = false
+	w.CanQuery = false
+	w.TopSurface = Enum.SurfaceType.Smooth
+	w.BottomSurface = Enum.SurfaceType.Smooth
+	w.Parent = parent
+	return w
+end
+
 local function pick(rng: Random, list: { Color3 }): Color3
 	return list[rng:NextInteger(1, #list)]
 end
 
--- Silindirin ekseni X'tedir; dikey durması için Z etrafında 90 derece döndürülür.
-local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
-
-local function buildTree(parent: Instance, rng: Random, pos: Vector3, s: number, fruit: boolean?)
-	local model = Instance.new("Model")
-	model.Name = if fruit then "FruitTree" else "Tree"
-	local h = rng:NextNumber(5, 7.5) * s
-	local trunk = newPart(model, "Trunk", Enum.PartType.Cylinder, Vector3.new(h, 1.1 * s, 1.1 * s), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.TrunkColor)
-	trunk.CanCollide = true
-	local leaf = pick(rng, GameConfig.LeafColors)
-	if fruit or rng:NextInteger(1, 2) == 1 then
-		local d = rng:NextNumber(4.5, 6) * s
-		local center = pos + Vector3.new(0, h + d * 0.3, 0)
-		newPart(model, "Canopy", Enum.PartType.Ball, Vector3.new(d, d * 0.9, d), CFrame.new(center), leaf)
-		if fruit then
-			-- Meyveler: tacın yüzeyine dağılmış küçük toplar.
-			local fd = 0.9 * s
-			for k = 1, 5 do
-				local yaw = rng:NextNumber(0, math.pi * 2)
-				local pitch = rng:NextNumber(-0.2, 0.9)
-				local dir = Vector3.new(math.cos(yaw) * math.cos(pitch), math.sin(pitch), math.sin(yaw) * math.cos(pitch))
-				newPart(model, "Fruit" .. k, Enum.PartType.Ball, Vector3.new(fd, fd, fd), CFrame.new(center + dir * (d * 0.46)), pick(rng, GameConfig.FruitColors))
-			end
-		end
-	else
-		-- low-poly çam: üst üste iki döndürülmüş blok
-		local d = rng:NextNumber(4.5, 5.5) * s
-		local yaw = CFrame.Angles(0, math.rad(45), 0)
-		newPart(model, "CanopyLow", Enum.PartType.Block, Vector3.new(d, d * 0.7, d), CFrame.new(pos + Vector3.new(0, h + 0.2, 0)) * yaw, leaf)
-		newPart(model, "CanopyHigh", Enum.PartType.Block, Vector3.new(d * 0.6, d * 0.6, d * 0.6), CFrame.new(pos + Vector3.new(0, h + d * 0.7, 0)) * yaw, leaf)
-	end
-	model.Parent = parent
-	return model
+local function shadeColor(color: Color3, factor: number): Color3
+	return Color3.new(
+		math.clamp(color.R * factor, 0, 1),
+		math.clamp(color.G * factor, 0, 1),
+		math.clamp(color.B * factor, 0, 1)
+	)
 end
 
--- Palmiye: uzun gövde + tepeden sarkan yassı yapraklar (low-poly).
-local function buildPalm(parent: Instance, rng: Random, pos: Vector3, s: number)
-	local model = Instance.new("Model")
-	model.Name = "Palm"
-	local h = rng:NextNumber(7, 9.5) * s
-	local trunk = newPart(model, "Trunk", Enum.PartType.Cylinder, Vector3.new(h, 0.9 * s, 0.9 * s), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.TrunkColor)
-	trunk.CanCollide = true
-	local top = pos + Vector3.new(0, h, 0)
-	local leaf = pick(rng, GameConfig.LeafColors)
-	local count = GameConfig.PalmFrondCount
-	local len = rng:NextNumber(4.2, 5.2) * s
-	local yaw0 = rng:NextNumber(0, math.pi * 2)
-	for k = 1, count do
-		local yaw = yaw0 + (k - 1) * (math.pi * 2 / count)
-		local cf = CFrame.new(top) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, math.rad(-22)) * CFrame.new(len / 2, 0, 0)
-		newPart(model, "Frond" .. k, Enum.PartType.Block, Vector3.new(len, 0.25 * s, 1.3 * s), cf, leaf)
-	end
-	model.Parent = parent
-	return model
-end
-
-local function buildBush(parent: Instance, rng: Random, pos: Vector3, s: number)
-	local model = Instance.new("Model")
-	model.Name = "Bush"
-	local d = rng:NextNumber(2.4, 3.4) * s
-	newPart(model, "Body", Enum.PartType.Ball, Vector3.new(d, d * 0.7, d), CFrame.new(pos + Vector3.new(0, d * 0.3, 0)), pick(rng, GameConfig.LeafColors))
-	model.Parent = parent
-	return model
-end
-
-local function buildFlower(parent: Instance, rng: Random, pos: Vector3, s: number)
-	local model = Instance.new("Model")
-	model.Name = "Flower"
-	local h = rng:NextNumber(GameConfig.FlowerStemHeight.Min, GameConfig.FlowerStemHeight.Max) * s
-	local w = GameConfig.FlowerStemWidth
-	local d = GameConfig.FlowerBloomSize * s
-	newPart(model, "Stem", Enum.PartType.Cylinder, Vector3.new(h, w, w), CFrame.new(pos + Vector3.new(0, h / 2, 0)) * UPRIGHT, GameConfig.LeafColors[2])
-	newPart(model, "Bloom", Enum.PartType.Ball, Vector3.new(d, d, d), CFrame.new(pos + Vector3.new(0, h + d * 0.3, 0)), pick(rng, GameConfig.FlowerColors))
-	model.Parent = parent
-	return model
-end
-
--- G33: yeni türler. Hepsi az parçalı ve CanQuery=false (newPart). Renk çeşitliliği Visuals.PlantTints'ten.
+-- G33: tohumlu hafif renk sapması (aynı tür bitkiler doğal çeşitlilik gösterir)
 local function tint(rng: Random, color: Color3): Color3
 	local k = GameConfig.Visuals.PlantTint
 	return Color3.new(
@@ -154,47 +102,266 @@ local function tint(rng: Random, color: Color3): Color3
 	)
 end
 
--- Uzun ot: birkaç ince, hafif yatık bıçak.
+-- Silindirin ekseni X'tedir; dikey durması için Z etrafında 90 derece döndürülür.
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90))
+
+-- Ağaç / Meyve Ağacı: köklü ahşap gövde, dallar ve güneş-gölge tonlu çok katmanlı low-poly taç (veya 3 kademeli çam)
+local function buildTree(parent: Instance, rng: Random, pos: Vector3, s: number, fruit: boolean?)
+	local model = Instance.new("Model")
+	model.Name = if fruit then "FruitTree" else "Tree"
+	local h = rng:NextNumber(5.2, 7.6) * s
+	local bark = tint(rng, GameConfig.TrunkColor)
+	local barkDark = tint(rng, GameConfig.Visuals.TrunkBarkDark)
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	local leanX = math.rad(rng:NextNumber(-4, 4))
+	local leanZ = math.rad(rng:NextNumber(-4, 4))
+	local trunkCF = CFrame.new(pos) * CFrame.Angles(0, yaw0, 0) * CFrame.Angles(leanX, 0, leanZ)
+
+	-- Kök yaka (zemine sağlam oturur, havada kalmaz)
+	local rootCollar = newPart(model, "RootCollar", Enum.PartType.Cylinder, Vector3.new(1.1 * s, 1.55 * s, 1.55 * s), trunkCF * CFrame.new(0, 0.35 * s, 0) * UPRIGHT, barkDark, Enum.Material.Wood)
+	rootCollar.CanCollide = true
+	local trunk = newPart(model, "Trunk", Enum.PartType.Cylinder, Vector3.new(h, 1.05 * s, 1.05 * s), trunkCF * CFrame.new(0, h / 2, 0) * UPRIGHT, bark, Enum.Material.Wood)
+	trunk.CanCollide = true
+	local topCF = trunkCF * CFrame.new(0, h, 0)
+
+	local leaf = tint(rng, pick(rng, GameConfig.LeafColors))
+	local leafDeep = shadeColor(leaf, 0.82)
+	local leafBright = shadeColor(leaf, 1.15)
+
+	if fruit or rng:NextInteger(1, 3) ~= 1 then
+		-- Geniş yapraklı / meyve ağacı: 2 dal + 4 loblu katmanlı low-poly taç
+		local d = rng:NextNumber(4.4, 5.8) * s
+		for b = 1, 2 do
+			local bYaw = b * math.pi + rng:NextNumber(-0.5, 0.5)
+			local bLen = 1.8 * s
+			local bCF = trunkCF * CFrame.new(0, h * 0.78, 0) * CFrame.Angles(0, bYaw, 0) * CFrame.Angles(0, 0, math.rad(42)) * CFrame.new(bLen / 2, 0, 0)
+			newPart(model, "Branch" .. b, Enum.PartType.Cylinder, Vector3.new(bLen, 0.42 * s, 0.42 * s), bCF, barkDark, Enum.Material.Wood)
+		end
+
+		local crownCenter = (topCF * CFrame.new(0, d * 0.28, 0)).Position
+		-- Alt gölgeli ana taç
+		newPart(model, "CanopyCore", Enum.PartType.Ball, Vector3.new(d, d * 0.78, d), CFrame.new(crownCenter), leafDeep)
+		-- 2 yanal hacim lobu
+		for k = 1, 2 do
+			local ang = yaw0 + k * 2.35 + rng:NextNumber(-0.35, 0.35)
+			local ld = d * rng:NextNumber(0.62, 0.74)
+			local off = Vector3.new(math.cos(ang) * d * 0.34, d * rng:NextNumber(0.05, 0.16), math.sin(ang) * d * 0.34)
+			newPart(model, "CanopyLobe" .. k, Enum.PartType.Ball, Vector3.new(ld, ld * 0.76, ld), CFrame.new(crownCenter + off), leaf)
+		end
+		-- Güneşli üst tepe tacı
+		local topD = d * 0.66
+		newPart(model, "CanopyTop", Enum.PartType.Ball, Vector3.new(topD, topD * 0.72, topD), CFrame.new(crownCenter + Vector3.new(0, d * 0.32, 0)), leafBright)
+
+		if fruit then
+			-- Meyveler: tacın alt-dış kenarına asılı canlı düşük poligonlu meyveler
+			local fd = 0.85 * s
+			local fruitCol = pick(rng, GameConfig.FruitColors)
+			for k = 1, 6 do
+				local fyaw = yaw0 + (k - 1) * (math.pi * 2 / 6) + rng:NextNumber(-0.25, 0.25)
+				local fpitch = rng:NextNumber(-0.25, 0.45)
+				local dir = Vector3.new(math.cos(fyaw) * math.cos(fpitch), math.sin(fpitch), math.sin(fyaw) * math.cos(fpitch))
+				newPart(model, "Fruit" .. k, Enum.PartType.Ball, Vector3.new(fd, fd, fd), CFrame.new(crownCenter + dir * (d * 0.48)), tint(rng, fruitCol))
+			end
+		end
+	else
+		-- 3 kademeli stilize low-poly çöl selvisi / çam
+		local baseD = rng:NextNumber(4.4, 5.4) * s
+		local tiers = {
+			{ Scale = 1.00, Y = 0.05, H = 0.56, Rot = 0, Col = leafDeep },
+			{ Scale = 0.76, Y = 0.44, H = 0.52, Rot = 28, Col = leaf },
+			{ Scale = 0.48, Y = 0.78, H = 0.48, Rot = 56, Col = leafBright },
+		}
+		for i, t in tiers do
+			local tw = baseD * t.Scale
+			local th = baseD * t.H
+			local cf = topCF * CFrame.new(0, baseD * t.Y, 0) * CFrame.Angles(0, math.rad(t.Rot), 0)
+			newPart(model, "CanopyTier" .. i, Enum.PartType.Block, Vector3.new(tw, th, tw), cf, t.Col)
+		end
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Palmiye: kavisli 3 boğumlu gövde + hindistan cevizleri + 2 parçalı kavisli sarkan palmiye yaprakları
+local function buildPalm(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "Palm"
+	local totalH = rng:NextNumber(7.5, 10.2) * s
+	local segH = totalH / 3
+	local curveYaw = rng:NextNumber(0, math.pi * 2)
+	local curveDir = CFrame.new(pos) * CFrame.Angles(0, curveYaw, 0)
+	local barkA = tint(rng, GameConfig.TrunkColor)
+	local barkB = tint(rng, GameConfig.Visuals.TrunkBarkDark)
+
+	local cur = curveDir
+	local leanSteps = { math.rad(5), math.rad(7), math.rad(5) }
+	local radii = { 1.05, 0.88, 0.72 }
+	for i = 1, 3 do
+		cur = cur * CFrame.Angles(0, 0, leanSteps[i])
+		local d = radii[i] * s
+		local seg = newPart(
+			model,
+			"Trunk" .. i,
+			Enum.PartType.Cylinder,
+			Vector3.new(segH + 0.35 * s, d, d),
+			cur * CFrame.new(0, segH / 2, 0) * UPRIGHT,
+			if i % 2 == 1 then barkA else barkB,
+			Enum.Material.Wood
+		)
+		seg.CanCollide = true
+		cur = cur * CFrame.new(0, segH, 0)
+	end
+
+	-- Tepe taç göbeği ve 3 hindistan cevizi
+	local crownPos = cur.Position
+	newPart(model, "CrownHub", Enum.PartType.Ball, Vector3.new(1.35 * s, 1.0 * s, 1.35 * s), CFrame.new(crownPos), barkB, Enum.Material.Wood)
+	local cocoCol = GameConfig.Visuals.CoconutColor
+	local cocoD = 0.72 * s
+	for c = 1, 3 do
+		local ca = curveYaw + c * (math.pi * 2 / 3)
+		newPart(model, "Coconut" .. c, Enum.PartType.Ball, Vector3.new(cocoD, cocoD * 1.1, cocoD), CFrame.new(crownPos + Vector3.new(math.cos(ca) * 0.62 * s, -0.42 * s, math.sin(ca) * 0.62 * s)), cocoCol)
+	end
+
+	-- 2 parçalı kavisli ve sivri uçlu palmiye yaprakları
+	local leaf = tint(rng, pick(rng, GameConfig.LeafColors))
+	local leafTip = shadeColor(leaf, 1.16)
+	local count = GameConfig.PalmFrondCount
+	local len = rng:NextNumber(4.4, 5.5) * s
+	local innerLen = len * 0.56
+	local outerLen = len * 0.52
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	for k = 1, count do
+		local yaw = yaw0 + (k - 1) * (math.pi * 2 / count) + rng:NextNumber(-0.14, 0.14)
+		local arch = math.rad(rng:NextNumber(12, 22))
+		local droop = math.rad(rng:NextNumber(-36, -24))
+		local baseCF = CFrame.new(crownPos + Vector3.new(0, 0.15 * s, 0)) * CFrame.Angles(0, yaw, 0)
+		local innerCF = baseCF * CFrame.Angles(0, 0, arch)
+		newPart(model, "FrondIn" .. k, Enum.PartType.Block, Vector3.new(innerLen, 0.22 * s, 1.25 * s), innerCF * CFrame.new(innerLen / 2, 0, 0), leaf)
+		local jointCF = innerCF * CFrame.new(innerLen - 0.1 * s, 0, 0) * CFrame.Angles(0, 0, droop - arch)
+		-- Sivri dış yaprak ucu (WedgePart -Z yönüne sivrilir -> +X yönüne çevrilir)
+		newWedge(model, "FrondTip" .. k, Vector3.new(1.05 * s, 0.24 * s, outerLen), jointCF * CFrame.new(outerLen / 2, 0, 0) * CFrame.Angles(0, math.rad(-90), 0), leafTip)
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Çalı: 3 loblu çok tonlu yaprak kümesi + küçük renkli çöl yemişleri
+local function buildBush(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "Bush"
+	local d = rng:NextNumber(2.4, 3.3) * s
+	local leaf = tint(rng, pick(rng, GameConfig.LeafColors))
+	local leafDeep = shadeColor(leaf, 0.84)
+	local leafBright = shadeColor(leaf, 1.14)
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+
+	newPart(model, "Body", Enum.PartType.Ball, Vector3.new(d, d * 0.66, d), CFrame.new(pos + Vector3.new(0, d * 0.26, 0)), leafDeep)
+	for k = 1, 2 do
+		local ang = yaw0 + k * 2.6
+		local ld = d * rng:NextNumber(0.58, 0.70)
+		local off = Vector3.new(math.cos(ang) * d * 0.34, d * (0.28 + k * 0.08), math.sin(ang) * d * 0.34)
+		newPart(model, "Puff" .. k, Enum.PartType.Ball, Vector3.new(ld, ld * 0.72, ld), CFrame.new(pos + off), if k == 2 then leafBright else leaf)
+	end
+	if rng:NextNumber() < 0.65 then
+		local bCol = pick(rng, GameConfig.Visuals.BerryColors)
+		local bd = 0.34 * s
+		for b = 1, 3 do
+			local ba = yaw0 + b * 2.1 + 0.4
+			newPart(model, "Berry" .. b, Enum.PartType.Ball, Vector3.new(bd, bd, bd), CFrame.new(pos + Vector3.new(math.cos(ba) * d * 0.42, d * rng:NextNumber(0.32, 0.50), math.sin(ba) * d * 0.42)), bCol)
+		end
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Çiçek: hafif eğik sap + 2 yaprak + ortası parlak, 4 yapraklı stilize taç
+local function buildFlower(parent: Instance, rng: Random, pos: Vector3, s: number)
+	local model = Instance.new("Model")
+	model.Name = "Flower"
+	local h = rng:NextNumber(GameConfig.FlowerStemHeight.Min, GameConfig.FlowerStemHeight.Max) * s
+	local w = GameConfig.FlowerStemWidth * math.max(s * 0.85, 0.85)
+	local d = GameConfig.FlowerBloomSize * s
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	local lean = math.rad(rng:NextNumber(4, 14))
+	local stemCF = CFrame.new(pos) * CFrame.Angles(0, yaw0, 0) * CFrame.Angles(0, 0, lean)
+	local stemCol = tint(rng, GameConfig.LeafColors[2])
+
+	newPart(model, "Stem", Enum.PartType.Cylinder, Vector3.new(h, w, w), stemCF * CFrame.new(0, h / 2, 0) * UPRIGHT, stemCol)
+	-- Sap dibinde 2 küçük sivri yaprak
+	for side = -1, 1, 2 do
+		local lfCF = CFrame.new(pos) * CFrame.Angles(0, yaw0 + (if side < 0 then 0 else math.pi), 0) * CFrame.new(0, h * 0.25, 0) * CFrame.Angles(math.rad(-32), 0, 0) * CFrame.new(0, 0, -0.45 * s)
+		newWedge(model, "Leaf" .. (if side < 0 then "L" else "R"), Vector3.new(0.36 * s, 0.14 * s, 0.85 * s), lfCF, shadeColor(stemCol, 1.12))
+	end
+
+	-- Çiçek başı: ortada sıcak sarı tohum göbeği + çevresinde 4 taç yaprağı
+	local headCF = stemCF * CFrame.new(0, h + d * 0.12, 0)
+	local pCol = tint(rng, pick(rng, GameConfig.FlowerColors))
+	local pSize = d * 0.52
+	newPart(model, "Pistil", Enum.PartType.Ball, Vector3.new(d * 0.44, d * 0.36, d * 0.44), headCF, GameConfig.Visuals.PistilColor)
+	for k = 1, 4 do
+		local pa = (k - 1) * (math.pi / 2)
+		local pCF = headCF * CFrame.Angles(0, pa, 0) * CFrame.new(0, 0, -d * 0.32) * CFrame.Angles(math.rad(-14), 0, 0)
+		newPart(model, "Petal" .. k, Enum.PartType.Ball, Vector3.new(pSize * 0.82, pSize * 0.38, pSize), pCF, pCol)
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Uzun ot: dışa doğru kavislenen sivri uçlu WedgePart çimen bıçakları
 local function buildTallGrass(parent: Instance, rng: Random, pos: Vector3, s: number)
 	local model = Instance.new("Model")
 	model.Name = "TallGrass"
 	local base = tint(rng, pick(rng, GameConfig.Visuals.GrassBladeColors))
-	for k = 1, GameConfig.Visuals.TallGrassBlades do
-		local h = rng:NextNumber(2.2, 3.6) * s
-		local yaw = rng:NextNumber(0, math.pi * 2)
-		local lean = math.rad(rng:NextNumber(4, 22))
-		local off = Vector3.new(rng:NextNumber(-0.5, 0.5), 0, rng:NextNumber(-0.5, 0.5)) * s
-		local cf = CFrame.new(pos + off) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, lean) * CFrame.new(0, h / 2, 0)
-		newPart(model, "Blade" .. k, Enum.PartType.Block, Vector3.new(0.32 * s, h, 0.1 * s), cf, tint(rng, base))
+	local count = GameConfig.Visuals.TallGrassBlades
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	for k = 1, count do
+		local h = rng:NextNumber(2.1, 3.5) * s
+		local yaw = yaw0 + (k - 1) * (math.pi * 2 / count) + rng:NextNumber(-0.3, 0.3)
+		local lean = math.rad(rng:NextNumber(10, 26))
+		local off = Vector3.new(math.cos(yaw), 0, math.sin(yaw)) * rng:NextNumber(0.12, 0.42) * s
+		local cf = CFrame.new(pos + off) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(lean, 0, 0) * CFrame.new(0, h / 2, 0)
+		local bladeCol = shadeColor(tint(rng, base), if k % 2 == 0 then 1.08 else 0.94)
+		newWedge(model, "Blade" .. k, Vector3.new(0.26 * s, h, 0.22 * s), cf, bladeCol)
 	end
 	model.Parent = parent
 	return model
 end
 
--- Çalı kümesi: üst üste binen 3 farklı yeşil top.
+-- Çalı kümesi: çok tonlu 4 loblu alçak çöl çalısı
 local function buildShrub(parent: Instance, rng: Random, pos: Vector3, s: number)
 	local model = Instance.new("Model")
 	model.Name = "Shrub"
-	for k = 1, 3 do
-		local d = rng:NextNumber(1.6, 2.6) * s
-		local off = Vector3.new(rng:NextNumber(-1.1, 1.1), 0, rng:NextNumber(-1.1, 1.1)) * s
-		newPart(model, "Lobe" .. k, Enum.PartType.Ball, Vector3.new(d, d * 0.75, d), CFrame.new(pos + off + Vector3.new(0, d * 0.28, 0)), tint(rng, pick(rng, GameConfig.LeafColors)))
+	local leaf = tint(rng, pick(rng, GameConfig.LeafColors))
+	local leafDeep = shadeColor(leaf, 0.82)
+	local leafBright = shadeColor(leaf, 1.16)
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	for k = 1, 4 do
+		local d = rng:NextNumber(1.4, 2.4) * s
+		local ang = yaw0 + (k - 1) * (math.pi / 2) + rng:NextNumber(-0.35, 0.35)
+		local rad = if k == 4 then 0.2 * s else rng:NextNumber(0.55, 1.05) * s
+		local lift = if k == 4 then d * 0.42 else d * 0.25
+		local col = if k == 4 then leafBright elseif k == 1 then leafDeep else leaf
+		newPart(model, "Lobe" .. k, Enum.PartType.Ball, Vector3.new(d, d * 0.72, d), CFrame.new(pos + Vector3.new(math.cos(ang) * rad, lift, math.sin(ang) * rad)), col)
 	end
 	model.Parent = parent
 	return model
 end
 
--- Çöl çiçeği: alçak yeşil kaide üstünde renkli küçük çiçek başları.
+-- Çöl çiçeği kümesi: yapraklı yeşil yastık üstünde parlak göbekli renkli çiçek başları
 local function buildBloom(parent: Instance, rng: Random, pos: Vector3, s: number)
 	local model = Instance.new("Model")
 	model.Name = "Bloom"
-	local d = rng:NextNumber(1.2, 1.7) * s
-	newPart(model, "Cushion", Enum.PartType.Ball, Vector3.new(d, d * 0.55, d), CFrame.new(pos + Vector3.new(0, d * 0.15, 0)), tint(rng, GameConfig.LeafColors[2]))
+	local d = rng:NextNumber(1.4, 1.9) * s
+	local baseLeaf = tint(rng, GameConfig.LeafColors[2])
+	newPart(model, "Cushion", Enum.PartType.Ball, Vector3.new(d, d * 0.48, d), CFrame.new(pos + Vector3.new(0, d * 0.14, 0)), shadeColor(baseLeaf, 0.90))
 	local color = pick(rng, GameConfig.FlowerColors)
-	for k = 1, 4 do
-		local fd = rng:NextNumber(0.45, 0.7) * s
-		local off = Vector3.new(rng:NextNumber(-0.5, 0.5), d * 0.3 + rng:NextNumber(0, 0.3), rng:NextNumber(-0.5, 0.5)) * s
-		newPart(model, "Head" .. k, Enum.PartType.Ball, Vector3.new(fd, fd, fd), CFrame.new(pos + off), tint(rng, color))
+	local yaw0 = rng:NextNumber(0, math.pi * 2)
+	for k = 1, 3 do
+		local fd = rng:NextNumber(0.55, 0.78) * s
+		local ang = yaw0 + (k - 1) * (math.pi * 2 / 3) + rng:NextNumber(-0.25, 0.25)
+		local fpos = pos + Vector3.new(math.cos(ang) * d * 0.32, d * 0.32 + rng:NextNumber(0.05, 0.22) * s, math.sin(ang) * d * 0.32)
+		newPart(model, "Head" .. k, Enum.PartType.Ball, Vector3.new(fd, fd * 0.55, fd), CFrame.new(fpos), tint(rng, color))
+		newPart(model, "Center" .. k, Enum.PartType.Ball, Vector3.new(fd * 0.42, fd * 0.42, fd * 0.42), CFrame.new(fpos + Vector3.new(0, fd * 0.2, 0)), GameConfig.Visuals.PistilColor)
 	end
 	model.Parent = parent
 	return model

@@ -1076,18 +1076,19 @@ local function setupZone(zone: Model)
 			table.insert(made, part)
 		end
 		local tx, tz = cellX[i] + r:NextNumber(-reach, reach), cellZ[i] + r:NextNumber(-reach, reach)
-		-- Öbek: basık, yarı gömülü low-poly top (çimen tümseği).
-		local w = r:NextNumber(tcfg.Size.Min, tcfg.Size.Max) * 1.3
-		local h = w * 0.6
-		local blade = Instance.new("Part")
+		-- Öbek: sivri uçlu, hafif yatık low-poly WedgePart çimen demeti (bütçe aynı: 1 parça).
+		local w = r:NextNumber(tcfg.Size.Min, tcfg.Size.Max) * 0.75
+		local h = w * r:NextNumber(1.2, 1.65)
+		local yaw = r:NextNumber(0, math.pi * 2)
+		local lean = math.rad(r:NextNumber(4, 16))
+		local blade = Instance.new("WedgePart")
 		blade.Name = "Tuft"
-		blade.Shape = Enum.PartType.Ball
 		blade.Anchored, blade.CanCollide, blade.CanTouch, blade.CanQuery, blade.CastShadow = true, false, false, false, false
 		blade.Material = Enum.Material.SmoothPlastic
 		blade.Color = tcfg.Colors[r:NextInteger(1, #tcfg.Colors)]
-		spec(blade, Vector3.new(w, h, w), CFrame.new(tx, surfaceY(tx, tz) + h * 0.25, tz))
+		spec(blade, Vector3.new(w * 0.65, h, w), CFrame.new(tx, surfaceY(tx, tz) + h * 0.42, tz) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(lean, 0, 0))
 		if plan.hasFlower then
-			local fs = tcfg.FlowerSize
+			local fs = tcfg.FlowerSize * r:NextNumber(0.85, 1.15)
 			local bloom = Instance.new("Part")
 			bloom.Name = "TuftFlower"
 			bloom.Shape = Enum.PartType.Ball
@@ -1095,7 +1096,7 @@ local function setupZone(zone: Model)
 			bloom.Material = Enum.Material.SmoothPlastic
 			bloom.Color = GameConfig.FlowerColors[r:NextInteger(1, #GameConfig.FlowerColors)]
 			local fx, fz = cellX[i] + r:NextNumber(-reach, reach), cellZ[i] + r:NextNumber(-reach, reach)
-			spec(bloom, Vector3.new(fs, fs, fs), CFrame.new(fx, surfaceY(fx, fz) + fs / 2 + 0.15, fz))
+			spec(bloom, Vector3.new(fs, fs * 0.62, fs), CFrame.new(fx, surfaceY(fx, fz) + fs * 0.34, fz))
 		end
 		tuftOf[i] = made
 		Prof.Tuft += os.clock() - tp0

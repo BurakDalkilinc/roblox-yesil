@@ -143,11 +143,20 @@ local GameConfig = {
 	Visuals = {
 		-- Yeni bitki türleri (sunucuda kurulur, ZoneService): renk çeşitliliği ve uzun ot
 		PlantTint = 0.12, -- bitki renginin kanal başına en çok bu oranda sapması (tohumlu)
-		TallGrassBlades = 5,
+		TallGrassBlades = 6,
 		GrassBladeColors = {
-			Color3.fromRGB(120, 205, 70),
-			Color3.fromRGB(165, 205, 70),
-			Color3.fromRGB(90, 185, 80),
+			Color3.fromRGB(112, 198, 66),
+			Color3.fromRGB(154, 206, 72),
+			Color3.fromRGB(84, 182, 76),
+			Color3.fromRGB(132, 214, 86),
+		},
+		TrunkBarkDark = Color3.fromRGB(112, 74, 46),
+		CoconutColor = Color3.fromRGB(108, 68, 38),
+		PistilColor = Color3.fromRGB(255, 224, 78),
+		BerryColors = {
+			Color3.fromRGB(232, 68, 84),
+			Color3.fromRGB(255, 174, 52),
+			Color3.fromRGB(184, 82, 232),
 		},
 		-- Rüzgârda sallanma (WindController): sadece yakındaki bitkiler, en çok MaxPlants model, Hz sıklığıyla
 		Wind = {
