@@ -17,16 +17,19 @@ local BuyMount = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyMoun
 local BuyUpgrade = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyUpgrade") :: RemoteFunction
 local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
 local BuyHose = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyHose") :: RemoteFunction
+local DroneConfig = require(Shared:WaitForChild("Config"):WaitForChild("DroneConfig"))
+local BuyDrone = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("BuyDrone") :: RemoteFunction
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 
 -- Teknik sabit (denge sayısı değil)
 local BUY_COOLDOWN = 0.5 -- sn; oyuncu başına satın alma aralığı
 
 local ShopService = {}
-ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount" | "Hose", id) başarılı satın alma
+ShopService.Purchased = Signal.new() -- G40: (player, kind: "Container" | "Upgrade" | "Mount" | "Hose" | "Drone", id) başarılı satın alma
 
 local DataService
 local WaterService
+local DroneService
 
 local busy: { [Player]: boolean } = {}
 local lastBuy: { [Player]: number } = {}
@@ -179,9 +182,62 @@ local function tryBuyHose(player: Player)
 	end)
 end
 
+-- G47: drone satın alma / geliştirme. Sıra 1..MaxCount tam sayı olmalı; owned+1 yeni drone alır, <=owned geliştirir.
+local function tryBuyDrone(player: Player, index: any)
+	if type(index) ~= "number" or index ~= index or index == math.huge or index == -math.huge or math.floor(index) ~= index then
+		return fail("Invalid")
+	end
+	if index < 1 or index > DroneConfig.MaxCount then
+		return fail("Invalid")
+	end
+
+	return withLock(player, function(_data)
+		local drones = DataService:GetDrones(player)
+		if not drones then
+			return fail("NotLoaded")
+		end
+		local owned = #drones
+		local newLevel: number
+		if index == owned + 1 then
+			local price = DroneConfig.GetBuyPrice(owned)
+			if not price then
+				return fail("Max")
+			end
+			if not DataService:TrySpendLeaves(player, price) then
+				return fail("NotEnough")
+			end
+			local added = DataService:AddDrone(player)
+			if not added then
+				DataService:AddLeaves(player, price)
+				return fail("Failed")
+			end
+			newLevel = 1
+		elseif index <= owned then
+			local entry = drones[index]
+			local level = DroneConfig.ClampLevel(entry and entry.Level)
+			local price = DroneConfig.GetUpgradePrice(level)
+			if level >= DroneConfig.MaxLevel or not price then
+				return fail("Max")
+			end
+			if not DataService:TrySpendLeaves(player, price) then
+				return fail("NotEnough")
+			end
+			newLevel = level + 1
+			DataService:SetDroneLevel(player, index, newLevel)
+		else
+			return fail("Invalid")
+		end
+
+		DroneService:Sync(player)
+		ShopService.Purchased:Fire(player, "Drone", "Drone")
+		return { Ok = true, Index = index, Level = newLevel }
+	end)
+end
+
 function ShopService:Init()
 	DataService = require(script.Parent:WaitForChild("DataService"))
 	WaterService = require(script.Parent:WaitForChild("WaterService"))
+	DroneService = require(script.Parent:WaitForChild("DroneService"))
 end
 
 function ShopService:Start()
@@ -221,6 +277,15 @@ function ShopService:Start()
 		return fail("Failed")
 	end
 
+	BuyDrone.OnServerInvoke = function(player: Player, index: any)
+		local ok, result = pcall(tryBuyDrone, player, index)
+		if ok and type(result) == "table" then
+			return result
+		end
+		warn("[ShopService] beklenmeyen hata:", result)
+		return fail("Failed")
+	end
+
 	Players.PlayerRemoving:Connect(function(player)
 		busy[player] = nil
 		lastBuy[player] = nil
@@ -232,5 +297,6 @@ ShopService.TryBuy = tryBuy
 ShopService.TryBuyUpgrade = tryBuyUpgrade
 ShopService.TryBuyMount = tryBuyMount
 ShopService.TryBuyHose = tryBuyHose
+ShopService.TryBuyDrone = tryBuyDrone
 
 return ShopService

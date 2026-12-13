@@ -14,6 +14,7 @@ local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Config:WaitForChild("MountsConfig"))
 local HoseConfig = require(Config:WaitForChild("HoseConfig"))
+local DroneConfig = require(Config:WaitForChild("DroneConfig"))
 local CellCodec = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("CellCodec"))
 local BoostService = require(script.Parent:WaitForChild("BoostService")) -- G41: Leaves çarpanı
 
@@ -88,6 +89,7 @@ local function playerTemplate()
 		Upgrades = upgrades,
 		Mounts = mounts, -- G21: { Camel = seviye }, 0 = yok. reconcile ekler, Version artmaz
 		Hose = 0, -- G44: hortum seviyesi, 0 = yok. reconcile ekler, Version artmaz
+		Drones = {}, -- G47: { { Level, ZoneId } } dronlar (ZoneId 0 = boşta). reconcile ekler, Version artmaz
 		Stats = { TotalPoured = 0 },
 		-- G40: görevler. Story.Step 0 = sisteme henüz girmedi (QuestService ilk girişte yapılmış adımları atlar).
 		-- Daily.List = { { Id, Target, Count, Reward, Done } }. reconcile ekler, Version artmaz.
@@ -188,6 +190,21 @@ local function preparePlayerData(raw)
 		data.Mounts[m.Id] = MountsConfig.ClampLevel(m.Id, data.Mounts[m.Id])
 	end
 	data.Hose = HoseConfig.ClampLevel(data.Hose) -- G44
+	-- G47: dron kayıtları. Bozuk giriş atılır, seviye kısılır, sayı MaxCount ile sınırlanır, ZoneId tam sayıya çevrilir.
+	local drones = {}
+	for _, entry in data.Drones do
+		if type(entry) == "table" and #drones < DroneConfig.MaxCount then
+			local level = DroneConfig.ClampLevel(entry.Level)
+			if level >= 1 then
+				local zoneId = entry.ZoneId
+				if type(zoneId) ~= "number" or zoneId ~= zoneId or not ZonesConfig.ById[math.floor(zoneId)] then
+					zoneId = 0
+				end
+				table.insert(drones, { Level = level, ZoneId = math.floor(zoneId) })
+			end
+		end
+	end
+	data.Drones = drones
 	if not table.find(data.OwnedContainers, GameConfig.StartingContainer) then
 		table.insert(data.OwnedContainers, 1, GameConfig.StartingContainer)
 	end
@@ -484,6 +501,7 @@ local function onPlayerAdded(player)
 	publishUpgrades(player, profile.Data)
 	publishMounts(player, profile.Data)
 	player:SetAttribute(HoseConfig.AttributeName, profile.Data.Hose) -- G44
+	player:SetAttribute(DroneConfig.AttributeName, DroneConfig.FormatLevels(DataService:GetDroneLevels(player))) -- G47
 	player:SetAttribute("DataLoaded", true)
 	DataService.ProfileLoaded:Fire(player, profile.Data)
 end
@@ -624,6 +642,66 @@ function DataService:SetHoseLevel(player, level)
 	profile.Data.Hose = level
 	profile.Dirty = true
 	player:SetAttribute(HoseConfig.AttributeName, level)
+	return true
+end
+
+-- G47: dronlar. Kayıt = data.Drones = { { Level, ZoneId } }. Attribute "DroneLevels" seviyeleri virgüllü metin olarak yayınlar.
+function DataService:GetDrones(player)
+	local profile = profiles[player]
+	return profile and profile.Data.Drones or nil
+end
+
+function DataService:GetDroneLevels(player)
+	local levels = {}
+	local drones = DataService:GetDrones(player)
+	if drones then
+		for _, entry in drones do
+			table.insert(levels, entry.Level)
+		end
+	end
+	return levels
+end
+
+local function publishDrones(player)
+	player:SetAttribute(DroneConfig.AttributeName, DroneConfig.FormatLevels(DataService:GetDroneLevels(player)))
+end
+
+-- Yeni dron ekler (ShopService çağırır; fiyat ve sayı kontrolü orada). Dönüş: yeni dronun sırası ya da nil.
+function DataService:AddDrone(player)
+	local drones = DataService:GetDrones(player)
+	if not drones or #drones >= DroneConfig.MaxCount then
+		return nil
+	end
+	table.insert(drones, { Level = 1, ZoneId = 0 })
+	profiles[player].Dirty = true
+	publishDrones(player)
+	return #drones
+end
+
+-- Dronun seviyesini yazar (ShopService çağırır; fiyat ve sınır kontrolü orada).
+function DataService:SetDroneLevel(player, index, level)
+	local drones = DataService:GetDrones(player)
+	local entry = drones and drones[index]
+	if not entry then
+		return false
+	end
+	entry.Level = math.max(DroneConfig.ClampLevel(level), 1)
+	profiles[player].Dirty = true
+	publishDrones(player)
+	return true
+end
+
+-- Dronun atandığı bölgeyi yazar (DroneService çağırır, 0 = boşta).
+function DataService:SetDroneZone(player, index, zoneId)
+	local drones = DataService:GetDrones(player)
+	local entry = drones and drones[index]
+	if not entry then
+		return false
+	end
+	if entry.ZoneId ~= zoneId then
+		entry.ZoneId = zoneId
+		profiles[player].Dirty = true
+	end
 	return true
 end
 

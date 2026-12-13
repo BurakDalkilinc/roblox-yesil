@@ -24,6 +24,7 @@ local ContainersConfig = require(Shared:WaitForChild("Config"):WaitForChild("Con
 local UpgradesConfig = require(Shared:WaitForChild("Config"):WaitForChild("UpgradesConfig"))
 local MountsConfig = require(Shared:WaitForChild("Config"):WaitForChild("MountsConfig"))
 local HoseConfig = require(Shared:WaitForChild("Config"):WaitForChild("HoseConfig"))
+local DroneConfig = require(Shared:WaitForChild("Config"):WaitForChild("DroneConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
@@ -71,6 +72,7 @@ local upgradeCards: { [string]: Frame } = {}
 local mountCards: { [string]: Frame } = {} -- G21: Upgrades sekmesinde, UpgradeTemplate ile
 local structureCards: { [string]: Frame } = {}
 local hoseCard: Frame? = nil -- G44: Upgrades sekmesinde, devenin ardından
+local droneCards: { [number]: Frame } = {} -- G47: Upgrades sekmesinde, hortumun ardından
 local passCards: { [number]: Frame } = {} -- G46: [Tier]
 local passPrices: { [number]: number | false } = {} -- G46: [Tier] = Robux (false = alınamadı), nil = yükleniyor
 local awaitingPass = false -- G46: bu oturumda satın alma penceresi açıldı mı (girişteki yüklemede kutlama olmasın)
@@ -296,6 +298,58 @@ local function refreshHoseCard(card: Frame, leaves: number)
 	card:SetAttribute("State", if isMax then "Max" else "Buy")
 end
 
+-- G47: drone kartı (Upgrades sekmesi). Seviye, depo kapasitesi ve fiyat ayrı etiketlerde; sonraki yuvalar kilitli.
+local function droneLevels(): { number }
+	return DroneConfig.ParseLevels(player:GetAttribute(DroneConfig.AttributeName))
+end
+
+local function droneTankText(level: number): string
+	local stats = DroneConfig.Stats(level)
+	return if stats then Format.Number(stats.Tank) else "0"
+end
+
+local function refreshDroneCard(card: Frame, index: number, levels: { number }, leaves: number)
+	local owned = #levels
+	local isLocked = index > owned + 1
+	local level = if index <= owned then DroneConfig.ClampLevel(levels[index]) else 0
+	local price: number? = nil
+	if not isLocked then
+		price = if index == owned + 1 then DroneConfig.GetBuyPrice(owned) else DroneConfig.GetUpgradePrice(level)
+	end
+	local isMax = not isLocked and price == nil
+	local canBuy = not isLocked and not isMax
+	local canAfford = price ~= nil and leaves >= price
+	local buy = card.BuyButton :: TextButton
+
+	;(card:FindFirstChild("Name") :: TextLabel).Text = DroneConfig.DisplayName .. " " .. tostring(index)
+	card.Desc.Text = DroneConfig.Description
+	card.LevelValue.Text = tostring(level) .. " / " .. tostring(DroneConfig.MaxLevel)
+	card.EffectNow.Text = droneTankText(level)
+	card.EffectNext.Visible = canBuy
+	card.Arrow.Visible = canBuy
+	if canBuy then
+		card.EffectNext.Text = droneTankText(level + 1)
+	end
+
+	card.PriceIcon.Visible = canBuy
+	card.PriceValue.Visible = canBuy
+	card.PriceValue.Text = if canBuy and price then Format.Number(price) else ""
+
+	buy.Visible = canBuy
+	buy.Active = canBuy
+	buy.Selectable = canBuy
+	setBuyTags(buy, if not canBuy then nil elseif canAfford then "Green" else "Gray")
+	card.NeedText.Visible = canBuy and not canAfford
+	card.NeedValue.Visible = canBuy and not canAfford
+	card.NeedValue.Text = Format.Number(math.max((price or 0) - leaves, 0))
+
+	card.Status.Visible = isLocked or isMax
+	card.Status.Text = if isLocked then "Locked" else "Max"
+	card:SetAttribute("State", if isLocked then "Locked" elseif isMax then "Max" else "Buy")
+	setDim(card, isLocked)
+	card.BackgroundTransparency = if isLocked then 0.35 else 0
+end
+
 -- G19: yapı kartı. Sayılar ayrı etiketlerde: 1. seviye fiyatı, yarıçap, hız, çöldeki sayı / MaxCount.
 local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, leaves: number)
 	local stats = StructuresConfig.Stats(def.Id, 1) or {}
@@ -453,6 +507,14 @@ local function render()
 	if hoseCard then
 		refreshHoseCard(hoseCard, leaves0)
 		hoseCard.Visible = currentTab == "Upgrades"
+	end
+	local droneLvls = droneLevels()
+	for index = 1, DroneConfig.MaxCount do
+		local card = droneCards[index]
+		if card then
+			refreshDroneCard(card, index, droneLvls, leaves0)
+			card.Visible = currentTab == "Upgrades"
+		end
 	end
 	for _, pass in MonetizationConfig.Passes do
 		local card = passCards[pass.Tier]
@@ -699,6 +761,45 @@ local function onBuyHose()
 	end
 end
 
+-- G47: drone satın alma / geliştirme
+local function onBuyDrone(index: number)
+	if pending then
+		return
+	end
+	local card = droneCards[index]
+	if not card or card:GetAttribute("State") ~= "Buy" then
+		return
+	end
+	local levels = droneLevels()
+	local owned = #levels
+	local price = if index == owned + 1
+		then DroneConfig.GetBuyPrice(owned)
+		elseif index <= owned then DroneConfig.GetUpgradePrice(levels[index])
+		else nil
+	if price and (player:GetAttribute("Leaves") or 0) < price then
+		HUDController:Toast("NotEnough")
+		return
+	end
+	pending = true
+	local buy = card.BuyButton :: TextButton
+	buy.Active = false
+	setBuyTags(buy, "Gray")
+	local remote = ReplicatedStorage.Remotes.BuyDrone :: RemoteFunction
+	local ok, result = pcall(function()
+		return remote:InvokeServer(index)
+	end)
+	pending = false
+	if ok and type(result) == "table" and result.Ok == true then
+		render()
+		UIAnim.Pop(ensureScale(card.LevelValue), 0.35)
+		AudioController.Purchase()
+	else
+		local reason = if ok and type(result) == "table" then result.Error else nil
+		HUDController:Toast(ERROR_TOAST[reason] or "PurchaseFailed")
+		render()
+	end
+end
+
 -- G46: sıradaki pass'i iste. Sunucu sırayı doğrular ve Roblox satın alma penceresini açar;
 -- sonuç PassTier attribute'u ile gelir (kutlama orada).
 local function onBuyPass(pass: MonetizationConfig.Pass)
@@ -769,6 +870,18 @@ local function buildCards()
 		card.Parent = list
 		hoseCard = card
 		;(card.BuyButton :: TextButton).Activated:Connect(onBuyHose)
+	end
+	-- G47: dron kartları (Upgrades sekmesinde, hortumun ardından)
+	for index = 1, DroneConfig.MaxCount do
+		local card = upgradeTemplate:Clone()
+		card.Name = "Drone_" .. tostring(index)
+		card.LayoutOrder = 190 + index
+		card.Visible = false
+		card.Parent = list
+		droneCards[index] = card
+		;(card.BuyButton :: TextButton).Activated:Connect(function()
+			onBuyDrone(index)
+		end)
 	end
 	for _, def in StructuresConfig.List do
 		local card = structureTemplate:Clone()
@@ -997,6 +1110,7 @@ function ShopController:Start()
 	end
 	table.insert(watched, MountsConfig.AttributeName("Camel"))
 	table.insert(watched, HoseConfig.AttributeName) -- G44
+	table.insert(watched, DroneConfig.AttributeName) -- G47
 	table.insert(watched, MonetizationConfig.AttributeName) -- G46
 	for _, attr in watched do
 		player:GetAttributeChangedSignal(attr):Connect(function()

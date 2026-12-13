@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesConfig"))
 local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("StructuresConfig"))
+local DroneConfig = require(Shared:WaitForChild("Config"):WaitForChild("DroneConfig"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local CellCodec = require(Shared:WaitForChild("Util"):WaitForChild("CellCodec"))
 local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
@@ -1324,6 +1325,196 @@ function ZoneService:AddAreaWater(center: Vector3, radius: number, amount: numbe
 		end
 	end
 	return total
+end
+
+-- Blok sulama (G47, drone): 40x40 su hücresi, DroneConfig.BlockCells (2x2) kenarlı 20x20 bloğa ayrılır.
+-- blockIndex = brow * BLOCK_GRID + bcol + 1 (1..400); blok (brow, bcol) hücre satırı 2*brow..2*brow+1,
+-- sütunu 2*bcol..2*bcol+1'i kapsar.
+local BLOCK_CELLS = DroneConfig.BlockCells
+local BLOCK_GRID = CellCodec.GridSize // BLOCK_CELLS
+local BLOCK_COUNT = BLOCK_GRID * BLOCK_GRID
+local CELLS_PER_BLOCK = BLOCK_CELLS * BLOCK_CELLS
+assert(CellCodec.GridSize % BLOCK_CELLS == 0, "ZoneService: GridSize BlockCells ile tam bölünmeli")
+
+local blockOrder = table.create(CELLS_PER_BLOCK, 0) -- AddBlockWater için yeniden kullanılan hücre sırası (yield yok)
+
+local function isValidBlockIndex(blockIndex: any): boolean
+	return type(blockIndex) == "number"
+		and blockIndex == blockIndex
+		and blockIndex >= 1
+		and blockIndex <= BLOCK_COUNT
+		and math.floor(blockIndex) == blockIndex
+end
+
+local function blockCenter(state: ZoneState, blockIndex: number): (number, number)
+	local G = CellCodec.GridSize
+	local brow = (blockIndex - 1) // BLOCK_GRID
+	local bcol = (blockIndex - 1) % BLOCK_GRID
+	local r0 = brow * BLOCK_CELLS
+	local c0 = bcol * BLOCK_CELLS
+	local iFirst = r0 * G + c0 + 1
+	local iLast = (r0 + BLOCK_CELLS - 1) * G + (c0 + BLOCK_CELLS - 1) + 1
+	return (state.X[iFirst] + state.X[iLast]) * 0.5, (state.Z[iFirst] + state.Z[iLast]) * 0.5
+end
+
+-- G47: bloğun dünya merkezi (X, Z). Geçersiz girişte nil döner.
+function ZoneService:GetBlockCenter(zone: Model, blockIndex: number): (number?, number?)
+	if typeof(zone) ~= "Instance" or not zone.Parent or not isValidBlockIndex(blockIndex) then
+		return nil, nil
+	end
+	local state = getState(zone)
+	if not state then
+		return nil, nil
+	end
+	return blockCenter(state, blockIndex)
+end
+
+-- G47: (fromX, fromZ) noktasına en yakın kuru bloğu seçer. Önce boş suyu minFraction * (blok kapasitesi)
+-- kadar veya fazla olan bloklara bakar (eşit mesafede küçük blockIndex önce); yoksa boş suyu POUR_EPS'ten
+-- büyük en yakın bloğu döndürür. Bölge tamamlandıysa ya da uygun blok yoksa nil.
+function ZoneService:FindDryBlock(zone: Model, fromX: number, fromZ: number, minFraction: number): (number?, number, number, number)
+	if
+		typeof(zone) ~= "Instance"
+		or not zone.Parent
+		or zone:GetAttribute("Completed") == true
+		or type(fromX) ~= "number"
+		or fromX ~= fromX
+		or fromX == math.huge
+		or fromX == -math.huge
+		or type(fromZ) ~= "number"
+		or fromZ ~= fromZ
+		or fromZ == math.huge
+		or fromZ == -math.huge
+		or type(minFraction) ~= "number"
+		or minFraction ~= minFraction
+		or minFraction == math.huge
+		or minFraction == -math.huge
+	then
+		return nil, 0, 0, 0
+	end
+	local state = getState(zone)
+	if not state then
+		return nil, 0, 0, 0
+	end
+	local progress = zone:GetAttribute("Progress") :: number
+	if targetOf(zone) - progress - state.Frac <= POUR_EPS then
+		return nil, 0, 0, 0
+	end
+
+	local fill, xs, zs = state.Fill, state.X, state.Z
+	local G = CellCodec.GridSize
+	local q = cellNeed(zone, state)
+	local threshold = minFraction * (CELLS_PER_BLOCK * q) - WATER_EPS
+
+	local bestIdx: number? = nil
+	local bestD2 = math.huge
+	local bestX, bestZ, bestFree = 0, 0, 0
+
+	local anyIdx: number? = nil
+	local anyD2 = math.huge
+	local anyX, anyZ, anyFree = 0, 0, 0
+
+	for brow = 0, BLOCK_GRID - 1 do
+		local r0 = brow * BLOCK_CELLS
+		for bcol = 0, BLOCK_GRID - 1 do
+			local c0 = bcol * BLOCK_CELLS
+			local free = 0
+			for dr = 0, BLOCK_CELLS - 1 do
+				local rowBase = (r0 + dr) * G + c0 + 1
+				for dc = 0, BLOCK_CELLS - 1 do
+					local f = fill[rowBase + dc]
+					if f < 1 then
+						free += (1 - f) * q
+					end
+				end
+			end
+			if free > POUR_EPS then
+				local blockIndex = brow * BLOCK_GRID + bcol + 1
+				local iFirst = r0 * G + c0 + 1
+				local iLast = (r0 + BLOCK_CELLS - 1) * G + (c0 + BLOCK_CELLS - 1) + 1
+				local cx = (xs[iFirst] + xs[iLast]) * 0.5
+				local cz = (zs[iFirst] + zs[iLast]) * 0.5
+				local dx, dz = cx - fromX, cz - fromZ
+				local d2 = dx * dx + dz * dz
+				if free >= threshold and d2 < bestD2 then
+					bestIdx, bestD2, bestX, bestZ, bestFree = blockIndex, d2, cx, cz, free
+				end
+				if not bestIdx and d2 < anyD2 then
+					anyIdx, anyD2, anyX, anyZ, anyFree = blockIndex, d2, cx, cz, free
+				end
+			end
+		end
+	end
+
+	if bestIdx then
+		return bestIdx, bestX, bestZ, bestFree
+	end
+	if anyIdx then
+		return anyIdx, anyX, anyZ, anyFree
+	end
+	return nil, 0, 0, 0
+end
+
+-- G47: verilen 2x2 bloğa kesirli su yazar (otomasyon yolu, seyrek yayın). Sığmayan su harcanmaz.
+-- Progress tam sayı ve Leaves ile birebir olduğundan, hücrelere yazılan kesirli suyun tam sayıya ulaşmayan
+-- artığı state.Frac içinde biriktirilir; böylece Σ fill × q = Progress + state.Frac değişmezi bozulmaz ve
+-- küçük adımlardan su/Leaves kaybı ya da fazlası doğmaz.
+-- Dönüş: charged (Progress'e eklenen tam sayı; çağıran bununla Leaves verir), poured (hücrelere yazılan su).
+function ZoneService:AddBlockWater(zone: Model, blockIndex: number, amount: number): (number, number)
+	if
+		type(amount) ~= "number"
+		or amount ~= amount
+		or amount <= 0
+		or amount == math.huge
+		or typeof(zone) ~= "Instance"
+		or not zone.Parent
+		or zone:GetAttribute("Completed") == true
+		or not isValidBlockIndex(blockIndex)
+	then
+		return 0, 0
+	end
+	local state = getState(zone)
+	if not state then
+		return 0, 0
+	end
+
+	local G = CellCodec.GridSize
+	local brow = (blockIndex - 1) // BLOCK_GRID
+	local bcol = (blockIndex - 1) % BLOCK_GRID
+	local r0 = brow * BLOCK_CELLS
+	local c0 = bcol * BLOCK_CELLS
+	local fill = state.Fill
+	local q = cellNeed(zone, state)
+	local free = 0
+	local k = 0
+	for dr = 0, BLOCK_CELLS - 1 do
+		local rowBase = (r0 + dr) * G + c0 + 1
+		for dc = 0, BLOCK_CELLS - 1 do
+			local idx = rowBase + dc
+			k += 1
+			blockOrder[k] = idx
+			if fill[idx] < 1 then
+				free += (1 - fill[idx]) * q
+			end
+		end
+	end
+
+	local target = targetOf(zone)
+	local progress = zone:GetAttribute("Progress") :: number
+	local frac = state.Frac
+	local poured = math.min(amount, math.max(free, 0), target - progress - frac)
+	if poured <= POUR_EPS then
+		return 0, 0
+	end
+
+	frac += poured
+	local charged = math.floor(frac + 1e-6)
+	state.Frac = math.max(frac - charged, 0)
+
+	local cx, cz = blockCenter(state, blockIndex)
+	local changed = fillInOrder(state, q, blockOrder, poured)
+	applyWater(zone, state, Vector3.new(cx, 0, cz), charged, false, changed)
+	return charged, poured
 end
 
 function ZoneService:Init()

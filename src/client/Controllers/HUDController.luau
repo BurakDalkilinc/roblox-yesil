@@ -77,6 +77,13 @@ local TOAST_TEXT = {
 	HoseAttached = "Hose attached!",
 	HoseSnapped = "The hose is too short. It snapped back.",
 	HoseLost = "The canal lost its water",
+	-- G47: dron
+	NoDrone = "Buy a drone in the shop",
+	NoDroneZone = "Stand inside a zone to send a drone",
+	DroneZoneDone = "This zone is already green",
+	DroneSent = "Drone sent!",
+	DroneRecalled = "Drone called back",
+	DroneDone = "Your drone finished a zone",
 	-- G46: Robux paketleri
 	PassOwned = "You already have this boost",
 	PassLocked = "Get the previous boost first",
