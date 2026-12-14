@@ -16,6 +16,7 @@ local SocialService = game:GetService("SocialService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local LobbyConfig = require(Shared:WaitForChild("Config"):WaitForChild("LobbyConfig"))
+local SessionStore = require(Shared:WaitForChild("Util"):WaitForChild("SessionStore"))
 
 local PadService = {}
 
@@ -28,7 +29,8 @@ type Pad = {
 	Part: BasePart,
 	Id: number,
 	Members: { Player },
-	State: string,
+	State: string, -- "Idle" | "Selecting" | "Counting" | "Teleporting"
+	Slot: number, -- 0 = seçilmedi, 1..MaxSaveSlots = host'un seçtiği dünya yuvası
 	EndsAt: number,
 	Token: number,
 }
@@ -78,6 +80,7 @@ local function publish(pad: Pad)
 	end
 	local part = pad.Part
 	part:SetAttribute("State", pad.State)
+	part:SetAttribute("Slot", pad.Slot)
 	part:SetAttribute("Count", #pad.Members)
 	part:SetAttribute("Capacity", LobbyConfig.PadCapacity)
 	part:SetAttribute("EndsAt", pad.EndsAt)
@@ -125,13 +128,28 @@ local function resetPad(pad: Pad)
 		removeMember(pad, m)
 	end
 	pad.State = "Idle"
+	pad.Slot = 0
 	pad.EndsAt = 0
 	pad.Token += 1
 	publish(pad)
 end
 
+-- Üye ayrılınca veya host değişince ped durumunu tutarlı tutar.
+local function syncPadAfterLeave(pad: Pad, prevHost: Player?)
+	if #pad.Members == 0 then
+		pad.State = "Idle"
+		pad.Slot = 0
+		pad.EndsAt = 0
+	elseif pad.Members[1] ~= prevHost then
+		-- Yeni host kendi dünya yuvasını seçsin
+		pad.State = "Selecting"
+		pad.Slot = 0
+		pad.EndsAt = 0
+	end
+end
+
 local function launch(pad: Pad)
-	if pad.State ~= "Counting" or #pad.Members == 0 then
+	if pad.State ~= "Counting" or #pad.Members == 0 or not SessionStore.IsValidSlot(pad.Slot) then
 		return
 	end
 	pad.State = "Teleporting"
@@ -139,13 +157,14 @@ local function launch(pad: Pad)
 	local token = pad.Token
 	local group = table.clone(pad.Members)
 	local host = group[1]
+	local slot = pad.Slot
 	for _, m in group do
 		teleporting[m] = true
 	end
 	publish(pad)
 
 	task.spawn(function()
-		local status = LobbyTeleportService:SendGroup(host, group)
+		local status = LobbyTeleportService:SendGroup(host, group, slot)
 		if status == "ok" then
 			-- Işınlanma başladı: oyuncular sunucudan çıkınca biter. Süre dolarsa kalanlar serbest kalır.
 			local deadline = os.clock() + LobbyConfig.TeleportTimeout
@@ -205,6 +224,7 @@ local function poll()
 	for _, pad in pads do
 		local changed = false
 		if pad.State ~= "Teleporting" then
+			local prevHost = pad.Members[1]
 			for i = #pad.Members, 1, -1 do
 				local m = pad.Members[i]
 				if m.Parent ~= Players or standing[m] ~= pad then
@@ -223,13 +243,22 @@ local function poll()
 					end
 				end
 			end
-			if #pad.Members == 0 and pad.State == "Counting" then
+			if #pad.Members == 0 and pad.State ~= "Idle" then
 				pad.State = "Idle"
+				pad.Slot = 0
 				pad.EndsAt = 0
 				changed = true
 			elseif #pad.Members > 0 and pad.State == "Idle" then
-				pad.State = "Counting"
-				pad.EndsAt = t + LobbyConfig.Countdown
+				-- İlk oyuncu gelince host slot seçene kadar bekle
+				pad.State = "Selecting"
+				pad.Slot = 0
+				pad.EndsAt = 0
+				changed = true
+			elseif #pad.Members > 0 and prevHost ~= nil and pad.Members[1] ~= prevHost then
+				-- Host ayrıldı, sıradaki yeni host kendi dünya yuvasını seçsin
+				pad.State = "Selecting"
+				pad.Slot = 0
+				pad.EndsAt = 0
 				changed = true
 			end
 		end
@@ -242,7 +271,7 @@ local function poll()
 	end
 end
 
-local function onPadAction(player: Player, action: unknown)
+local function onPadAction(player: Player, action: unknown, arg: unknown)
 	local clock = os.clock()
 	if clock - (lastAction[player] or -math.huge) < LobbyConfig.PadActionCooldown then
 		return
@@ -252,20 +281,32 @@ local function onPadAction(player: Player, action: unknown)
 		return
 	end
 	local pad = padOf[player]
-	if not pad or pad.State ~= "Counting" then
+	if not pad or (pad.State ~= "Selecting" and pad.State ~= "Counting") then
 		return
 	end
-	if action == "Start" then
-		if pad.Members[1] == player then
+	if action == "SelectSlot" then
+		if pad.Members[1] == player and SessionStore.IsValidSlot(arg) then
+			pad.Slot = arg :: number
+			pad.State = "Counting"
+			pad.EndsAt = now() + LobbyConfig.Countdown
+			publish(pad)
+		end
+	elseif action == "ChangeSlot" then
+		if pad.Members[1] == player and pad.State == "Counting" then
+			pad.State = "Selecting"
+			pad.Slot = 0
+			pad.EndsAt = 0
+			publish(pad)
+		end
+	elseif action == "Start" then
+		if pad.Members[1] == player and pad.State == "Counting" then
 			launch(pad)
 		end
 	elseif action == "Leave" then
+		local prevHost = pad.Members[1]
 		removeMember(pad, player)
 		moveOff(player, pad)
-		if #pad.Members == 0 then
-			pad.State = "Idle"
-			pad.EndsAt = 0
-		end
+		syncPadAfterLeave(pad, prevHost)
 		publish(pad)
 	end
 end
@@ -284,7 +325,12 @@ local function routeParty(player: Player)
 	end
 	for _, mate in mates do
 		local pad = padOf[mate]
-		if mate ~= player and pad and pad.State == "Counting" and #pad.Members < LobbyConfig.PadCapacity then
+		if
+			mate ~= player
+			and pad
+			and (pad.State == "Selecting" or pad.State == "Counting")
+			and #pad.Members < LobbyConfig.PadCapacity
+		then
 			local character = player.Character
 			if character then
 				local pos = pad.Part.Position + Vector3.new(0, 4, 0)
@@ -311,12 +357,10 @@ end
 function PadService:RemovePlayer(player: Player)
 	local pad = padOf[player]
 	if pad and pad.State ~= "Teleporting" then
+		local prevHost = pad.Members[1]
 		removeMember(pad, player)
 		blocked[player] = pad
-		if #pad.Members == 0 then
-			pad.State = "Idle"
-			pad.EndsAt = 0
-		end
+		syncPadAfterLeave(pad, prevHost)
 		publish(pad)
 	end
 end
@@ -337,7 +381,7 @@ function PadService:_Snapshot()
 		for _, m in pad.Members do
 			table.insert(names, m.Name)
 		end
-		table.insert(out, { Id = pad.Id, State = pad.State, Members = names, EndsAt = pad.EndsAt })
+		table.insert(out, { Id = pad.Id, State = pad.State, Slot = pad.Slot, Members = names, EndsAt = pad.EndsAt })
 	end
 	return out
 end
@@ -351,7 +395,7 @@ function PadService:Init()
 	local folder = lobby:WaitForChild("Pads")
 	for i = 1, LobbyConfig.PadCount do
 		local part = folder:WaitForChild("Pad_" .. i) :: BasePart
-		table.insert(pads, { Part = part, Id = i, Members = {}, State = "Idle", EndsAt = 0, Token = 0 })
+		table.insert(pads, { Part = part, Id = i, Members = {}, State = "Idle", Slot = 0, EndsAt = 0, Token = 0 })
 	end
 	spawnPart = lobby:FindFirstChild("SpawnLocation") :: BasePart?
 end
@@ -368,7 +412,11 @@ function PadService:Start()
 	Players.PlayerRemoving:Connect(function(player)
 		local pad = padOf[player]
 		if pad then
+			local prevHost = pad.Members[1]
 			removeMember(pad, player)
+			if pad.State ~= "Teleporting" then
+				syncPadAfterLeave(pad, prevHost)
+			end
 			publish(pad)
 		end
 		blocked[player] = nil

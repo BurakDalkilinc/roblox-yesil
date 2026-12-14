@@ -55,6 +55,39 @@ AudioConfig.Buses = {
 		EQ = { LowGain = 1.5, MidGain = -1.2, HighGain = -4.5 },
 		Reverb = { DecayTime = 0.38, WetLevel = -22, DryLevel = 0 },
 	},
+	-- Sıcak, yumuşak arka plan müziği bus'ı (su ve adım seslerini asla bastırmaz)
+	Music = {
+		Volume = 0.85,
+		EQ = { LowGain = -1.0, MidGain = -1.5, HighGain = -3.0 },
+	},
+}
+
+-- Arka plan müziği (APMOfficial ücretsiz lisanslı Roblox kütüphanesi)
+AudioConfig.Music = {
+	Enabled = true,
+	FadeIn = 2.5, -- sn; yumuşak giriş
+	FadeOut = 2.5, -- sn; yumuşak çıkış / gece-gündüz geçişi
+	PauseBetween = 3.5, -- sn; parçalar arası kısa nefes
+	DuckDuringPour = 0.72, -- su dökerken müziği hafifçe geri çek, ASMR su sesleri önde kalsın
+	DuckSmooth = 2.5, -- 1/sn
+	DayStart = 6, -- ClockTime >= 6 ve < 19.5 gündüz listesi
+	NightStart = 19.5,
+	LoadTimeout = 8, -- sn; yüklenemeyen parça atlanır
+	MuteKey = Enum.KeyCode.N, -- M harita tuşuna ayrıldığı için müzik aç/kapa N tuşunda
+	DayTracks = {
+		{ Id = 9043853700, Name = "Holiday Guitar", Source = "APMOfficial", Volume = 0.22 },
+		{ Id = 1842176789, Name = "Carefree", Source = "APMOfficial", Volume = 0.20 },
+		{ Id = 1842634454, Name = "Springtime", Source = "APMOfficial", Volume = 0.20 },
+		{ Id = 1838903796, Name = "Peacefulness", Source = "APMOfficial", Volume = 0.22 },
+	},
+	NightTracks = {
+		{ Id = 1838199820, Name = "Silent Valley", Source = "APMOfficial", Volume = 0.22 },
+		{ Id = 1844433775, Name = "Strange Cloud", Source = "APMOfficial", Volume = 0.20 },
+	},
+	LobbyTracks = {
+		{ Id = 1839661586, Name = "Daisy Flower Guitar", Source = "APMOfficial", Volume = 0.20 },
+		{ Id = 9043853700, Name = "Holiday Guitar", Source = "APMOfficial", Volume = 0.18 },
+	},
 }
 
 -- 3D döngüler (fıskiye, pompa) için varsayılan tiz yumuşatma EQ'su

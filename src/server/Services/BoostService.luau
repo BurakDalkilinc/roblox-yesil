@@ -18,9 +18,9 @@ local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local BoostService = {}
 BoostService.Changed = Signal.new() -- () çarpanlar değişti
 
-local sources: { [string]: (Player) -> { Capacity: number?, Leaves: number?, Speed: number? }? } = {}
+local sources: { [string]: (Player) -> { Capacity: number?, Leaves: number?, Speed: number?, FillSpeed: number? }? } = {}
 
-function BoostService:RegisterSource(name: string, fn: (Player) -> { Capacity: number?, Leaves: number?, Speed: number? }?)
+function BoostService:RegisterSource(name: string, fn: (Player) -> { Capacity: number?, Leaves: number?, Speed: number?, FillSpeed: number? }?)
 	sources[name] = fn
 end
 
@@ -49,6 +49,10 @@ end
 
 function BoostService:GetSpeedMultiplier(player: Player): number
 	return product(player, "Speed")
+end
+
+function BoostService:GetFillSpeedMultiplier(player: Player): number
+	return product(player, "FillSpeed")
 end
 
 function BoostService:GetCapacityMultiplier(player: Player): number

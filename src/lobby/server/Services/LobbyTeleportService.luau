@@ -58,53 +58,55 @@ local function countOthers(record, groupIds: { number })
 	return n
 end
 
-local function teleport(players: { Player }, serverId: string, hostUserId: number)
+local function teleport(players: { Player }, serverId: string, hostUserId: number, slot: number?)
 	local options = Instance.new("TeleportOptions")
 	options.ReservedServerId = serverId
-	options:SetTeleportData({ HostUserId = hostUserId }) -- sadece bilgi; çöl host'u MemoryStore'dan okur
+	options:SetTeleportData({ HostUserId = hostUserId, Slot = slot or 1 }) -- sadece bilgi; çöl host+slot'u MemoryStore'dan okur
 	local ok = SafeTeleport.Teleport(LobbyConfig.DesertPlaceId, players, options)
 	return ok
 end
 
-function LobbyTeleportService:SendGroup(host: Player, players: { Player }): string
+function LobbyTeleportService:SendGroup(host: Player, players: { Player }, slot: number?): string
+	local safeSlot = SessionStore.ClampSlot(slot)
 	local groupIds = userIds(players)
 	if isStudioMode() then
 		local names = {}
 		for _, p in players do
 			table.insert(names, p.Name)
 		end
-		print(("[LobbyTeleportService] Teleport (Studio): host=%s (%d), players=%s"):format(
+		print(("[LobbyTeleportService] Teleport (Studio): host=%s (%d), slot=%d, players=%s"):format(
 			host.Name,
 			host.UserId,
+			safeSlot,
 			table.concat(names, ", ")
 		))
 		for _, p in players do
 			if p.Parent == Players then
-				Notify:FireClient(p, { Type = "Studio", Host = host.Name, Players = names })
+				Notify:FireClient(p, { Type = "Studio", Host = host.Name, Slot = safeSlot, Players = names })
 			end
 		end
 		return "studio"
 	end
 
-	-- 1) Oturum kilidi: host'un zaten açık bir çölü var mı?
+	-- 1) Oturum kilidi: host'un bu slot'ta zaten açık bir çölü var mı?
 	local serverId
-	local okActive, active = SessionStore.GetActive(host.UserId)
+	local okActive, active = SessionStore.GetActive(host.UserId, safeSlot)
 	if okActive and active then
 		if countOthers(active, groupIds) + #players > LobbyConfig.MaxPlayersPerDesert then
 			return "DesertFull"
 		end
 		serverId = active.ServerId
 	else
-		-- 2) Yeni reserved sunucu: önce host kaydı, sonra ışınlama
+		-- 2) Yeni reserved sunucu: önce host+slot kaydı, sonra ışınlama
 		serverId = HttpService:GenerateGUID(false)
-		local okSet = SessionStore.SetSession(serverId, host.UserId, groupIds)
+		local okSet = SessionStore.SetSession(serverId, host.UserId, safeSlot, groupIds)
 		if not okSet then
 			return "TeleportFailed"
 		end
 	end
 
 	-- 3) Işınlama
-	if not teleport(players, serverId, host.UserId) then
+	if not teleport(players, serverId, host.UserId, safeSlot) then
 		return "TeleportFailed"
 	end
 	return "ok"
@@ -222,7 +224,7 @@ local function joinFriend(player: Player, friendId: unknown)
 	end
 	PadService:RemovePlayer(player)
 	PadService:SetTeleporting(player, true)
-	local ok = teleport({ player }, record.ServerId, 0)
+	local ok = teleport({ player }, record.ServerId, record.HostUserId or 0, record.Slot)
 	if not ok then
 		PadService:SetTeleporting(player, false)
 		return { Ok = false, Error = "TeleportFailed" }

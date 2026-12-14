@@ -1011,13 +1011,24 @@ local function buildOasis()
 		math.abs(cf.RightVector.Z) * size.X + math.abs(cf.UpVector.Z) * size.Y + math.abs(cf.LookVector.Z) * size.Z
 	)
 	local sx, sz = ext.X, ext.Z
+	-- Silindir vaha için eliptik ızgara dönüşümü (kare köşeler çimene taşmasın; 0.505 kenarı taş çemberin içine gömer)
+	local isCylinder = water:IsA("Part") and water.Shape == Enum.PartType.Cylinder
+	local rx, rz = sx * 0.505, sz * 0.505
 	oasis.Extent = ext
 	local ok, err = pcall(function()
 		local positions, locals, colors, alphas = {}, {}, {}, {}
 		for row = 0, N do
+			local v = (row / N) * 2 - 1
 			for col = 0, N do
-				local x = (col / N - 0.5) * sx
-				local z = (row / N - 0.5) * sz
+				local u = (col / N) * 2 - 1
+				local x, z
+				if isCylinder then
+					x = u * math.sqrt(math.max(0, 1 - v * v * 0.5)) * rx
+					z = v * math.sqrt(math.max(0, 1 - u * u * 0.5)) * rz
+				else
+					x = u * (sx * 0.5)
+					z = v * (sz * 0.5)
+				end
 				table.insert(positions, Vector3.new(x, 0, z))
 				table.insert(locals, { x, z })
 				table.insert(colors, OCFG.BaseColor)
@@ -1154,7 +1165,8 @@ local function stepPlayersInWater(now: number)
 	if not water then
 		return
 	end
-	local halfX, halfZ = oasis.Extent.X / 2 - 1, oasis.Extent.Z / 2 - 1
+	local halfX, halfZ = math.max(oasis.Extent.X / 2 - 1, 1), math.max(oasis.Extent.Z / 2 - 1, 1)
+	local isCylinder = water:IsA("Part") and water.Shape == Enum.PartType.Cylinder
 	local topY = water.Position.Y + oasis.Extent.Y / 2
 	for _, p in Players:GetPlayers() do
 		local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
@@ -1165,7 +1177,10 @@ local function stepPlayersInWater(now: number)
 		end
 		if root and root:IsA("BasePart") then
 			local rel = root.Position - water.Position
-			local inside = math.abs(rel.X) < halfX and math.abs(rel.Z) < halfZ and root.Position.Y < topY + 4.5
+			local inHoriz = if isCylinder
+				then ((rel.X / halfX) ^ 2 + (rel.Z / halfZ) ^ 2) <= 1
+				else (math.abs(rel.X) < halfX and math.abs(rel.Z) < halfZ)
+			local inside = inHoriz and root.Position.Y < topY + 4.5
 			if inside and not st.Inside then
 				addRipple(root.Position, 1, OCFG.EnterSplash)
 				st.Last = now

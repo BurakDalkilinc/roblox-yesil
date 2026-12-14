@@ -260,25 +260,62 @@ local function findNearestSource(drone: Drone): Vector3
 	local ex, ez = pos.X - bestX, pos.Z - bestZ
 	local bestD2 = ex * ex + ez * ez
 
-	-- Vahaya bağlı kanallar (merkezden drona doğru Footprint * 0.75 kadar)
-	local canalDef = StructuresConfig.ById.Canal
-	local pull = if canalDef then canalDef.Footprint * CANAL_EDGE_RATIO else 0
-	for _, canal in StructureService:GetStructures("Canal") do
-		if canal.Connected then
-			local cx, cz = canal.Position.X, canal.Position.Z
-			local cdx, cdz = pos.X - cx, pos.Z - cz
-			local clen = math.sqrt(cdx * cdx + cdz * cdz)
-			local cux, cuz = if clen > DIR_EPS then cdx / clen else 1, if clen > DIR_EPS then cdz / clen else 0
-			local px, pz = cx + cux * pull, cz + cuz * pull
-			local dx, dz = pos.X - px, pos.Z - pz
-			local d2 = dx * dx + dz * dz
-			if d2 < bestD2 then
-				bestD2, bestX, bestZ = d2, px, pz
+	-- Vahaya bağlı kanallar ve musluklar (merkezden drona doğru Footprint * 0.75 kadar)
+	for _, kind in { "Canal", "Faucet" } do
+		local def = StructuresConfig.ById[kind]
+		local pull = if def then def.Footprint * CANAL_EDGE_RATIO else 0
+		for _, source in StructureService:GetStructures(kind) do
+			if source.Connected then
+				local cx, cz = source.Position.X, source.Position.Z
+				local cdx, cdz = pos.X - cx, pos.Z - cz
+				local clen = math.sqrt(cdx * cdx + cdz * cdz)
+				local cux, cuz = if clen > DIR_EPS then cdx / clen else 1, if clen > DIR_EPS then cdz / clen else 0
+				local px, pz = cx + cux * pull, cz + cuz * pull
+				local dx, dz = pos.X - px, pos.Z - pz
+				local d2 = dx * dx + dz * dz
+				if d2 < bestD2 then
+					bestD2, bestX, bestZ = d2, px, pz
+				end
 			end
 		end
 	end
 
-	return Vector3.new(bestX, DroneConfig.SourceHeight, bestZ)
+	-- Aynı kaynaktan dolan birden fazla drone üst üste binmesin: sahip+sıraya göre hafif kenar yayılımı ve irtifa katmanı
+	local slotHash = (drone.Owner.UserId % 7) * 3 + drone.Index
+	local spreadAngle = slotHash * 1.15
+	local spread = DroneConfig.SourceSpread or 3.2
+	local altBump = ((slotHash % 3) - 1) * (DroneConfig.AltitudeStep or 0.7)
+	return Vector3.new(
+		bestX + math.cos(spreadAngle) * spread,
+		DroneConfig.SourceHeight + altBump,
+		bestZ + math.sin(spreadAngle) * spread
+	)
+end
+
+-- Aynı bölgede çalışan diğer drone'ların hedef bloklarını ve konumlarını toplar (çakışma ve çift sulama önleme).
+local function workHeightFor(drone: Drone): number
+	local slotHash = (drone.Owner.UserId % 5) + drone.Index
+	return DroneConfig.WorkHeight + (slotHash % 3) * (DroneConfig.AltitudeStep or 0.7)
+end
+
+local function avoidListFor(drone: Drone, zoneId: number)
+	local minDist = DroneConfig.SeparationDistance or 14
+	local list = {}
+	for _, other in allDrones do
+		if other ~= drone and other.ZoneId == zoneId then
+			local targetPos = if other.CruiseTarget
+				then other.CruiseTarget
+				elseif other.Segment then other.Segment.To
+				else other.Pos
+			table.insert(list, {
+				Block = other.Block,
+				X = targetPos.X,
+				Z = targetPos.Z,
+				MinDist = minDist,
+			})
+		end
+	end
+	return if #list > 0 then list else nil
 end
 
 -- Doğrudan uçuş (bloklar arası WorkHeight sekmesi ve kaynağa SourceHeight uçuşu).
@@ -342,10 +379,10 @@ local function finishZone(drone: Drone, notifyDone: boolean)
 	flyHome(drone, homeAction)
 end
 
--- İşe başlama: kuru blok seçer; yoksa bitirir; depo boşsa önce kaynağa, doluysa bloğa uçar.
+-- İşe başlama: kuru blok seçer (aynı bölgedeki diğer droneların bloklarından uzak durur); yoksa bitirir.
 local function startWork(drone: Drone, zone: Model, useCruise: boolean)
 	local pos = currentPos(drone)
-	local blockIndex, bx, bz = ZoneService:FindDryBlock(zone, pos.X, pos.Z, DroneConfig.MinDryFraction)
+	local blockIndex, bx, bz = ZoneService:FindDryBlock(zone, pos.X, pos.Z, DroneConfig.MinDryFraction, avoidListFor(drone, drone.ZoneId))
 	if not blockIndex then
 		finishZone(drone, zone:GetAttribute("Completed") == true)
 		return
@@ -355,7 +392,7 @@ local function startWork(drone: Drone, zone: Model, useCruise: boolean)
 		return
 	end
 	drone.Block = blockIndex
-	local target = Vector3.new(bx, DroneConfig.WorkHeight, bz)
+	local target = Vector3.new(bx, workHeightFor(drone), bz)
 	if (pos - target).Magnitude <= DroneConfig.ArriveDistance then
 		drone.Next = nil
 		drone.CruiseTarget = nil
@@ -552,13 +589,13 @@ local function stepDrone(drone: Drone, dt: number, storming: boolean)
 		end
 		if poured < want - EPS or poured == 0 then
 			drone.Block = nil
-			local nextBlock, bx, bz = ZoneService:FindDryBlock(zone, drone.Pos.X, drone.Pos.Z, DroneConfig.MinDryFraction)
+			local nextBlock, bx, bz = ZoneService:FindDryBlock(zone, drone.Pos.X, drone.Pos.Z, DroneConfig.MinDryFraction, avoidListFor(drone, drone.ZoneId))
 			if not nextBlock then
 				finishZone(drone, zone:GetAttribute("Completed") == true)
 				return
 			end
 			drone.Block = nextBlock
-			local target = Vector3.new(bx, DroneConfig.WorkHeight, bz)
+			local target = Vector3.new(bx, workHeightFor(drone), bz)
 			if (target - drone.Pos).Magnitude > DroneConfig.ArriveDistance then
 				flyDirect(drone, target, "Work")
 			end

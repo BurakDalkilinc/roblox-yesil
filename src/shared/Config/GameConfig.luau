@@ -17,10 +17,10 @@ local GameConfig = {
 		StrokeMaxLength = 24, -- stud; iki nokta bundan uzaksa kapsül yok (sadece daire)
 	},
 	PourStopDelay = 0.4, -- sn; bu kadar süre geçerli istek gelmezse sunucu Pouring'i false yapar
-	CompletionBonusRatio = 0.4, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak (G24: 150 x 0.4 = 60)
+	CompletionBonusRatio = 0.5, -- bölge tamamlanınca ihtiyacın bu oranı kadar bonus Yaprak (150 x 0.5 = 75)
 	CompletionThreshold = 0.9, -- bölge, ihtiyacın bu oranı dökülünce tamamlanır (G10)
 	IncomeInterval = 1, -- pasif gelir ödeme aralığı (sn, G22)
-	ZoneIncome = 0.02, -- G24: tamamlanmış her bölgenin pasif geliri (Leaves/sn, her bölgede aynı ve küçük)
+	ZoneIncome = 0.15, -- tamamlanmış her bölgenin hissedilir pasif geliri (Leaves/sn)
 	AutosaveInterval = 120, -- saniye
 	-- G32: Pour basılı tutuldukça su sabit hızla akar. Sunucu her istekte en çok birikmiş hakkı döker
 	-- (PourRate x geçen süre, en çok PourRate x PourTick x 2). İstemci basılıyken PourTick aralıkla istek yollar.
@@ -424,19 +424,19 @@ local GameConfig = {
 			OutdoorAmbient = Color3.fromRGB(108, 134, 190),
 			ColorShiftTop = Color3.fromRGB(178, 206, 252),
 			ColorShiftBottom = Color3.fromRGB(64, 84, 128), -- yumuşak gece gölge dolgu ışığı
-			ExposureCompensation = 0.28,
+			ExposureCompensation = 0.08,
 			AtmosphereColor = Color3.fromRGB(84, 112, 168),
 			AtmosphereDecay = Color3.fromRGB(44, 62, 112),
 			AtmosphereDensity = 0.24,
 			AtmosphereHaze = 0.42,
 			AtmosphereGlare = 0,
-			Saturation = 0.10,
-			Contrast = 0.08,
-			Brightness_CC = 0.04,
+			Saturation = 0.08,
+			Contrast = 0.06,
+			Brightness_CC = 0.01,
 			TintColor = Color3.fromRGB(218, 234, 255),
 			CloudColor = Color3.fromRGB(92, 110, 156),
 			CloudCover = 0.28,
-			BloomIntensity = 0.54, -- gece fener, kamp ateşi ve ateş böceği parıltısı
+			BloomIntensity = 0.18, -- yumuşak gece fener ve ateş böceği parıltısı (çadır/mağaza patlamaz)
 		},
 		Dawn = {
 			-- Sabah gündoğumu: taze gül-altın şafak ışığı
@@ -448,7 +448,7 @@ local GameConfig = {
 			CloudColor = Color3.fromRGB(255, 214, 188),
 			Amount = 0.68,
 			SunRaysIntensity = 0.15,
-			BloomIntensity = 0.44,
+			BloomIntensity = 0.22,
 		},
 		Dusk = {
 			-- Akşam günbatımı: zengin kayısı-kehribar altın saat
@@ -460,7 +460,7 @@ local GameConfig = {
 			CloudColor = Color3.fromRGB(255, 196, 144),
 			Amount = 0.78, -- alacakaranlık renginin en yüksek karışımı
 			SunRaysIntensity = 0.17, -- altın saatte dramatik güneş huzmeleri
-			BloomIntensity = 0.46,
+			BloomIntensity = 0.24,
 		},
 		-- Haritadaki "OasisLantern" etiketli fenerler (vaha direkleri ve mağaza fenerleri; ClockTime ile otomatik yanar)
 		Lanterns = {
@@ -472,10 +472,10 @@ local GameConfig = {
 			DawnEnd = 7.2, -- saat; gündüz tamamen söner
 			MinGlow = 0.01, -- bundan küçükken PointLight kapalı
 			NeonThreshold = 0.12, -- bu eşikten sonra ampul malzemesi Glass -> Neon olur
-			DefaultBrightness = 1.4, -- BaseBrightness attribute'u yoksa yedek parlaklık
+			DefaultBrightness = 0.50, -- BaseBrightness attribute'u yoksa dengeli sıcak parlaklık
 			DayColor = Color3.fromRGB(245, 224, 178), -- gündüz sıcak cam rengi
-			DuskColor = Color3.fromRGB(210, 148, 72), -- düşük yanışta yumuşak amber
-			NightColor = Color3.fromRGB(255, 204, 118), -- gece sıcak kehribar ampul
+			DuskColor = Color3.fromRGB(206, 142, 68), -- düşük yanışta yumuşak amber
+			NightColor = Color3.fromRGB(242, 186, 102), -- gece göz yormayan sıcak bal kehribarı
 			DayTransparency = 0.22,
 			NightTransparency = 0,
 			ShimmerAmount = 0.04, -- ±%4 yumuşak mum / fener nefes titremesi
@@ -484,20 +484,20 @@ local GameConfig = {
 			ShimmerSecondaryWeight = 0.35,
 			ShimmerPhaseRatio = 1.7,
 		},
-		-- Gece ışıkları (oasis çevresinde istemcide kurulur; gölgesiz PointLight)
+		-- Gece ışıkları (10 fiziksel fener vaha/kamp/mağazayı zaten aydınlattığı için hayalet lambalar kapalı; sadece kamp ateşi)
 		Lights = {
 			Enabled = true,
-			LampCount = 6,
+			LampCount = 0,
 			LampRadius = 31, -- stud (vaha merkezinden)
 			LampHeight = 7,
 			LampColor = Color3.fromRGB(255, 200, 120),
-			LampBrightness = 0.5,
-			LampRange = 22,
+			LampBrightness = 0.25,
+			LampRange = 16,
 			FirePosition = Vector3.new(-21, 0, -25.5), -- kamp alanı ateş çukuru (vaha merkezine göre XZ)
-			FireBrightness = 0.9,
-			FireRange = 26,
-			FireColor = Color3.fromRGB(255, 150, 70),
-			FlickerAmount = 0.22,
+			FireBrightness = 0.45,
+			FireRange = 15,
+			FireColor = Color3.fromRGB(255, 148, 66),
+			FlickerAmount = 0.18,
 			MinNight = 0.04, -- gecelik bu değerin altında ışıklar kapalı
 		},
 		-- Ateş böcekleri: vaha + kameraya en yakın tamamlanmış bölgeler (bütçeli)
@@ -512,7 +512,7 @@ local GameConfig = {
 			ScanInterval = 1,
 		},
 		-- Telefonda ışık ve parçacık sayısı azalır
-		TouchLampCount = 4,
+		TouchLampCount = 0,
 	},
 
 	-- G41: nadir hava olayları. Yağmur sunucu olayıdır, istemci başlatamaz.
@@ -525,6 +525,7 @@ local GameConfig = {
 			WarnTime = 20, -- sn; "Rain is coming!" uyarısı süresi
 			CapacityMultiplier = 2, -- kap kapasitesi çarpanı (sadece yağmurda)
 			LeavesMultiplier = 2, -- kazanılan Leaves çarpanı (görev ödülleri ve iadeler hariç)
+			FillSpeedMultiplier = 2, -- yağmurda 2x doldurma hızı (dolum süresi yarıya iner)
 			-- Görsel (istemci)
 			FadeTime = 6, -- sn; yağmur seviyesi bu sürede 0 <-> 1 olur
 			Darken = 0.2, -- yağmurda ışığın karartılma oranı
@@ -1026,6 +1027,34 @@ local GameConfig = {
 			DropRate = 22,
 			SplashRate = 16,
 		},
+	},
+
+	-- Tam ekran etkileşimli çöl haritası (MapController; M tuşu veya ActionDock Map ile açılır)
+	Map = {
+		OpenKey = Enum.KeyCode.M,
+		RefreshInterval = 0.08, -- sn (~12.5 Hz; sadece harita açıkken güncellenir)
+		WorldPadding = 0.65, -- tam haritada dış halka etrafında ek hücre payı
+	},
+
+	-- Kap boşalınca en yakın su kaynaklarını parlatan rehber (WaterGuideController)
+	WaterGuide = {
+		Enabled = true,
+		MaxSources = 2, -- aynı anda en yakın kaç su kaynağı parlasın
+		MaxDistance = 260, -- stud; en yakın kaynak her zaman gösterilir, ikincisi bu menzil içindeyse
+		UpdateInterval = 0.25, -- sn
+		PulseHz = 1.6, -- yumuşak nefes alan turkuaz parlama frekansı
+		FillColor = Color3.fromRGB(48, 226, 245),
+		OutlineColor = Color3.fromRGB(190, 252, 255),
+		BeamHeight = 12, -- stud; ağaçların arasından bile görünen zarif su parıltısı sütunu
+	},
+
+	-- Yapı sınırına ulaşınca kurulu yapıları altın ışıkla gösteren bulucu (StructureController.LocateKind)
+	StructureLocate = {
+		Duration = 12, -- sn; parlama süresi
+		PulseHz = 2.0,
+		FillColor = Color3.fromRGB(255, 204, 58),
+		OutlineColor = Color3.fromRGB(255, 248, 200),
+		BeamHeight = 22, -- stud; uzak halkalardaki eski yapıları görmek için göğe ışık sütunu
 	},
 }
 

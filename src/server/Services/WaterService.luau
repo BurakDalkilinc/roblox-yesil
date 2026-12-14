@@ -168,8 +168,9 @@ function WaterService:EquipBest(player: Player, keepExcess: boolean?)
 	-- G41: Carry geliştirmesi x BoostService kapasite çarpanı (yağmur, ileride Robux paketi). Dolum süresi aynı kalır:
 	-- su/sn da çarpanla artar (kap daha büyük, aynı sürede dolar).
 	local boost = BoostService:GetCapacityMultiplier(player)
-	local capacity = UpgradesConfig.FloorScaled(best.Capacity, UpgradesConfig.GetMultiplier("Carry", carryLevel) * boost)
-	local fillTime = best.FillTime * UpgradesConfig.GetMultiplier("FillSpeed", fillLevel)
+	local fillBoost = BoostService:GetFillSpeedMultiplier(player)
+	local capacity = UpgradesConfig.ApplyCarry(best.Capacity, carryLevel, boost)
+	local fillTime = (best.FillTime * UpgradesConfig.GetMultiplier("FillSpeed", fillLevel)) / math.max(fillBoost, 0.01)
 	player:SetAttribute("Capacity", capacity)
 	player:SetAttribute("FillTime", fillTime)
 	player:SetAttribute("Water", if keepExcess then water else math.min(water, capacity))
@@ -183,23 +184,27 @@ end
 -- Kanal başına GetPartsInPart yalnızca yakınında oyuncu varsa çağrılır (en çok MaxCount = 4 kanal).
 local CANAL_NEAR = 12 -- stud; kanal merkezine bu kadar yakın oyuncu yoksa kanal sorgulanmaz
 
+local REFILL_KINDS = { "Canal", "Faucet" }
+
 local function collectSources(waterArea: BasePart, roots: { BasePart }): { { Part: BasePart, Bonus: number } }
 	local sources = { { Part = waterArea, Bonus = 0 } }
-	for _, structure in StructureService:GetStructures("Canal") do
-		if structure.Connected then
-			local visual = structure.Model:FindFirstChild("Visual")
-			local area = visual and visual:FindFirstChild("FillArea")
-			if area and area:IsA("BasePart") then
-				local near = false
-				for _, root in roots do
-					if (root.Position - structure.Position).Magnitude <= CANAL_NEAR then
-						near = true
-						break
+	for _, kind in REFILL_KINDS do
+		for _, structure in StructureService:GetStructures(kind) do
+			if structure.Connected then
+				local visual = structure.Model:FindFirstChild("Visual")
+				local area = visual and visual:FindFirstChild("FillArea")
+				if area and area:IsA("BasePart") then
+					local near = false
+					for _, root in roots do
+						if (root.Position - structure.Position).Magnitude <= CANAL_NEAR then
+							near = true
+							break
+						end
 					end
-				end
-				if near then
-					local bonus = structure.Stats.FillBonus
-					table.insert(sources, { Part = area, Bonus = if type(bonus) == "number" then bonus else 0 })
+					if near then
+						local bonus = structure.Stats.FillBonus
+						table.insert(sources, { Part = area, Bonus = if type(bonus) == "number" then bonus else 0 })
+					end
 				end
 			end
 		end
@@ -338,18 +343,23 @@ local function findHoseSource(root: BasePart): (string?, Vector3?)
 		bestAnchor = center + dir * P.OasisWaterRadius + Vector3.yAxis * groundY
 		bestGap = gap
 	end
-	-- Vahaya bağlı kanallar: havuzun kenarı
-	local canalDef = StructuresConfig.ById.Canal
-	for _, canal in StructureService:GetStructures("Canal") do
-		if canal.Connected then
-			local o = flat(pos - canal.Position)
-			local g = o.Magnitude - canalDef.Footprint
-			if g <= HoseConfig.AttachDistance and g < bestGap then
-				local dir = if o.Magnitude > 1e-3 then o.Unit else Vector3.xAxis
-				local edge = canal.Position + dir * (canalDef.Footprint * 0.75)
-				bestSource = canal.Id
-				bestAnchor = Vector3.new(edge.X, groundY, edge.Z)
-				bestGap = g
+	-- Vahaya bağlı kanallar ve musluklar: hortum bağlanabilir
+	for _, kind in REFILL_KINDS do
+		local def = StructuresConfig.ById[kind]
+		if not def then
+			continue
+		end
+		for _, structure in StructureService:GetStructures(kind) do
+			if structure.Connected then
+				local o = flat(pos - structure.Position)
+				local g = o.Magnitude - def.Footprint
+				if g <= HoseConfig.AttachDistance and g < bestGap then
+					local dir = if o.Magnitude > 1e-3 then o.Unit else Vector3.xAxis
+					local edge = structure.Position + dir * (def.Footprint * 0.75)
+					bestSource = structure.Id
+					bestAnchor = Vector3.new(edge.X, groundY, edge.Z)
+					bestGap = g
+				end
 			end
 		end
 	end
@@ -503,10 +513,19 @@ local function onPourRequest(player: Player, aimArg: any)
 
 	-- 2b. dökme hakkı (G32). Uzun aradan sonra (yeni basış) hak bir tiklik miktarla başlar: kısa basış da
 	-- hemen döker, art arda bas-bırak da PourRate'i geçemez. G35b: hak kesirli harcanır.
-	-- G44: hortum takılıysa hız hortum seviyesinden, su sınırsız kaynaktan
+	-- G44: hortum takılıysa hız ve fırça çapı hortum seviyesinden; yoksa oyuncunun kabından (büyük kap daha hızlı ve geniş döker)
 	local hose = hoses[player]
 	local hoseStats = if hose then HoseConfig.Stats(hoseLevel(player)) else nil
-	local rate = if hoseStats then hoseStats.Rate else GameConfig.PourRate
+	local containerId = player:GetAttribute("Container")
+	local containerDef = if type(containerId) == "string" then ContainersConfig.ById[containerId] else nil
+	local rate = if hoseStats
+		then hoseStats.Rate
+		elseif containerDef and containerDef.PourRate then containerDef.PourRate
+		else GameConfig.PourRate
+	local brushDiam = if hoseStats
+		then hoseStats.BrushDiameter
+		elseif containerDef and containerDef.BrushDiameter then containerDef.BrushDiameter
+		else GameConfig.PourBrush.Diameter
 	local tick = GameConfig.PourTick
 	local elapsed = now - state.CreditTime
 	if elapsed > tick * 2 then
@@ -549,7 +568,7 @@ local function onPourRequest(player: Player, aimArg: any)
 
 	-- 6. su ekle: sadece fırça izine, sığan kadar. Dolu izde hiçbir şey harcanmaz ama akış görünür.
 	local flow = math.min(state.Credit, math.floor(water))
-	local charged, poured, point = ZoneService:AddWater(zone, flow, math.floor(water), player, aim)
+	local charged, poured, point = ZoneService:AddWater(zone, flow, math.floor(water), player, aim, brushDiam)
 	if not point then
 		stopPouring(player)
 		return

@@ -65,6 +65,9 @@ type WaterPart = {
 	Bottom: Vector3, -- model uzayında alt orta nokta
 	Rot: CFrame, -- sadece dönüş
 	Transparency: number,
+	SurfaceOnly: boolean, -- true: kalın jel blok yerine ince sıvı yüzeyi diski yükselir
+	SurfaceThickness: number,
+	BottomRadiusScale: number, -- konik kova/bardak duvarına tam oturması için taban yarıçap oranı
 	Hidden: boolean,
 	LastLen: number,
 	LastScale: number,
@@ -283,6 +286,9 @@ local function collectWater(model: Model): { WaterPart }
 			if axis == "X" or axis == "Y" then
 				local rel = handle.CFrame:ToObjectSpace(d.CFrame)
 				local len = if axis == "X" then d.Size.X else d.Size.Y
+				local surfaceOnly = d:GetAttribute("SurfaceOnly") == true
+				local surfThick = d:GetAttribute("SurfaceThickness")
+				local bottomScale = d:GetAttribute("BottomRadiusScale")
 				table.insert(list, {
 					Part = d,
 					Axis = axis,
@@ -291,6 +297,9 @@ local function collectWater(model: Model): { WaterPart }
 					Bottom = rel.Position - Vector3.yAxis * (len / 2),
 					Rot = rel - rel.Position,
 					Transparency = d.Transparency,
+					SurfaceOnly = surfaceOnly,
+					SurfaceThickness = if type(surfThick) == "number" and surfThick > 0 then surfThick else 0.035,
+					BottomRadiusScale = if type(bottomScale) == "number" and bottomScale > 0 then bottomScale else 1,
 					Hidden = false,
 					LastLen = -1,
 					LastScale = -1,
@@ -317,8 +326,18 @@ local function updateWater(list: { WaterPart }, pivot: CFrame, frac: number, sca
 			if l ~= w.LastLen or scale ~= w.LastScale then
 				w.LastLen, w.LastScale = l, scale
 				local s = w.Size * scale
-				p.Size = if w.Axis == "X" then Vector3.new(l * scale, s.Y, s.Z) else Vector3.new(s.X, l * scale, s.Z)
-				w.LocalCF = CFrame.new(w.Bottom * scale + Vector3.yAxis * (l * scale / 2)) * w.Rot
+				if w.SurfaceOnly then
+					-- İnce sıvı yüzeyi diski: jel blok gibi görünmeden dolulukla yükselir ve konik duvara oturur
+					local rScale = w.BottomRadiusScale + (1 - w.BottomRadiusScale) * frac
+					local thick = math.min(w.SurfaceThickness, math.max(l, 0.015)) * scale
+					p.Size = if w.Axis == "X"
+						then Vector3.new(thick, s.Y * rScale, s.Z * rScale)
+						else Vector3.new(s.X * rScale, thick, s.Z * rScale)
+					w.LocalCF = CFrame.new(w.Bottom * scale + Vector3.yAxis * (l * scale - thick * 0.5)) * w.Rot
+				else
+					p.Size = if w.Axis == "X" then Vector3.new(l * scale, s.Y, s.Z) else Vector3.new(s.X, l * scale, s.Z)
+					w.LocalCF = CFrame.new(w.Bottom * scale + Vector3.yAxis * (l * scale / 2)) * w.Rot
+				end
 			end
 			p.CFrame = pivot * w.LocalCF
 		end

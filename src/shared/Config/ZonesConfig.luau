@@ -206,10 +206,11 @@ end
 -- Dahil etme sınırına çeyrek hücre pay eklenir (teknik): nişan hücre köşesine düştüğünde de fırça 2x2'ye
 -- (4 stud) küçülmez, 9..12 hücre alır.
 -- Sadece bölgenin hücreleri döner (fırça bölge sınırında kesilir). Sunucu ve test aynı hesabı kullanır.
-function ZonesConfig.GetBrushCells(def: Zone, ax: number, az: number, bx: number, bz: number): ({ number }, { number })
+function ZonesConfig.GetBrushCells(def: Zone, ax: number, az: number, bx: number, bz: number, diameterOverride: number?): ({ number }, { number })
 	local g = ZonesConfig.GetCellGridSize()
 	local cell = GameConfig.ZoneWaterCellSize
-	local radius = GameConfig.PourBrush.Diameter / 2
+	local diam = if type(diameterOverride) == "number" and diameterOverride > 0 then diameterOverride else GameConfig.PourBrush.Diameter
+	local radius = diam / 2
 	local edge = GameConfig.PourBrush.EdgeWeight
 	local x0 = def.Cell.X * GameConfig.ZoneCellSize - GameConfig.ZoneCellSize / 2
 	local z0 = def.Cell.Y * GameConfig.ZoneCellSize - GameConfig.ZoneCellSize / 2

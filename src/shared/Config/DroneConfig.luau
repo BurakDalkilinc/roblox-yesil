@@ -65,6 +65,9 @@ DroneConfig.SourceHeight = 6 -- stud; kaynakta dolum yüksekliği
 DroneConfig.HomeHeight = 4 -- stud; boştayken bekleme yüksekliği
 DroneConfig.HomeOffset = 8 -- stud; vaha su kenarının dışında bekleme uzaklığı (Index'e göre yayılır)
 DroneConfig.ArriveDistance = 1 -- stud; hedefe varış eşiği
+DroneConfig.SeparationDistance = 14 -- stud; aynı bölgedeki drone'lar arası en az yatay ayrım (iç içe girmesin)
+DroneConfig.SourceSpread = 3.2 -- stud; kaynakta dolum yaparken drone'lar arası yatay açılma
+DroneConfig.AltitudeStep = 0.7 -- stud; birden fazla drone aynı bölgedeyken hafif irtifa katmanı
 DroneConfig.ActionCooldown = 0.4 -- sn; oyuncu başına uzak çağrı aralığı
 
 -- Görünüm (yalnızca istemci, denge sayısı değil)

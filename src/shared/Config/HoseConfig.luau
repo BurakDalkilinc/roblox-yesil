@@ -7,7 +7,8 @@
 
 export type Level = {
 	Length: number, -- stud; takılma noktasından oyuncuya en çok bu kadar
-	Rate: number, -- su/sn; dökme hızı (kapların GameConfig.PourRate'i 3)
+	Rate: number, -- su/sn; dökme hızı
+	BrushDiameter: number, -- stud; hortum ıslatma çapı
 }
 
 local HoseConfig = {}
@@ -18,13 +19,13 @@ HoseConfig.MaxLevel = 5
 HoseConfig.BasePrice = 300 -- 1. seviye (satın alma) fiyatı
 HoseConfig.PriceGrowth = 1.5 -- seviye başına fiyat çarpanı (deveyle aynı eğri)
 
--- Kap taşımayı gereksiz kılmasın: hız kapların döküm hızının (3) altında, uzunluk sadece kaynağa yakın bölgelere yeter.
+-- Hortum seviyesi arttıkça hem erişim hem debi hem fırça genişliği hissedilir biçimde büyür.
 HoseConfig.Levels = {
-	{ Length = 30, Rate = 1.5 },
-	{ Length = 35, Rate = 1.8 },
-	{ Length = 40, Rate = 2.1 },
-	{ Length = 45, Rate = 2.4 },
-	{ Length = 50, Rate = 2.7 },
+	{ Length = 72, Rate = 3.5, BrushDiameter = 6.8 },
+	{ Length = 88, Rate = 4.5, BrushDiameter = 7.6 },
+	{ Length = 104, Rate = 5.8, BrushDiameter = 8.4 },
+	{ Length = 124, Rate = 7.5, BrushDiameter = 9.4 },
+	{ Length = 150, Rate = 9.5, BrushDiameter = 10.6 },
 } :: { Level }
 
 assert(#HoseConfig.Levels == HoseConfig.MaxLevel, "HoseConfig: Levels sayısı MaxLevel ile aynı olmalı")
@@ -37,7 +38,7 @@ HoseConfig.AttributeName = "HoseLevel"
 
 -- Görünüm (istemci, HoseController). Denge sayısı değil.
 HoseConfig.Visual = {
-	Segments = 10, -- yerdeki parça sayısı (oyuncu başına)
+	Segments = 16, -- yerdeki parça sayısı (uzun hortumda da akıcı kıvrım)
 	Diameter = 0.35,
 	Color = Color3.fromRGB(46, 125, 70),
 	TautColor = Color3.fromRGB(200, 90, 60), -- uzunluğun TautFrom oranını geçince renk buna kayar
@@ -45,7 +46,7 @@ HoseConfig.Visual = {
 	GroundY = 0.35, -- yerdeki hortumun eksen yüksekliği
 	Wiggle = 0.18, -- gevşek hortumun yana kıvrılma oranı (fazla uzunluğa göre)
 	MaxWiggle = 3, -- stud
-	ShowDistance = 150, -- stud; kameradan uzak hortumlar çizilmez
+	ShowDistance = 240, -- stud; kameradan uzak hortumlar çizilmez
 	FarEvery = 4, -- uzaktaki (FarDistance ötesi) hortumlar her N karede bir güncellenir
 	FarDistance = 50,
 }

@@ -44,10 +44,27 @@ function Pump.OnChanged(structure)
 	setStatus(structure, false, if structure.Connected then STATUS.Starting else STATUS.NotConnected)
 end
 
+local function isHostZoneDone(structure): boolean
+	local z = ZoneService:GetZoneAt(structure.Position)
+	return z ~= nil and z:GetAttribute("Completed") == true
+end
+
 function Pump.Tick(structure, dt: number)
 	local state = structure.State
+	if state.AutoSelling then
+		return
+	end
 	if not structure.Connected then
 		state.Acc = 0
+		if isHostZoneDone(structure) then
+			state.AutoSelling = true
+			task.defer(function()
+				if not StructureService:AutoSell(structure.Id) then
+					state.AutoSelling = nil
+				end
+			end)
+			return
+		end
 		setStatus(structure, false, STATUS.NotConnected)
 		return
 	end
@@ -67,8 +84,17 @@ function Pump.Tick(structure, dt: number)
 		StructureService:AwardAll(accepted)
 		setStatus(structure, true, STATUS.Working)
 	else
-		-- Dairede boş yer yok: biriktirme (su israf edilmez, sadece üretilmez)
+		-- Dairede boş yer yok: üstünde durduğu bölge de tamamlandıysa otomatik sat ve sahibine iade et
 		state.Acc = 0
+		if isHostZoneDone(structure) then
+			state.AutoSelling = true
+			task.defer(function()
+				if not StructureService:AutoSell(structure.Id) then
+					state.AutoSelling = nil
+				end
+			end)
+			return
+		end
 		setStatus(structure, false, STATUS.AreaFull)
 	end
 end

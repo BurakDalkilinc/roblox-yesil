@@ -11,10 +11,12 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 local CFG = GameConfig.Camera
 
 local BIND_NAME = "G28OverheadCamera"
@@ -22,14 +24,19 @@ local BIND_NAME = "G28OverheadCamera"
 local CameraController = {}
 
 local player = Players.LocalPlayer
+local gameplayContext: InputContext
 local menuContext: InputContext
 local placementContext: InputContext
 local crosshair: ScreenGui
 local dot: GuiObject
 local cursorRelease: GuiButton
+local chatInputBar: ChatInputBarConfiguration?
+local chatWindow: ChatWindowConfiguration?
 
 local overhead = false
 local returning = false
+local chatFocused = false
+local altHeld = false
 local blendStart = 0
 local blendFrom = CFrame.identity
 local yawDir = Vector3.new(0, 0, -1) -- kuşbakışında kameranın baktığı yatay yön (girişte sabitlenir)
@@ -174,17 +181,49 @@ local function exitOverhead()
 	blendStart = os.clock()
 end
 
+local function isChatOpen(): boolean
+	if UserInputService:GetFocusedTextBox() ~= nil then
+		return true
+	end
+	if chatInputBar then
+		local ok, focused = pcall(function()
+			return chatInputBar.IsFocused
+		end)
+		if ok and focused == true then
+			return true
+		end
+	end
+	return false
+end
+
 local function refresh()
 	local menuOpen = menuContext.Enabled
 	local placing = placementContext.Enabled
-	dot.Visible = not menuOpen and not placing
-	-- Modal düğme görünürken fare kilitlenmez (menü ve yerleştirmede imleç serbest)
-	cursorRelease.Visible = menuOpen or placing
-	UserInputService.MouseIconEnabled = menuOpen or placing
+	local freeCursor = menuOpen or placing or chatFocused or altHeld
+	dot.Visible = not freeCursor
+	-- Modal düğme görünürken fare kilitlenmez (menü, yerleştirme, sohbet veya Alt basılıyken imleç serbest)
+	cursorRelease.Visible = freeCursor
+	UserInputService.MouseIconEnabled = freeCursor
+	-- Sohbette yazı yazarken oyun kısayolları (E, L, H, G, J, Tab) tetiklenmesin
+	if gameplayContext then
+		gameplayContext.Enabled = not chatFocused
+	end
+	local isTouch = UserInputService.PreferredInput == Enum.PreferredInput.Touch
+	ActionDock.Update("Chat", {
+		Visible = not menuOpen and not placing and not isTouch,
+	})
 	if placing then
 		enterOverhead()
 	else
 		exitOverhead()
+	end
+end
+
+local function syncChatFocus()
+	local focused = isChatOpen()
+	if focused ~= chatFocused then
+		chatFocused = focused
+		refresh()
 	end
 end
 
@@ -250,11 +289,14 @@ end
 
 function CameraController:Init()
 	local contexts = ReplicatedStorage:WaitForChild("InputContexts")
+	gameplayContext = contexts:WaitForChild("Gameplay") :: InputContext
 	menuContext = contexts:WaitForChild("Menu") :: InputContext
 	placementContext = contexts:WaitForChild("Placement") :: InputContext
 	crosshair = player:WaitForChild("PlayerGui"):WaitForChild("Crosshair") :: ScreenGui
 	dot = crosshair:WaitForChild("Dot") :: GuiObject
 	cursorRelease = crosshair:WaitForChild("CursorRelease") :: GuiButton
+	chatInputBar = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	chatWindow = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
 end
 
 function CameraController:Start()
@@ -262,6 +304,46 @@ function CameraController:Start()
 	menuContext:GetPropertyChangedSignal("Enabled"):Connect(refresh)
 	placementContext:GetPropertyChangedSignal("Enabled"):Connect(refresh)
 	UserInputService.PointerAction:Connect(onPointerAction)
+	UserInputService.TextBoxFocused:Connect(syncChatFocus)
+	UserInputService.TextBoxFocusReleased:Connect(syncChatFocus)
+	if chatWindow then
+		chatWindow.Enabled = true
+	end
+	if chatInputBar then
+		chatInputBar.Enabled = true
+		-- Türkçe klavyelerde "/" Shift+7 olduğu için T tuşuyla sohbet doğrudan açılsın
+		pcall(function()
+			chatInputBar.KeyboardKeyCode = Enum.KeyCode.T
+		end)
+		pcall(function()
+			chatInputBar:GetPropertyChangedSignal("IsFocused"):Connect(syncChatFocus)
+		end)
+	end
+	UserInputService.InputBegan:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.LeftAlt or input.KeyCode == Enum.KeyCode.RightAlt then
+			altHeld = true
+			refresh()
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.LeftAlt or input.KeyCode == Enum.KeyCode.RightAlt then
+			altHeld = UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) or UserInputService:IsKeyDown(Enum.KeyCode.RightAlt)
+			refresh()
+		end
+	end)
+	UserInputService:GetPropertyChangedSignal("PreferredInput"):Connect(refresh)
+	ActionDock.Register({
+		Id = "Chat",
+		Order = 6,
+		Label = "Chat",
+		KeyDesktop = "T",
+		Visible = UserInputService.PreferredInput ~= Enum.PreferredInput.Touch,
+		OnActivate = function()
+			if chatWindow then
+				chatWindow.Enabled = true
+			end
+		end,
+	})
 	player:GetAttributeChangedSignal("Mounted"):Connect(applyMountOffset)
 	player.CharacterAdded:Connect(function(character)
 		character:WaitForChild("Humanoid", 10)
@@ -269,6 +351,7 @@ function CameraController:Start()
 	end)
 	applyMountOffset()
 	RunService:BindToRenderStep("G28MountVisible", Enum.RenderPriority.Camera.Value + 3, keepMountVisible)
+	syncChatFocus()
 	refresh()
 end
 

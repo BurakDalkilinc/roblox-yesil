@@ -177,6 +177,24 @@ StructuresConfig.List = {
 			{ Capacity = 150, FillRate = 0.8 },
 		},
 	},
+	{
+		-- Kompakt boru musluğu: ucuz ve küçük ayak iziyle boruya bağlanır; bağlanınca oyuncu kabını buradan doldurur (hortum da takılır).
+		Id = "Faucet",
+		DisplayName = "Faucet",
+		Order = 5,
+		MaxLevel = 5,
+		BaseCost = 120,
+		Footprint = 2.4,
+		MaxCount = 8,
+		StatSpecs = { { Key = "FillBonus", Label = "Fill speed", Format = "Percent" } },
+		Levels = {
+			{ FillBonus = 0.05 },
+			{ FillBonus = 0.15 },
+			{ FillBonus = 0.30 },
+			{ FillBonus = 0.50 },
+			{ FillBonus = 0.75 },
+		},
+	},
 } :: { Kind }
 
 -- G44: su kulesinden dolum. Oyuncu kule merkezine yatayda bu kadar yakınsa kabı kuleden dolar (stud).

@@ -35,6 +35,7 @@ local StructuresConfig = require(Shared:WaitForChild("Config"):WaitForChild("Str
 local StructureModels = require(Shared:WaitForChild("Util"):WaitForChild("StructureModels"))
 local Signal = require(Shared:WaitForChild("Util"):WaitForChild("Signal"))
 local StructureAction = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("StructureAction") :: RemoteFunction
+local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 
 -- Teknik sabitler (denge sayısı değil)
 local ACTION_COOLDOWN = 0.5 -- sn; oyuncu başına istek aralığı (ShopService ile aynı)
@@ -395,6 +396,37 @@ local function doRemove(player: Player, request: any, root: BasePart)
 		DataService:AddLeaves(player, refund) -- iade: Leaf Bonus uygulanmaz
 	end
 	return { Ok = true, Id = id, Refund = refund }
+end
+
+-- Biten bölgedeki sulama yapısını (Pump / Sprinkler) otomatik satar ve harcanan Leaves'i sahibine iade eder.
+-- Sahip sunucuda değilse veya çöl salt okunursa iade kaybolmasın diye satılmaz.
+function StructureService:AutoSell(id: string): boolean
+	if DataService:IsDesertReadOnly() then
+		return false
+	end
+	local desertData = DataService:GetDesert()
+	if not desertData then
+		return false
+	end
+	local structure = structures[id]
+	if not structure then
+		return false
+	end
+	local owner = Players:GetPlayerByUserId(structure.OwnerUserId)
+	if not owner or not DataService:GetData(owner) then
+		return false
+	end
+	local record = desertData.Structures[id]
+	local spent = if type(record) == "table" and StructuresConfig.IsFinite(record.Spent) then math.max(record.Spent, 0) else 0
+	local refund = math.floor(spent * StructuresConfig.RefundRatio)
+	desertData.Structures[id] = nil
+	DataService:MarkDesertDirty()
+	destroyStructure(id)
+	if refund > 0 then
+		DataService:AddLeaves(owner, refund)
+	end
+	Notify:FireClient(owner, { Type = "Info", Key = "AutoSold" })
+	return true
 end
 
 -- G20: boru istekleri PipeService'te (aynı kilit ve bekleme kuralı).

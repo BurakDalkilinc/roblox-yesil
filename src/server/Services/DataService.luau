@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config")
 local GameConfig = require(Config:WaitForChild("GameConfig"))
+local LobbyConfig = require(Config:WaitForChild("LobbyConfig"))
 local Signal = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("Signal"))
 local ZonesConfig = require(Config:WaitForChild("ZonesConfig"))
 local UpgradesConfig = require(Config:WaitForChild("UpgradesConfig"))
@@ -28,6 +29,7 @@ local LOCK_RETRY_DELAY = 5 -- sn
 local LOCK_RETRY_COUNT = 4 -- ilk denemeden sonra; toplam ~20 sn
 local CALL_ATTEMPTS = 3
 local SHUTDOWN_BUDGET = 25 -- sn
+local DESERT_WAIT_TIMEOUT = 30 -- sn; oyuncu profili çölün WorldId'sini bekler
 
 local KICK_LOCKED = "Your data is still open in another server. Please rejoin in a few seconds."
 local KICK_LOAD_FAILED = "We could not load your data. Please rejoin."
@@ -103,6 +105,7 @@ local function playerTemplate()
 		-- eski (zaten yapılmış) adımlar ödülsüz geçilir (0 = yok). G44b: Story.ReplaySkip = o adımların Id'leri
 		-- (QuestService yazar, Replay yoksa nil).
 		Quests = { Story = { Step = 0, Count = 0, Ver = 1, Replay = 0 }, Daily = { Day = 0, List = {} }, SharedClaimDay = 0 }, -- G45: SharedClaimDay = ortak görev ödülünü aldığı son gün (reconcile ekler)
+		RedeemedCodes = {}, -- Kullanılan hediye kodları ({ [CODE] = true }); reconcile ekler, Version artmaz
 	}
 end
 
@@ -114,6 +117,8 @@ local function desertTemplate()
 	end
 	return {
 		Version = DESERT_DATA_VERSION,
+		WorldId = "", -- Her dünya kaydına özel kimlik; slot silinip yeniden kurulunca yeni WorldId üretilir
+		UpdatedAt = 0, -- Son kayıt zamanı (lobi slot özeti için)
 		Zones = zones,
 		Structures = {},
 		-- G20: { [Id] = { AX, AZ, BX, BZ, OwnerUserId, Spent } }. Eski kayıtlara reconcile ekler, Version artmaz.
@@ -217,12 +222,39 @@ local function preparePlayerData(raw)
 	return data
 end
 
-local function prepareDesertData(raw)
+local function clampSlot(slot): number
+	if
+		type(slot) == "number"
+		and slot == slot
+		and slot == math.floor(slot)
+		and slot >= 1
+		and slot <= LobbyConfig.MaxSaveSlots
+	then
+		return slot
+	end
+	return 1
+end
+
+-- 16 hex karakterli benzersiz dünya kimliği (DataStore anahtar sınırı 50 karakter: wp_<16>_<UserId> <= 32)
+local function generateWorldId(): string
+	return string.sub(string.gsub(HttpService:GenerateGUID(false), "-", ""), 1, 16)
+end
+
+local function prepareDesertData(raw, hostUserId, slot, readOnly)
 	local data = if type(raw) == "table" then raw else {}
 	data._lock = nil
 	migrateDesert(data)
 	reconcile(data, desertTemplate())
-	return data
+	local generated = false
+	if type(data.WorldId) ~= "string" or #data.WorldId < 8 then
+		if readOnly then
+			data.WorldId = "ro_" .. tostring(hostUserId) .. "_s" .. tostring(slot)
+		else
+			data.WorldId = generateWorldId()
+			generated = true
+		end
+	end
+	return data, generated
 end
 
 ------------------------------------------------------------------------
@@ -399,12 +431,17 @@ local profiles = {} -- [Player] = { Data, Dirty, LastSave, Saving, Released }
 local loading = {} -- [Player] = true
 local desert = nil -- { HostUserId, Data, Dirty, ReadOnly, LastSave, Saving, Released }
 
-local function playerKey(userId)
-	return "player_" .. userId
+local function worldPlayerKey(worldId: string, userId: number)
+	return "wp_" .. worldId .. "_" .. tostring(userId)
 end
 
-local function desertKey(userId)
-	return "desert_" .. userId
+-- Slot 1 eski "desert_<hostUserId>" anahtarını korur (geriye uyumlu); Slot 2..3 "_s2", "_s3" kullanır.
+local function desertKey(hostUserId: number, slot: number?)
+	local safeSlot = clampSlot(slot)
+	if safeSlot == 1 then
+		return "desert_" .. tostring(hostUserId)
+	end
+	return "desert_" .. tostring(hostUserId) .. "_s" .. tostring(safeSlot)
 end
 
 local function updateLeavesDisplay(player, leaves)
@@ -443,7 +480,7 @@ local function savePlayer(userId, profile, release)
 		local wasDirty = profile.Dirty
 		profile.Dirty = false
 		local snapshot = deepCopy(profile.Data)
-		local status = writeKey(PLAYER_STORE_NAME, playerKey(userId), snapshot, release, { userId })
+		local status = writeKey(PLAYER_STORE_NAME, profile.Key, snapshot, release, { userId })
 		if status == "ok" then
 			profile.LastSave = os.time()
 			if release then
@@ -465,7 +502,25 @@ local function onPlayerAdded(player)
 	end
 	loading[player] = true
 	local userId = player.UserId
-	local status, raw = claimKey(PLAYER_STORE_NAME, playerKey(userId), { userId })
+
+	-- Oyuncu kaydı dünyaya özeldir: önce SessionService'in çölü yükleyip WorldId'yi belirlemesini bekle.
+	local deadline = os.clock() + DESERT_WAIT_TIMEOUT
+	while (not desert or desert.Loading or not desert.WorldId) and player.Parent == Players do
+		if os.clock() >= deadline then
+			loading[player] = nil
+			player:Kick(KICK_LOAD_FAILED)
+			return
+		end
+		task.wait(0.05)
+	end
+	if player.Parent ~= Players then
+		loading[player] = nil
+		return
+	end
+
+	local worldId = desert.WorldId
+	local key = worldPlayerKey(worldId, userId)
+	local status, raw = claimKey(PLAYER_STORE_NAME, key, { userId })
 	loading[player] = nil
 
 	if status == "locked" then
@@ -478,6 +533,8 @@ local function onPlayerAdded(player)
 	end
 
 	local profile = {
+		Key = key,
+		WorldId = worldId,
 		Data = preparePlayerData(raw),
 		Dirty = false,
 		LastSave = os.time(),
@@ -501,6 +558,7 @@ local function onPlayerAdded(player)
 	leavesValue.Parent = leaderstats
 	leaderstats.Parent = player
 
+	player:SetAttribute("WorldId", worldId)
 	player:SetAttribute("Leaves", profile.Data.Leaves)
 	player:SetAttribute("TotalPoured", profile.Data.Stats.TotalPoured)
 	publishOwned(player, profile.Data)
@@ -749,15 +807,20 @@ function DataService:AddPoured(player, amount)
 	return true
 end
 
-function DataService:LoadDesert(hostUserId)
+function DataService:LoadDesert(hostUserId, slot)
 	if desert then
 		while desert.Loading do
 			task.wait()
 		end
 		return desert.Data
 	end
+	local safeSlot = clampSlot(slot)
+	local key = desertKey(hostUserId, safeSlot)
 	desert = {
 		HostUserId = hostUserId,
+		Slot = safeSlot,
+		Key = key,
+		WorldId = nil,
 		Data = nil,
 		Dirty = false,
 		ReadOnly = false,
@@ -766,7 +829,6 @@ function DataService:LoadDesert(hostUserId)
 		Released = false,
 		Loading = true,
 	}
-	local key = desertKey(hostUserId)
 	local status, raw = claimKey(DESERT_STORE_NAME, key, { hostUserId })
 	if status ~= "ok" then
 		desert.ReadOnly = true
@@ -790,9 +852,23 @@ function DataService:LoadDesert(hostUserId)
 		desert.ReadOnly = true
 		warn("[DataService] çöl kaydı daha yeni bir sürümde, salt okunur açıldı:", key, raw.Version)
 	end
-	desert.Data = prepareDesertData(raw)
+	local data, generatedWorldId = prepareDesertData(raw, hostUserId, safeSlot, desert.ReadOnly)
+	desert.Data = data
+	desert.WorldId = data.WorldId
 	desert.Loading = false
+	if generatedWorldId and not desert.ReadOnly then
+		-- Yeni oluşturulan / taşınan dünyanın WorldId'sini hemen kalıcı yap (lobi slot özeti de görsün)
+		desert.Dirty = true
+		task.spawn(DataService.SaveDesert, DataService, false)
+	end
 	return desert.Data
+end
+
+function DataService:GetWorldId(): string?
+	if desert and not desert.Loading then
+		return desert.WorldId
+	end
+	return nil
 end
 
 function DataService:GetDesert()
@@ -824,8 +900,9 @@ function DataService:SaveDesert(release)
 		end
 		local wasDirty = d.Dirty
 		d.Dirty = false
+		d.Data.UpdatedAt = os.time()
 		local snapshot = deepCopy(d.Data)
-		local result = writeKey(DESERT_STORE_NAME, desertKey(d.HostUserId), snapshot, release == true, { d.HostUserId })
+		local result = writeKey(DESERT_STORE_NAME, d.Key, snapshot, release == true, { d.HostUserId })
 		if result == "ok" then
 			d.LastSave = os.time()
 			if release then

@@ -27,6 +27,7 @@ SessionService.DesertLoaded = Signal.new()
 local DataService
 local Notify: RemoteEvent
 local hostUserId = nil
+local desertSlot = 1
 local resolving = false
 local session = nil -- reserved sunucuda Sessions kaydı
 local serverId = game.PrivateServerId
@@ -34,17 +35,17 @@ local isReserved = game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0
 local activeDirty = false
 local lastLobbyRequest: { [Player]: number } = {}
 
--- Host'u bulur. Dönüş: hostUserId, kaynak ("session" | "first" | "first-missing" | "first-error").
+-- Host ve slot'u bulur. Dönüş: hostUserId, slot, kaynak ("session" | "first" | "first-missing" | "first-error"), record.
 -- Test için ayrı fonksiyon: reserved, sunucu kimliği ve ilk oyuncu dışarıdan verilebilir.
 function SessionService:_ResolveHost(reserved: boolean, id: string, firstUserId: number)
 	if not reserved then
-		return firstUserId, "first", nil
+		return firstUserId, 1, "first", nil
 	end
 	local ok, record = SessionStore.GetSession(id)
 	if ok and record then
-		return record.HostUserId, "session", record
+		return record.HostUserId, SessionStore.ClampSlot(record.Slot), "session", record
 	end
-	return firstUserId, if ok then "first-missing" else "first-error", nil
+	return firstUserId, 1, if ok then "first-missing" else "first-error", nil
 end
 
 local function currentUserIds()
@@ -60,7 +61,7 @@ local function publishActive()
 		return
 	end
 	activeDirty = false
-	SessionStore.SetActive(hostUserId, serverId, currentUserIds())
+	SessionStore.SetActive(hostUserId, desertSlot, serverId, currentUserIds())
 end
 
 local function sendToLobby(player: Player, reason: string?)
@@ -89,21 +90,23 @@ local function onPlayerAdded(player)
 		return
 	end
 	resolving = true
-	local host, source, record = SessionService:_ResolveHost(isReserved, serverId, player.UserId)
+	local host, slot, source, record = SessionService:_ResolveHost(isReserved, serverId, player.UserId)
 	hostUserId = host
+	desertSlot = SessionStore.ClampSlot(slot)
 	session = record
 	if isReserved then
-		print("[SessionService] reserved sunucu, host:", host, "kaynak:", source)
+		print("[SessionService] reserved sunucu, host:", host, "slot:", desertSlot, "kaynak:", source)
 		if not record then
-			-- Kayıt yoktu: bu sunucunun host'unu sabitle (sunucu yeniden açılırsa aynı host)
-			SessionStore.SetSession(serverId, host, currentUserIds())
-			session = { HostUserId = host, Invited = currentUserIds(), CreatedAt = os.time() }
+			-- Kayıt yoktu: bu sunucunun host+slot'unu sabitle (sunucu yeniden açılırsa aynı dünya)
+			SessionStore.SetSession(serverId, host, desertSlot, currentUserIds())
+			session = { HostUserId = host, Slot = desertSlot, Invited = currentUserIds(), CreatedAt = os.time() }
 		end
 	end
 	workspace:SetAttribute("HostUserId", hostUserId)
+	workspace:SetAttribute("DesertSlot", desertSlot)
 	publishActive()
 
-	local desertData = DataService:LoadDesert(hostUserId)
+	local desertData = DataService:LoadDesert(hostUserId, desertSlot)
 	workspace:SetAttribute("DesertLoaded", true)
 	SessionService.DesertLoaded:Fire(desertData)
 end
@@ -125,6 +128,10 @@ end
 
 function SessionService:GetHostUserId()
 	return hostUserId
+end
+
+function SessionService:GetDesertSlot()
+	return desertSlot
 end
 
 function SessionService:IsHost(player)
@@ -186,7 +193,7 @@ function SessionService:Start()
 		end)
 		game:BindToClose(function()
 			if hostUserId then
-				SessionStore.RemoveActive(hostUserId, serverId)
+				SessionStore.RemoveActive(hostUserId, desertSlot, serverId)
 			end
 		end)
 	end

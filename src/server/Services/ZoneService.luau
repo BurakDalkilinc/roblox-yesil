@@ -1028,7 +1028,7 @@ end
 -- G39: oyuncunun fırçası. Bu istekteki nokta ile oyuncunun son noktası (aynı bölge, StrokeGap içinde,
 -- StrokeMaxLength'ten kısa) arasındaki kapsül; yoksa noktadaki daire. Son nokta her geçerli istekte yenilenir
 -- (dolu yerde de), böylece iz dolu yerden geçerken de kopmaz.
-local function brushFor(zone: Model, def: ZonesConfig.Zone, player: Player?, point: Vector3): ({ number }, { number })
+local function brushFor(zone: Model, def: ZonesConfig.Zone, player: Player?, point: Vector3, diameter: number?): ({ number }, { number })
 	local ax, az = point.X, point.Z
 	local now = os.clock()
 	if player then
@@ -1042,7 +1042,7 @@ local function brushFor(zone: Model, def: ZonesConfig.Zone, player: Player?, poi
 		end
 		lastBrush[player] = { Zone = zone, X = point.X, Z = point.Z, Time = now }
 	end
-	return ZonesConfig.GetBrushCells(def, ax, az, point.X, point.Z)
+	return ZonesConfig.GetBrushCells(def, ax, az, point.X, point.Z, diameter)
 end
 
 -- Oyuncu dökümü (G35b, G39): su sadece nişan noktasındaki fırçaya (PourBrush.Diameter çaplı daire; nişan
@@ -1055,7 +1055,7 @@ end
 -- döner (kaptan düşülecek su = verilecek Leaves). Böylece kesirden bedava su ya da Leaves çıkmaz.
 -- Dönüş: charged (tam sayı), poured (fırçaya yazılan su), kullanılan nokta, 0 yazımda neden:
 -- "Full" (fırça yeri dolu ya da bölge bitti; uyarı yok), "Invalid".
-function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, player: Player, position: Vector3?): (number, number, Vector3?, string?)
+function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, player: Player, position: Vector3?, brushDiameter: number?): (number, number, Vector3?, string?)
 	if
 		type(flow) ~= "number"
 		or flow ~= flow
@@ -1076,7 +1076,7 @@ function ZoneService:AddWater(zone: Model, flow: number, waterAvail: number, pla
 	if not def or not state then
 		return 0, 0, nil, "Invalid"
 	end
-	local cells, weights = brushFor(zone, def, if typeof(player) == "Instance" then player else nil, point)
+	local cells, weights = brushFor(zone, def, if typeof(player) == "Instance" then player else nil, point, brushDiameter)
 	if zone:GetAttribute("Completed") then
 		return 0, 0, point, "Full"
 	end
@@ -1539,7 +1539,13 @@ end
 -- G47: (fromX, fromZ) noktasına en yakın kuru bloğu seçer. Önce boş suyu minFraction * (blok kapasitesi)
 -- kadar veya fazla olan bloklara bakar (eşit mesafede küçük blockIndex önce); yoksa boş suyu POUR_EPS'ten
 -- büyük en yakın bloğu döndürür. Bölge tamamlandıysa ya da uygun blok yoksa nil.
-function ZoneService:FindDryBlock(zone: Model, fromX: number, fromZ: number, minFraction: number): (number?, number, number, number)
+function ZoneService:FindDryBlock(
+	zone: Model,
+	fromX: number,
+	fromZ: number,
+	minFraction: number,
+	avoidList: { { Block: number?, X: number, Z: number, MinDist: number } }?
+): (number?, number, number, number)
 	if
 		typeof(zone) ~= "Instance"
 		or not zone.Parent
@@ -1573,13 +1579,23 @@ function ZoneService:FindDryBlock(zone: Model, fromX: number, fromZ: number, min
 	local q = cellNeed(zone, state)
 	local threshold = minFraction * (CELLS_PER_BLOCK * q) - WATER_EPS
 
-	local bestIdx: number? = nil
-	local bestD2 = math.huge
-	local bestX, bestZ, bestFree = 0, 0, 0
+	local hasAvoid = type(avoidList) == "table" and #avoidList > 0
+	local claimed: { [number]: boolean }? = nil
+	if hasAvoid and avoidList then
+		claimed = {}
+		for _, entry in avoidList do
+			if type(entry.Block) == "number" then
+				claimed[entry.Block] = true
+			end
+		end
+	end
 
-	local anyIdx: number? = nil
-	local anyD2 = math.huge
-	local anyX, anyZ, anyFree = 0, 0, 0
+	-- 4 kademe öncelik: (1) sahipsiz + diğer dronelardan uzak + yeterince kuru,
+	-- (2) sahipsiz + yeterince kuru, (3) sahipsiz + herhangi kuru, (4) tek kuru blok kaldıysa herhangi biri.
+	local sepIdx: number?, sepD2, sepX, sepZ, sepFree = nil, math.huge, 0, 0, 0
+	local bestIdx: number?, bestD2, bestX, bestZ, bestFree = nil, math.huge, 0, 0, 0
+	local anyFreeIdx: number?, anyFreeD2, anyFreeX, anyFreeZ, anyFreeAmt = nil, math.huge, 0, 0, 0
+	local anyIdx: number?, anyD2, anyX, anyZ, anyFree = nil, math.huge, 0, 0, 0
 
 	for brow = 0, BLOCK_GRID - 1 do
 		local r0 = brow * BLOCK_CELLS
@@ -1603,18 +1619,45 @@ function ZoneService:FindDryBlock(zone: Model, fromX: number, fromZ: number, min
 				local cz = (zs[iFirst] + zs[iLast]) * 0.5
 				local dx, dz = cx - fromX, cz - fromZ
 				local d2 = dx * dx + dz * dz
-				if free >= threshold and d2 < bestD2 then
-					bestIdx, bestD2, bestX, bestZ, bestFree = blockIndex, d2, cx, cz, free
+				local isClaimed = claimed ~= nil and claimed[blockIndex] == true
+
+				if not isClaimed then
+					if free >= threshold then
+						local separated = true
+						if hasAvoid and avoidList then
+							for _, entry in avoidList do
+								local ax, az = cx - entry.X, cz - entry.Z
+								if ax * ax + az * az < entry.MinDist * entry.MinDist then
+									separated = false
+									break
+								end
+							end
+						end
+						if separated and d2 < sepD2 then
+							sepIdx, sepD2, sepX, sepZ, sepFree = blockIndex, d2, cx, cz, free
+						end
+						if not sepIdx and d2 < bestD2 then
+							bestIdx, bestD2, bestX, bestZ, bestFree = blockIndex, d2, cx, cz, free
+						end
+					elseif not sepIdx and not bestIdx and d2 < anyFreeD2 then
+						anyFreeIdx, anyFreeD2, anyFreeX, anyFreeZ, anyFreeAmt = blockIndex, d2, cx, cz, free
+					end
 				end
-				if not bestIdx and d2 < anyD2 then
+				if not sepIdx and not bestIdx and not anyFreeIdx and d2 < anyD2 then
 					anyIdx, anyD2, anyX, anyZ, anyFree = blockIndex, d2, cx, cz, free
 				end
 			end
 		end
 	end
 
+	if sepIdx then
+		return sepIdx, sepX, sepZ, sepFree
+	end
 	if bestIdx then
 		return bestIdx, bestX, bestZ, bestFree
+	end
+	if anyFreeIdx then
+		return anyFreeIdx, anyFreeX, anyFreeZ, anyFreeAmt
 	end
 	if anyIdx then
 		return anyIdx, anyX, anyZ, anyFree

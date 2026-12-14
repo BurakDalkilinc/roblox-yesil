@@ -13,6 +13,7 @@ local ZonesConfig = require(Shared:WaitForChild("Config"):WaitForChild("ZonesCon
 local MonetizationConfig = require(Shared:WaitForChild("Config"):WaitForChild("MonetizationConfig"))
 local Format = require(Shared:WaitForChild("Util"):WaitForChild("Format"))
 local UIAnim = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("UIAnim"))
+local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("ActionDock"))
 local Notify = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("Notify") :: RemoteEvent
 
 -- UI sabitleri (denge sayısı değildir)
@@ -44,10 +45,12 @@ local TOAST_TEXT = {
 	-- G19: serbest yerleştirme
 	Placed = "Placed!",
 	Removed = "Removed",
+	AutoSold = "Zone finished! Watering structure refunded.",
 	Outside = "Place it on a zone",
 	TooFarPlace = "Too far away",
 	Overlap = "Too close to another structure",
 	Limit = "Limit reached",
+	LimitLocate = "Limit reached. Highlighting placed ones.",
 	NotOwner = "Only the builder can remove it",
 	Busy = "Please wait",
 	-- G20: boru
@@ -75,7 +78,7 @@ local TOAST_TEXT = {
 	StormEnded = "The sandstorm passed",
 	-- G44: hortum
 	NoHose = "Buy a hose in the shop",
-	NoHoseSource = "Stand by the oasis or a connected canal",
+	NoHoseSource = "Stand by the oasis, a canal, or a faucet",
 	HoseAttached = "Hose attached!",
 	HoseSnapped = "The hose is too short. It snapped back.",
 	HoseLost = "The canal lost its water",
@@ -95,6 +98,13 @@ local TOAST_TEXT = {
 	PassOwned = "You already have this boost",
 	PassLocked = "Get the previous boost first",
 	PassUnavailable = "Coming soon",
+	-- Hediye kodları ve destek
+	CodeRedeemed = "Gift code redeemed!",
+	CodeInvalid = "Invalid or inactive code",
+	CodeUsed = "You already used this code",
+	FavoriteThanks = "Thank you for supporting the game!",
+	NotifyAlready = "Notifications are already enabled",
+	NotifyUnavailable = "Not available right now",
 }
 
 local HUDController = {}
@@ -289,10 +299,13 @@ function HUDController:Toast(key: string)
 	end
 end
 
--- Leaves sıradaki kabın fiyatına yetince bir kez bildirir.
-local function checkNewContainer()
+-- Leaves sıradaki kabın fiyatına yetince bildirir ve üstteki "Next Goal" ilerleme çubuğunu canlı günceller.
+local function updateNextGoal()
 	local raw = player:GetAttribute("OwnedContainers")
 	if type(raw) ~= "string" then
+		if ui.GoalRoot then
+			ui.GoalRoot.Visible = false
+		end
 		return
 	end
 	local best = nil
@@ -303,10 +316,139 @@ local function checkNewContainer()
 		end
 	end
 	local nextDef = if best then ContainersConfig.GetNext(best.Id) else nil
-	if nextDef and not announced[nextDef.Id] and (player:GetAttribute("Leaves") or 0) >= nextDef.Price then
+	local leaves = player:GetAttribute("Leaves") or 0
+	local canBuy = nextDef ~= nil and leaves >= nextDef.Price
+
+	if nextDef and canBuy and not announced[nextDef.Id] then
 		announced[nextDef.Id] = true
 		HUDController:Toast("NewContainer")
 	end
+
+	-- Mağazada yeni kap alınabiliyorsa alt çubuktaki Shop düğmesini parlat
+	ActionDock.Update("Shop", {
+		Active = canBuy,
+	})
+
+	if not ui.GoalRoot then
+		return
+	end
+	local placing = ui.PlacementInfo ~= nil and ui.PlacementInfo.Visible
+	if not nextDef or placing then
+		ui.GoalRoot.Visible = false
+		return
+	end
+	ui.GoalRoot.Visible = true
+	-- IncomeLabel açıksa biraz aşağı kaydır ki üst üste binmesin
+	local hasIncome = ui.Income ~= nil and ui.Income.Visible
+	ui.GoalRoot.Position = UDim2.new(0.5, 0, 0, if hasIncome then 90 else 64)
+	ui.GoalName.Text = nextDef.DisplayName
+	if canBuy then
+		ui.GoalCount.Text = "Ready!"
+		ui.GoalCount.TextColor3 = Color3.fromRGB(36, 158, 72)
+		ui.GoalFill.BackgroundColor3 = Color3.fromRGB(238, 178, 44)
+	else
+		ui.GoalCount.Text = Format.Number(math.floor(leaves)) .. " / " .. Format.Number(nextDef.Price)
+		ui.GoalCount.TextColor3 = Color3.fromRGB(112, 78, 48)
+		ui.GoalFill.BackgroundColor3 = Color3.fromRGB(62, 188, 98)
+	end
+	local ratio = math.clamp(leaves / math.max(nextDef.Price, 1), 0, 1)
+	UIAnim.Tween(ui.GoalFill, 0.2, { Size = UDim2.fromScale(ratio, 1) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+end
+
+local function checkNewContainer()
+	updateNextGoal()
+end
+
+local function buildGoalBar()
+	if ui.GoalRoot then
+		return
+	end
+	local root = Instance.new("Frame")
+	root.Name = "NextGoal"
+	root.AnchorPoint = Vector2.new(0.5, 0)
+	root.Position = UDim2.new(0.5, 0, 0, 64)
+	root.Size = UDim2.fromOffset(212, 28)
+	root.BackgroundColor3 = Color3.fromRGB(250, 238, 202)
+	root.BackgroundTransparency = 0.08
+	root.Visible = false
+	root.ZIndex = 3
+	root.Parent = hud
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = root
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 2
+	stroke.Color = Color3.fromRGB(78, 50, 32)
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = root
+
+	local tag = Instance.new("TextLabel")
+	tag.BackgroundTransparency = 1
+	tag.Position = UDim2.fromOffset(8, 2)
+	tag.Size = UDim2.fromOffset(30, 15)
+	tag.Font = Enum.Font.GothamBold
+	tag.Text = "Next"
+	tag.TextColor3 = Color3.fromRGB(112, 78, 48)
+	tag.TextScaled = true
+	tag.TextXAlignment = Enum.TextXAlignment.Left
+	tag.ZIndex = 4
+	tag.Parent = root
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Position = UDim2.fromOffset(40, 1)
+	nameLbl.Size = UDim2.fromOffset(92, 16)
+	nameLbl.Font = Enum.Font.FredokaOne
+	nameLbl.Text = "Cup"
+	nameLbl.TextColor3 = Color3.fromRGB(62, 38, 22)
+	nameLbl.TextScaled = true
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	nameLbl.ZIndex = 4
+	nameLbl.Parent = root
+
+	local countLbl = Instance.new("TextLabel")
+	countLbl.BackgroundTransparency = 1
+	countLbl.AnchorPoint = Vector2.new(1, 0)
+	countLbl.Position = UDim2.new(1, -8, 0, 2)
+	countLbl.Size = UDim2.fromOffset(72, 15)
+	countLbl.Font = Enum.Font.FredokaOne
+	countLbl.Text = "0 / 10"
+	countLbl.TextColor3 = Color3.fromRGB(112, 78, 48)
+	countLbl.TextScaled = true
+	countLbl.TextXAlignment = Enum.TextXAlignment.Right
+	countLbl.ZIndex = 4
+	countLbl.Parent = root
+
+	local barBg = Instance.new("Frame")
+	barBg.Position = UDim2.new(0, 8, 1, -7)
+	barBg.Size = UDim2.new(1, -16, 0, 4)
+	barBg.BackgroundColor3 = Color3.fromRGB(214, 190, 138)
+	barBg.BorderSizePixel = 0
+	barBg.ClipsDescendants = true
+	barBg.ZIndex = 4
+	barBg.Parent = root
+
+	local bc = Instance.new("UICorner")
+	bc.CornerRadius = UDim.new(0, 99)
+	bc.Parent = barBg
+
+	local barFill = Instance.new("Frame")
+	barFill.Size = UDim2.fromScale(0, 1)
+	barFill.BackgroundColor3 = Color3.fromRGB(62, 188, 98)
+	barFill.BorderSizePixel = 0
+	barFill.ZIndex = 5
+	barFill.Parent = barBg
+
+	local fc = Instance.new("UICorner")
+	fc.CornerRadius = UDim.new(0, 99)
+	fc.Parent = barFill
+
+	ui.GoalRoot = root
+	ui.GoalName = nameLbl
+	ui.GoalCount = countLbl
+	ui.GoalFill = barFill
 end
 
 -- ===== "+N" yüzen yazı =====
@@ -408,6 +550,7 @@ function HUDController:Init()
 	ui.Banner = notifications:WaitForChild("Banner")
 	local pb = playerGui:FindFirstChild("PourButton")
 	ui.PourButton = if pb then pb:FindFirstChild("Button") else nil
+	buildGoalBar()
 end
 
 function HUDController:Start()
@@ -428,13 +571,19 @@ function HUDController:Start()
 		player:GetAttributeChangedSignal(attr):Connect(updateContainer)
 	end
 	updateIncome()
-	workspace:GetAttributeChangedSignal("IncomePerSecond"):Connect(updateIncome)
+	workspace:GetAttributeChangedSignal("IncomePerSecond"):Connect(function()
+		updateIncome()
+		updateNextGoal()
+	end)
 	updatePassBadge()
 	player:GetAttributeChangedSignal(MonetizationConfig.AttributeName):Connect(updatePassBadge)
 	local placement = player.PlayerGui:FindFirstChild("Placement")
 	ui.PlacementInfo = if placement then placement:FindFirstChild("Info") else nil
 	if ui.PlacementInfo then
-		ui.PlacementInfo:GetPropertyChangedSignal("Visible"):Connect(updateIncome)
+		ui.PlacementInfo:GetPropertyChangedSignal("Visible"):Connect(function()
+			updateIncome()
+			updateNextGoal()
+		end)
 	end
 	player:GetAttributeChangedSignal("OwnedContainers"):Connect(checkNewContainer)
 	checkNewContainer()

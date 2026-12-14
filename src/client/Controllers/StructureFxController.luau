@@ -373,6 +373,23 @@ local function attach(structure: Model, visual: Instance)
 				end
 			end
 		end
+	elseif kind == "Faucet" then
+		-- Boruya bağlı musluk: ağızdan alt tekneye canlı su akışı
+		local spout = visual:FindFirstChild("FxSpout")
+		if spout and spout:IsA("BasePart") then
+			table.insert(
+				emitters,
+				newEmitter(spout, {
+					Rate = math.max(12, math.floor((V.InletRate or 14) * 0.9)),
+					Lifetime = NumberRange.new(0.28, 0.42),
+					Speed = NumberRange.new(3.5, 5.2),
+					EmissionDirection = Enum.NormalId.Bottom,
+					Acceleration = Vector3.new(0, -28, 0),
+					SpreadAngle = Vector2.new(4, 4),
+					Size = NumberSequence.new(0.28, 0.18),
+				})
+			)
+		end
 	else
 		return
 	end

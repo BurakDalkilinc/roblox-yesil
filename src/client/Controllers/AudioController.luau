@@ -25,11 +25,13 @@
 --   AudioController.SetStorm(level)                  kum fırtınası döngüsü (0..1)
 
 local ContentProvider = game:GetService("ContentProvider")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local AudioConfig = require(Shared:WaitForChild("Config"):WaitForChild("AudioConfig"))
@@ -798,6 +800,195 @@ local structuresFolder: Instance? = nil
 local structureLoops: { [string]: { [Instance]: Voice } } = { Sprinkler = {}, Pump = {} }
 local loopPool: { [string]: { Voice } } = { Sprinkler = {}, Pump = {} }
 
+-- ===== Arka plan müzik motoru (gündüz/gece listesi, 2 deck crossfade, dökümde ducking, M ile aç/kapa) =====
+local musicDecks: { AudioPlayer } = {}
+local musicDeckIdx = 1
+local musicMode = "" -- "Day" | "Night"
+local musicTrackIdx = { Day = 0, Night = 0 }
+local musicMuted = false
+local musicUserVolume = 0.75 -- oyuncu müzik ses seviyesi (0..1)
+local musicDuckMult = 1
+local musicSeq = 0
+local musicActivePlayer: AudioPlayer? = nil
+local musicActiveBaseVol = 0
+
+local function currentMusicMode(): string
+	local mcfg = AudioConfig.Music
+	if not mcfg then
+		return "Day"
+	end
+	local ct = Lighting.ClockTime
+	if ct >= mcfg.DayStart and ct < mcfg.NightStart then
+		return "Day"
+	end
+	return "Night"
+end
+
+local function fadeAudioPlayer(p: AudioPlayer, targetVol: number, duration: number, stopAtZero: boolean)
+	if duration <= 0.02 then
+		p.Volume = targetVol
+		if stopAtZero and targetVol <= 0.001 and p.IsPlaying then
+			p:Stop()
+		end
+		return
+	end
+	local tw = TweenService:Create(p, TweenInfo.new(duration, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), { Volume = targetVol })
+	tw.Completed:Once(function(state)
+		if stopAtZero and state == Enum.PlaybackState.Completed and p.Volume <= 0.002 and p.IsPlaying then
+			p:Stop()
+		end
+	end)
+	tw:Play()
+end
+
+local function startNextMusicTrack(mode: string, fadeInTime: number)
+	local mcfg = AudioConfig.Music
+	if not mcfg or not mcfg.Enabled or #musicDecks < 2 then
+		return
+	end
+	local list = if mode == "Night" then mcfg.NightTracks else mcfg.DayTracks
+	if not list or #list == 0 then
+		return
+	end
+
+	musicSeq += 1
+	local seq = musicSeq
+	musicMode = mode
+
+	-- Eski deck'i yumuşakça söndür
+	local prev = musicActivePlayer
+	if prev and prev.IsPlaying then
+		fadeAudioPlayer(prev, 0, mcfg.FadeOut, true)
+	end
+
+	task.spawn(function()
+		for _ = 1, #list do
+			if seq ~= musicSeq then
+				return
+			end
+			local idx = (musicTrackIdx[mode] or 0) % #list + 1
+			musicTrackIdx[mode] = idx
+			local track = list[idx]
+
+			musicDeckIdx = if musicDeckIdx == 1 then 2 else 1
+			local deck = musicDecks[musicDeckIdx]
+			if deck.IsPlaying then
+				deck:Stop()
+			end
+			deck.Volume = 0
+			deck.Looping = false
+			deck.Asset = "rbxassetid://" .. tostring(track.Id)
+
+			local deadline = os.clock() + (mcfg.LoadTimeout or 8)
+			while not deck.IsReady and os.clock() < deadline do
+				if seq ~= musicSeq then
+					return
+				end
+				task.wait(0.1)
+			end
+			if seq ~= musicSeq then
+				return
+			end
+			if deck.IsReady then
+				musicActivePlayer = deck
+				musicActiveBaseVol = (track.Volume or 0.2) * AudioConfig.MasterVolume
+				deck.TimePosition = 0
+				deck:Play()
+				if not musicMuted then
+					fadeAudioPlayer(deck, musicActiveBaseVol, fadeInTime, false)
+				end
+				local len = deck.TimeLength
+				local waitFor = if len > 4 then (len - math.min(mcfg.FadeOut, 2)) else 60
+				local endAt = os.clock() + waitFor
+				while os.clock() < endAt do
+					if seq ~= musicSeq or not deck.IsPlaying then
+						break
+					end
+					task.wait(0.5)
+				end
+				if seq ~= musicSeq then
+					return
+				end
+				if deck.IsPlaying then
+					fadeAudioPlayer(deck, 0, mcfg.FadeOut, true)
+				end
+				task.wait(mcfg.PauseBetween or 3.5)
+				if seq == musicSeq then
+					startNextMusicTrack(currentMusicMode(), mcfg.FadeIn)
+				end
+				return
+			end
+		end
+	end)
+end
+
+local function applyMusicBusVolume()
+	local bus = buses.Music
+	if not bus then
+		return
+	end
+	local baseBusVol = (AudioConfig.Buses.Music and AudioConfig.Buses.Music.Volume) or 0.85
+	local muteMult = if musicMuted then 0 else musicUserVolume
+	bus.Volume = baseBusVol * musicDuckMult * muteMult
+end
+
+local function updateMusic(dt: number)
+	local mcfg = AudioConfig.Music
+	if not mcfg or not mcfg.Enabled then
+		return
+	end
+	local targetDuck = if pourEnv > 0.08 then mcfg.DuckDuringPour else 1
+	local k = 1 - math.exp(-dt * (mcfg.DuckSmooth or 2.5))
+	musicDuckMult += (targetDuck - musicDuckMult) * k
+	applyMusicBusVolume()
+end
+
+function AudioController.IsMusicMuted(): boolean
+	return musicMuted or musicUserVolume <= 0.001
+end
+
+function AudioController.GetMusicVolume(): number
+	return musicUserVolume
+end
+
+function AudioController.SetMusicVolume(vol: number)
+	if type(vol) ~= "number" or vol ~= vol then
+		return
+	end
+	musicUserVolume = math.clamp(vol, 0, 1)
+	if musicUserVolume > 0.001 and musicMuted then
+		musicMuted = false
+		local p = musicActivePlayer
+		if p and p.IsPlaying then
+			fadeAudioPlayer(p, musicActiveBaseVol, 0.25, false)
+		end
+	elseif musicUserVolume <= 0.001 then
+		musicMuted = true
+	end
+	applyMusicBusVolume()
+	player:SetAttribute("MusicVolume", musicUserVolume)
+	player:SetAttribute("MusicMuted", musicMuted)
+end
+
+function AudioController.ToggleMusic(): boolean
+	if musicMuted or musicUserVolume <= 0.001 then
+		musicMuted = false
+		if musicUserVolume <= 0.001 then
+			musicUserVolume = 0.75
+		end
+	else
+		musicMuted = true
+	end
+	applyMusicBusVolume()
+	player:SetAttribute("MusicVolume", musicUserVolume)
+	player:SetAttribute("MusicMuted", musicMuted)
+	local p = musicActivePlayer
+	if p and p.IsPlaying then
+		fadeAudioPlayer(p, if musicMuted then 0 else musicActiveBaseVol, 0.35, false)
+	end
+	return not musicMuted
+end
+
 -- ===== Rahatlatıcı yüzeye duyarlı adım motoru =====
 
 type CanalPool = {
@@ -1298,6 +1489,20 @@ function AudioController:Init()
 		end
 	end
 
+	-- Arka plan müziği için 2 crossfade deck'i (Music bus'ına bağlı)
+	if AudioConfig.Music and AudioConfig.Music.Enabled then
+		local musicDest: Instance = buses.Music or output
+		for i = 1, 2 do
+			local deck = Instance.new("AudioPlayer")
+			deck.Name = "MusicDeck_" .. i
+			deck.Volume = 0
+			deck.Looping = false
+			deck.Parent = audioFolder
+			wireUp(deck, musicDest, audioFolder, "MusicDeckWire_" .. i)
+			table.insert(musicDecks, deck)
+		end
+	end
+
 	-- Önceden yükle (ilk çalışta gecikme olmasın)
 	task.spawn(function()
 		local ok, err = pcall(ContentProvider.PreloadAsync, ContentProvider, toPreload)
@@ -1404,13 +1609,33 @@ function AudioController:Start()
 		fadeLoop(windVoice, windTarget(), AudioConfig.Wind.FadeTime, true)
 	end
 
-	local sinceWind, sinceScan, sinceCanal = 0, 0, 0
+	-- Arka plan müziği: gündüz/gece otomatik geçiş (ses düzeyi ve aç/kapa MusicUIController'dan yönetilir)
+	if AudioConfig.Music and AudioConfig.Music.Enabled then
+		player:SetAttribute("MusicVolume", musicUserVolume)
+		player:SetAttribute("MusicMuted", false)
+		task.delay(1.2, function()
+			startNextMusicTrack(currentMusicMode(), AudioConfig.Music.FadeIn)
+		end)
+	end
+
+	local sinceWind, sinceScan, sinceCanal, sinceMusicCheck = 0, 0, 0, 0
 	RunService.Heartbeat:Connect(function(dt)
 		if fillActive and os.clock() - fillLastIncrease > AudioConfig.FillStopDelay then
 			setFillPlaying(false)
 		end
 		updatePourMixer(dt)
 		updateFootsteps(dt)
+		updateMusic(dt)
+		sinceMusicCheck += dt
+		if sinceMusicCheck >= 2 then
+			sinceMusicCheck = 0
+			if AudioConfig.Music and AudioConfig.Music.Enabled and musicMode ~= "" then
+				local wanted = currentMusicMode()
+				if wanted ~= musicMode then
+					startNextMusicTrack(wanted, AudioConfig.Music.FadeIn)
+				end
+			end
+		end
 		sinceWind += dt
 		if sinceWind >= AudioConfig.Wind.UpdateInterval then
 			sinceWind = 0

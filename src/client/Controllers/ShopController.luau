@@ -34,6 +34,7 @@ local ActionDock = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild(
 local HUDController = require(script.Parent:WaitForChild("HUDController"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local PlacementController = require(script.Parent:WaitForChild("PlacementController"))
+local StructureController = require(script.Parent:WaitForChild("StructureController"))
 
 -- UI sabitleri (denge sayısı değildir)
 local OPEN_TIME = 0.18
@@ -158,7 +159,7 @@ local function refreshCard(card: Frame, def: ContainersConfig.Container, state: 
 
 	(card:FindFirstChild("Name") :: TextLabel).Text = def.DisplayName -- "Name" özelliği çocuğu gölgeler
 	-- Oyuncunun Carry / FillSpeed seviyesiyle etkili değer (satın alınca ne alacağını görsün)
-	local capacity = UpgradesConfig.FloorScaled(def.Capacity, UpgradesConfig.GetMultiplier("Carry", getLevel("Carry")))
+	local capacity = UpgradesConfig.ApplyCarry(def.Capacity, getLevel("Carry"), 1)
 	local fillTime = def.FillTime * UpgradesConfig.GetMultiplier("FillSpeed", getLevel("FillSpeed"))
 	card.CapacityValue.Text = if isLocked then "?" else Format.Number(capacity)
 	card.FillValue.Text = if isLocked then "?" else fillText(fillTime)
@@ -371,9 +372,8 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 	card.PriceValue.Text = Format.Number(price)
 	card.RadiusValue.Text = if stats.Radius then Format.Number(stats.Radius) else "-"
 	card.SpeedValue.Text = if stats.WaterPerSecond then Format.Rate(stats.WaterPerSecond) else "-"
-	if def.Id == "Canal" then
-		-- G21: dolum havuzu. Boruya bağlanınca kabı burada dolar; geliştirme dolumu hızlandırır.
-		-- G26: kart alınacak (1.) seviyenin bonusunu gösterir.
+	if def.Id == "Canal" or def.Id == "Faucet" then
+		-- Boruya bağlı dolum noktası (Kanal / Musluk): bağlanınca kabı burada dolar; geliştirme dolumu hızlandırır.
 		card.RadiusLabel.Text = "Refill"
 		card.RadiusValue.Text = ""
 		card.SpeedLabel.Text = "Speed"
@@ -390,7 +390,8 @@ local function refreshStructureCard(card: Frame, def: StructuresConfig.Kind, lea
 	buy.Visible = true
 	buy.Active = true
 	buy.Selectable = true
-	setBuyTags(buy, if canAfford and not full then "Green" else "Gray")
+	buy.Text = if full then "Find" else "Place"
+	setBuyTags(buy, if full then "Green" elseif canAfford then "Green" else "Gray")
 	card.NeedText.Visible = not canAfford and not full
 	card.NeedValue.Visible = not canAfford and not full
 	card.NeedValue.Text = Format.Number(math.max(price - leaves, 0))
@@ -798,13 +799,15 @@ local function onPlacePipe()
 	PlacementController:BeginPipe()
 end
 
--- "Place": mağazayı kapatır ve yerleştirme moduna girer (ücret onayda, sunucuda).
+-- "Place" / sınır doluysa "Find": sınır doluysa mağazayı kapatıp kurulu yapıları altın ışıkla parlatır.
 local function onPlace(def: StructuresConfig.Kind)
 	if pending then
 		return
 	end
 	if PlacementController:CountPlaced(def.Id) >= def.MaxCount then
-		HUDController:Toast("Limit")
+		ShopController:Close()
+		local found = StructureController.LocateKind(def.Id)
+		HUDController:Toast(if found > 0 then "LimitLocate" else "Limit")
 		return
 	end
 	local price = StructuresConfig.Cost(def.Id, 1) or 0

@@ -261,6 +261,50 @@ local builders = {
 			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.55, 0.55, 0.55) * s, base * CFrame.new(0, (tankY + tankH / 2 + 2.4) * s, 0), GOLD, METALM)
 		end
 	end,
+	Faucet = function(m: Instance, base: CFrame, s: number, flag: Color3, lv: number, tier: number)
+		-- Kompakt çöl musluğu: taş/ahşap kaide, dikey boru, kıvrık pirinç/demir musluk ağzı, kırmızı vana çarkı ve alt lavabo.
+		-- Boruya bağlıyken Water görünür ve FxSpout'tan lavaboya su akar; oyuncu FillArea içinde kabını doldurur.
+		local baseC = pick(tier, WOOD_DARK, STONE, IRON)
+		local baseM = pick(tier, WOODM, SLATE, METALM)
+		local pipeC = pick(tier, IRON, STEEL, COPPER)
+		local valveC = Color3.fromRGB(205, 58, 48)
+
+		-- Kaide + alt yakalama teknesi
+		newPart(m, "Pad", Enum.PartType.Cylinder, Vector3.new(0.32, 3.8, 3.8) * s, base * CFrame.new(0, 0.16 * s, 0) * UPRIGHT, baseC, baseM)
+		newPart(m, "BasinRim", Enum.PartType.Cylinder, Vector3.new(0.65, 2.35, 2.35) * s, base * CFrame.new(0, 0.62 * s, -0.55 * s) * UPRIGHT, pick(tier, WOOD, STONE, STEEL), pick(tier, WOODM, SLATE, METALM))
+		newPart(m, "BasinBed", Enum.PartType.Cylinder, Vector3.new(0.45, 1.95, 1.95) * s, base * CFrame.new(0, 0.52 * s, -0.55 * s) * UPRIGHT, SAND)
+		local water = newPart(m, "Water", Enum.PartType.Cylinder, Vector3.new(0.12, 1.92, 1.92) * s, base * CFrame.new(0, 0.84 * s, -0.55 * s) * UPRIGHT, WATER, Enum.Material.Glass)
+		water.Transparency = 0.2
+		water.CastShadow = false
+
+		-- Dikey musluk sütunu + boru bağlantı flanşı
+		newPart(m, "Flange", Enum.PartType.Cylinder, Vector3.new(0.35, 0.95, 0.95) * s, base * CFrame.new(0, 0.45 * s, 0.95 * s) * UPRIGHT, pipeC, METALM)
+		newPart(m, "StandPipe", Enum.PartType.Cylinder, Vector3.new(2.9, 0.52, 0.52) * s, base * CFrame.new(0, 1.85 * s, 0.95 * s) * UPRIGHT, pipeC, METALM)
+		newPart(m, "Elbow", Enum.PartType.Ball, Vector3.new(0.64, 0.64, 0.64) * s, base * CFrame.new(0, 3.25 * s, 0.95 * s), pipeC, METALM)
+
+		-- Yatay musluk boynu + aşağı bakan ağız
+		newPart(m, "SpoutArm", Enum.PartType.Cylinder, Vector3.new(1.55, 0.42, 0.42) * s, base * CFrame.new(0, 3.25 * s, 0.20 * s) * CFrame.Angles(0, math.rad(90), 0), pipeC, METALM)
+		newPart(m, "SpoutTip", Enum.PartType.Cylinder, Vector3.new(0.58, 0.36, 0.36) * s, base * CFrame.new(0, 2.98 * s, -0.55 * s) * UPRIGHT, pick(tier, STEEL, COPPER, GOLD), METALM)
+
+		-- Üst vana çarkı (klasik kırmızı / altın musluk vanası)
+		newPart(m, "ValveStem", Enum.PartType.Cylinder, Vector3.new(0.45, 0.22, 0.22) * s, base * CFrame.new(0, 3.65 * s, 0.95 * s) * UPRIGHT, STEEL, METALM)
+		newPart(m, "ValveBar1", Enum.PartType.Block, Vector3.new(1.05, 0.16, 0.18) * s, base * CFrame.new(0, 3.92 * s, 0.95 * s), valveC, METALM)
+		newPart(m, "ValveBar2", Enum.PartType.Block, Vector3.new(0.18, 0.16, 1.05) * s, base * CFrame.new(0, 3.92 * s, 0.95 * s), valveC, METALM)
+		newPart(m, "ValveCap", Enum.PartType.Ball, Vector3.new(0.28, 0.28, 0.28) * s, base * CFrame.new(0, 3.95 * s, 0.95 * s), GOLD, METALM)
+
+		-- Seviye bayrağı (arka yan)
+		newPart(m, "Post", Enum.PartType.Block, Vector3.new(0.24, 1.8, 0.24) * s, base * CFrame.new(1.35 * s, 1.05 * s, 1.15 * s), pick(tier, WOOD, WOOD, IRON), pick(tier, WOODM, WOODM, METALM))
+		newPart(m, "Flag", Enum.PartType.Block, Vector3.new(0.75, 0.48, 0.1) * s, base * CFrame.new(1.75 * s, 1.75 * s, 1.15 * s), flag)
+		if lv >= 5 then
+			newPart(m, "Finial", Enum.PartType.Ball, Vector3.new(0.42, 0.42, 0.42) * s, base * CFrame.new(1.35 * s, 2.08 * s, 1.15 * s), GOLD, METALM)
+		end
+
+		-- Su akış efekti noktası + dolum alanı
+		newFxPoint(m, "FxSpout", base * CFrame.new(0, 2.68 * s, -0.55 * s))
+		local fill = newPart(m, "FillArea", Enum.PartType.Block, Vector3.new(5.8, 4.0, 5.8) * s, base * CFrame.new(0, 2.0 * s, -0.3 * s), WATER)
+		fill.Transparency = 1
+		fill.CastShadow = false
+	end,
 }
 
 -- G44: su kulesinin doluluk göstergesi (frac 0..1). Sunucu kule işleyicisinden çağırır; hayalet çağırmaz.

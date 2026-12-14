@@ -72,6 +72,81 @@ local pending = false
 local openToken = 0
 local confirmUntil = 0
 
+-- Yapı sınırına ulaşınca kurulu yapıları dünyada (ve M haritasında) altın ışıkla parlatma
+local locateFolder: Folder? = nil
+local locatedKind: string? = nil
+local locateUntil = 0
+local locateItems: { { Highlight: Highlight, Beam: Part } } = {}
+
+local function clearLocate()
+	locatedKind = nil
+	locateUntil = 0
+	for _, item in locateItems do
+		item.Highlight:Destroy()
+		item.Beam:Destroy()
+	end
+	table.clear(locateItems)
+end
+
+function StructureController.GetLocatedKind(): string?
+	if locatedKind and os.clock() < locateUntil then
+		return locatedKind
+	end
+	return nil
+end
+
+function StructureController.LocateKind(kind: string): number
+	clearLocate()
+	if not structuresFolder then
+		return 0
+	end
+	local cfg = GameConfig.StructureLocate
+	if not locateFolder then
+		local f = Instance.new("Folder")
+		f.Name = "StructureLocateFx"
+		f.Parent = workspace
+		locateFolder = f
+	end
+	local count = 0
+	for _, model in structuresFolder:GetChildren() do
+		if model:IsA("Model") and model:GetAttribute("Kind") == kind and model.PrimaryPart then
+			local hl = Instance.new("Highlight")
+			hl.Name = "LocateHL"
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			hl.FillColor = cfg.FillColor
+			hl.OutlineColor = cfg.OutlineColor
+			hl.FillTransparency = 0.55
+			hl.OutlineTransparency = 0.1
+			hl.Adornee = model:FindFirstChild("Visual") or model
+			hl.Parent = locateFolder
+
+			local pos = model.PrimaryPart.Position
+			local beam = Instance.new("Part")
+			beam.Name = "LocateBeam"
+			beam.Shape = Enum.PartType.Cylinder
+			beam.Size = Vector3.new(cfg.BeamHeight, 1.5, 1.5)
+			beam.Color = cfg.FillColor
+			beam.Material = Enum.Material.Neon
+			beam.Transparency = 0.72
+			beam.Anchored = true
+			beam.CanCollide = false
+			beam.CanTouch = false
+			beam.CanQuery = false
+			beam.CastShadow = false
+			beam.CFrame = CFrame.new(pos.X, cfg.BeamHeight * 0.5, pos.Z) * CFrame.Angles(0, 0, math.rad(90))
+			beam.Parent = locateFolder
+
+			table.insert(locateItems, { Highlight = hl, Beam = beam })
+			count += 1
+		end
+	end
+	if count > 0 then
+		locatedKind = kind
+		locateUntil = os.clock() + cfg.Duration
+	end
+	return count
+end
+
 local function setButtonTags(button: Instance, state: string?)
 	for _, t in { "Green", "Gray", "Round", "Text" } do
 		CollectionService:RemoveTag(button, t)
@@ -435,7 +510,13 @@ function StructureController:Start()
 	structuresFolder.ChildAdded:Connect(function(model)
 		task.spawn(setupStructure, model)
 	end)
-	structuresFolder.ChildRemoved:Connect(onStructureRemoved)
+	structuresFolder.ChildRemoved:Connect(function(model)
+		onStructureRemoved(model)
+		-- Parlatılan türden bir yapı kaldırılınca (yer açılınca) parıltıyı temizle
+		if locatedKind and model:GetAttribute("Kind") == locatedKind then
+			clearLocate()
+		end
+	end)
 
 	actionButton.Activated:Connect(onUpgrade)
 	removeButton.Activated:Connect(onRemove)
@@ -454,9 +535,23 @@ function StructureController:Start()
 		end
 	end)
 
-	-- Yapıdan uzaklaşınca kapat
+	-- Yapıdan uzaklaşınca kapat + aktif yapı bulucu nabzı
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
+		if locatedKind then
+			local now = os.clock()
+			if now >= locateUntil then
+				clearLocate()
+			else
+				local cfg = GameConfig.StructureLocate
+				local wave = 0.5 + 0.5 * math.sin(now * math.pi * 2 * cfg.PulseHz)
+				for _, item in locateItems do
+					item.Highlight.FillTransparency = 0.72 - wave * 0.30
+					item.Highlight.OutlineTransparency = 0.25 - wave * 0.22
+					item.Beam.Transparency = 0.84 - wave * 0.16
+				end
+			end
+		end
 		if not isOpen then
 			return
 		end

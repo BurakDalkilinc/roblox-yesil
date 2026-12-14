@@ -22,10 +22,10 @@ UpgradesConfig.PriceGrowth = 1.6
 local EPSILON = 1e-9
 
 UpgradesConfig.List = {
-	{ Id = "WalkSpeed", DisplayName = "Walk Speed", Description = "Walk faster", MaxLevel = 5, BasePrice = 40, Step = 0.06, Kind = "Add", Order = 1 },
-	{ Id = "FillSpeed", DisplayName = "Fill Speed", Description = "Fill your container faster", MaxLevel = 5, BasePrice = 40, Step = 0.93, Kind = "Pow", Order = 2 },
-	{ Id = "Carry", DisplayName = "Carry Bonus", Description = "Carry more water", MaxLevel = 5, BasePrice = 60, Step = 0.10, Kind = "Add", Order = 3 },
-	{ Id = "LeafBonus", DisplayName = "Leaf Bonus", Description = "Earn more Leaves", MaxLevel = 5, BasePrice = 80, Step = 0.08, Kind = "Add", Order = 4 },
+	{ Id = "WalkSpeed", DisplayName = "Walk Speed", Description = "Walk faster", MaxLevel = 5, BasePrice = 40, Step = 0.12, Kind = "Add", Order = 1 },
+	{ Id = "FillSpeed", DisplayName = "Fill Speed", Description = "Fill your container faster", MaxLevel = 5, BasePrice = 40, Step = 0.86, Kind = "Pow", Order = 2 },
+	{ Id = "Carry", DisplayName = "Carry Bonus", Description = "Carry more water", MaxLevel = 5, BasePrice = 60, Step = 0.22, Kind = "Add", Order = 3 },
+	{ Id = "LeafBonus", DisplayName = "Leaf Bonus", Description = "Earn more Leaves", MaxLevel = 5, BasePrice = 80, Step = 0.20, Kind = "Add", Order = 4 },
 } :: { Upgrade }
 
 UpgradesConfig.ById = {} :: { [string]: Upgrade }
@@ -76,6 +76,15 @@ end
 -- Taban değere seviye etkisini uygulayıp tam sayıya indirir (Capacity için).
 function UpgradesConfig.FloorScaled(value: number, multiplier: number): number
 	return math.floor(value * multiplier + EPSILON)
+end
+
+-- Carry geliştirmesi küçük kaplarda bile (Spoon/Cup) seviye başına en az +1 gerçek kapasite sağlar.
+function UpgradesConfig.ApplyCarry(baseCapacity: number, carryLevel: number, boostMultiplier: number?): number
+	local lvl = UpgradesConfig.ClampLevel("Carry", carryLevel)
+	local mult = UpgradesConfig.GetMultiplier("Carry", lvl)
+	local scaled = math.max(math.floor(baseCapacity * mult + EPSILON), baseCapacity + lvl)
+	local boost = if type(boostMultiplier) == "number" and boostMultiplier > 0 then boostMultiplier else 1
+	return math.floor(scaled * boost + EPSILON)
 end
 
 -- Kazanılan Leaves'e çarpan uygular. Kesirli kısım ayrı döner: (tamKısım, yeniKesir).

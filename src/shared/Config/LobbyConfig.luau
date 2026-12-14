@@ -16,8 +16,9 @@ local LobbyConfig = {
 	PadPollInterval = 0.2, -- sn; pedde kim var kontrolü
 	TeleportTimeout = 20, -- sn; ışınlanma bu sürede bitmezse ped yeniden açılır
 
-	-- Çöl
+	-- Çöl ve kayıt yuvaları
 	MaxPlayersPerDesert = 4, -- bir çöl sunucusunda en çok kişi (dolu ise "Full")
+	MaxSaveSlots = 3, -- host başına dünya kayıt yuvası sayısı (Slot 1..3)
 
 	-- MemoryStore süreleri (sn)
 	SessionTtl = 2 * 60 * 60, -- reserved sunucu -> host kaydı; çöl açıkken yenilenir
@@ -31,6 +32,7 @@ local LobbyConfig = {
 	-- Remote sıklık sınırları (sn)
 	PadActionCooldown = 0.5,
 	JoinFriendCooldown = 1,
+	SlotActionCooldown = 0.8,
 	ReturnToLobbyCooldown = 3,
 }
 

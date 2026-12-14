@@ -134,6 +134,39 @@ local function isValidUserId(value)
 end
 SessionStore.IsValidUserId = isValidUserId
 
+local function isValidSlot(value)
+	return type(value) == "number"
+		and value == value
+		and value == math.floor(value)
+		and value >= 1
+		and value <= LobbyConfig.MaxSaveSlots
+end
+SessionStore.IsValidSlot = isValidSlot
+
+local function clampSlot(value): number
+	if isValidSlot(value) then
+		return value
+	end
+	return 1
+end
+SessionStore.ClampSlot = clampSlot
+
+local function activeKey(hostUserId: number, slot: number): string
+	return tostring(hostUserId) .. "_" .. tostring(clampSlot(slot))
+end
+
+local function parseActiveKey(key: string): (number?, number)
+	local idStr, slotStr = string.match(key, "^(%d+)_(%d+)$")
+	if idStr and slotStr then
+		return tonumber(idStr), clampSlot(tonumber(slotStr))
+	end
+	local legacyId = tonumber(key)
+	if legacyId then
+		return legacyId, 1
+	end
+	return nil, 1
+end
+
 local function cleanIdList(list)
 	local out = {}
 	if type(list) == "table" then
@@ -151,15 +184,29 @@ local function cleanSession(value)
 	if type(value) ~= "table" or not isValidUserId(value.HostUserId) then
 		return nil
 	end
-	return { HostUserId = value.HostUserId, Invited = cleanIdList(value.Invited), CreatedAt = tonumber(value.CreatedAt) or 0 }
+	return {
+		HostUserId = value.HostUserId,
+		Slot = clampSlot(value.Slot),
+		Invited = cleanIdList(value.Invited),
+		CreatedAt = tonumber(value.CreatedAt) or 0,
+	}
 end
 
-local function cleanActive(value)
+local function cleanActive(value, fallbackHost: number?, fallbackSlot: number?)
 	if type(value) ~= "table" or type(value.ServerId) ~= "string" or value.ServerId == "" then
 		return nil
 	end
 	local players = cleanIdList(value.Players)
-	return { ServerId = value.ServerId, Players = players, Count = #players, UpdatedAt = tonumber(value.UpdatedAt) or 0 }
+	local hostId = if isValidUserId(value.HostUserId) then value.HostUserId else fallbackHost
+	local slot = if isValidSlot(value.Slot) then value.Slot else clampSlot(fallbackSlot)
+	return {
+		HostUserId = hostId,
+		Slot = slot,
+		ServerId = value.ServerId,
+		Players = players,
+		Count = #players,
+		UpdatedAt = tonumber(value.UpdatedAt) or 0,
+	}
 end
 
 function SessionStore.IsMock()
@@ -175,11 +222,17 @@ function SessionStore.ResetMock()
 end
 
 ------------------------------------------------------------------------
--- Sessions (reserved sunucu -> host)
+-- Sessions (reserved sunucu -> host + slot)
 ------------------------------------------------------------------------
 
-function SessionStore.SetSession(serverId: string, hostUserId: number, invited: { number })
-	local record = { HostUserId = hostUserId, Invited = cleanIdList(invited), CreatedAt = os.time() }
+function SessionStore.SetSession(serverId: string, hostUserId: number, slot: number, invited: { number })
+	local safeSlot = clampSlot(slot)
+	local record = {
+		HostUserId = hostUserId,
+		Slot = safeSlot,
+		Invited = cleanIdList(invited),
+		CreatedAt = os.time(),
+	}
 	return call(SESSIONS_MAP, function(map)
 		map:SetAsync(serverId, record, LobbyConfig.SessionTtl)
 		return true
@@ -213,33 +266,48 @@ function SessionStore.RemoveSession(serverId: string)
 end
 
 ------------------------------------------------------------------------
--- Active (host -> açık çöl)
+-- Active (host + slot -> açık çöl)
 ------------------------------------------------------------------------
 
-function SessionStore.SetActive(hostUserId: number, serverId: string, players: { number })
+function SessionStore.SetActive(hostUserId: number, slot: number, serverId: string, players: { number })
+	local safeSlot = clampSlot(slot)
 	local list = cleanIdList(players)
-	local record = { ServerId = serverId, Players = list, Count = #list, UpdatedAt = os.time() }
+	local record = {
+		HostUserId = hostUserId,
+		Slot = safeSlot,
+		ServerId = serverId,
+		Players = list,
+		Count = #list,
+		UpdatedAt = os.time(),
+	}
 	return call(ACTIVE_MAP, function(map)
-		map:SetAsync(tostring(hostUserId), record, LobbyConfig.ActiveTtl)
+		map:SetAsync(activeKey(hostUserId, safeSlot), record, LobbyConfig.ActiveTtl)
 		return true
 	end)
 end
 
-function SessionStore.GetActive(hostUserId: number)
+function SessionStore.GetActive(hostUserId: number, slot: number)
+	local safeSlot = clampSlot(slot)
 	local ok, value = call(ACTIVE_MAP, function(map)
-		return map:GetAsync(tostring(hostUserId))
+		local v = map:GetAsync(activeKey(hostUserId, safeSlot))
+		if v == nil and safeSlot == 1 then
+			-- Eski tek-slotlu sürümün canlı kaydı varsa onu da gör
+			v = map:GetAsync(tostring(hostUserId))
+		end
+		return v
 	end)
 	if not ok then
 		return false, nil
 	end
-	return true, cleanActive(value)
+	return true, cleanActive(value, hostUserId, safeSlot)
 end
 
--- Sadece kayıt hâlâ bu sunucuya aitse siler (aynı host için daha yeni bir çöl açıldıysa ona dokunmaz).
-function SessionStore.RemoveActive(hostUserId: number, serverId: string)
-	return call(ACTIVE_MAP, function(map, isMock)
-		local key = tostring(hostUserId)
-		local current = cleanActive(map:GetAsync(key))
+-- Sadece kayıt hâlâ bu sunucuya aitse siler (aynı host/slot için daha yeni bir çöl açıldıysa ona dokunmaz).
+function SessionStore.RemoveActive(hostUserId: number, slot: number, serverId: string)
+	local safeSlot = clampSlot(slot)
+	return call(ACTIVE_MAP, function(map)
+		local key = activeKey(hostUserId, safeSlot)
+		local current = cleanActive(map:GetAsync(key), hostUserId, safeSlot)
 		if current and current.ServerId == serverId then
 			map:RemoveAsync(key)
 		end
@@ -247,16 +315,16 @@ function SessionStore.RemoveActive(hostUserId: number, serverId: string)
 	end)
 end
 
--- Dönüş: ok, { [HostUserId] = kayıt }
+-- Dönüş: ok, { [activeKey] = kayıt }
 function SessionStore.ListActive()
 	return call(ACTIVE_MAP, function(map, isMock)
 		local out = {}
 		if isMock then
 			for key, value in map:List() do
-				local id = tonumber(key)
-				local rec = cleanActive(value)
+				local id, slot = parseActiveKey(key)
+				local rec = cleanActive(value, id, slot)
 				if id and isValidUserId(id) and rec then
-					out[id] = rec
+					out[key] = rec
 				end
 			end
 			return out
@@ -264,10 +332,10 @@ function SessionStore.ListActive()
 		local pages = map:ListItemsAsync(LIST_PAGE_SIZE)
 		for _ = 1, LIST_MAX_PAGES do
 			for _, entry in pages:GetCurrentPage() do
-				local id = tonumber(entry.key)
-				local rec = cleanActive(entry.value)
+				local id, slot = parseActiveKey(entry.key)
+				local rec = cleanActive(entry.value, id, slot)
 				if id and isValidUserId(id) and rec then
-					out[id] = rec
+					out[entry.key] = rec
 				end
 			end
 			if pages.IsFinished then

@@ -285,7 +285,11 @@ end
 function WeatherService:Start()
 	BoostService:RegisterSource("Rain", function()
 		if state == "Rain" then
-			return { Capacity = rainConfig.CapacityMultiplier, Leaves = rainConfig.LeavesMultiplier }
+			return {
+				Capacity = rainConfig.CapacityMultiplier,
+				Leaves = rainConfig.LeavesMultiplier,
+				FillSpeed = rainConfig.FillSpeedMultiplier,
+			}
 		end
 		return nil
 	end)
