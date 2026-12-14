@@ -232,13 +232,23 @@ local function step()
 	end
 end
 
-local function connectDebug()
+-- Saat ayarlar (0..24); tüm oyuncular ClockOffset üzerinden aynı saati görür.
+function WeatherService:SetTimeOfDay(hour: number): boolean
+	if type(hour) ~= "number" or hour ~= hour or hour == math.huge or hour == -math.huge then
+		return false
+	end
+	local clamped = math.clamp(hour, 0, 24)
 	local cfg = GameConfig.DayNight
+	local phase = (now() + cfg.StartHourShift / 24 * cfg.DayLength) % cfg.DayLength
+	workspace:SetAttribute("ClockOffset", clamped / 24 * cfg.DayLength - phase)
+	return true
+end
+
+local function connectDebug()
 	workspace:GetAttributeChangedSignal("DebugHour"):Connect(function()
 		local hour = workspace:GetAttribute("DebugHour")
 		if type(hour) == "number" then
-			local phase = now() % cfg.DayLength
-			workspace:SetAttribute("ClockOffset", hour / 24 * cfg.DayLength - phase)
+			WeatherService:SetTimeOfDay(hour)
 		end
 	end)
 	workspace:GetAttributeChangedSignal("DebugRain"):Connect(function()

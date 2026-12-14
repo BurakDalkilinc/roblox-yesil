@@ -23,6 +23,7 @@ local TOAST_TIME = 1.5
 local FLOAT_MERGE = 0.25 -- "+N" birleştirme penceresi
 local FLOAT_TIME = 0.9
 local BANNER_TIME = 2.5
+local ANNOUNCEMENT_TIME = 5
 local HOSE_NAME = "Hose" -- G44b: hortum takılıyken kap panelinin başlığı
 local HINT_HIDE_POURED = 50 -- bu kadar su dökülünce ipucu gizlenir (TotalPoured)
 local ZONE_POLL = 0.1
@@ -121,6 +122,8 @@ local activeToasts = {} -- [key] = { Frame, ExpireAt }
 local pendingFloat = 0
 local floatScheduled = false
 local bannerToken = 0
+local announcementToken = 0
+local announcementTween: Tween? = nil
 local announced = {} -- [kapId] = true; "yeni kap" toast'u kap başına bir kez
 
 local function fmt(n: number): string
@@ -508,6 +511,126 @@ local function showBanner(zoneId: number, bonus: number)
 	end)
 end
 
+-- ===== Yönetici duyurusu =====
+local function buildAnnouncementBanner()
+	if ui.Announcement then
+		return
+	end
+	local box = Instance.new("CanvasGroup")
+	box.Name = "AdminAnnouncement"
+	box.AnchorPoint = Vector2.new(0.5, 0)
+	box.Position = UDim2.fromScale(0.5, 0.18)
+	box.Size = UDim2.new(0.54, 0, 0, 74)
+	box.BackgroundColor3 = Color3.fromRGB(252, 239, 198)
+	box.GroupTransparency = 1
+	box.Visible = false
+	box.ZIndex = 30
+	box.Parent = notifications
+
+	local limit = Instance.new("UISizeConstraint")
+	limit.MinSize = Vector2.new(280, 64)
+	limit.MaxSize = Vector2.new(540, 92)
+	limit.Parent = box
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 16)
+	corner.Parent = box
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 3
+	stroke.Color = Color3.fromRGB(224, 160, 32)
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = box
+
+	local badge = Instance.new("TextLabel")
+	badge.Name = "Badge"
+	badge.AnchorPoint = Vector2.new(0.5, 0)
+	badge.Position = UDim2.new(0.5, 0, 0, 6)
+	badge.Size = UDim2.fromOffset(132, 18)
+	badge.BackgroundColor3 = Color3.fromRGB(242, 184, 58)
+	badge.Font = Enum.Font.FredokaOne
+	badge.Text = "ANNOUNCEMENT"
+	badge.TextColor3 = Color3.fromRGB(62, 38, 22)
+	badge.TextScaled = true
+	badge.ZIndex = 31
+	badge.Parent = box
+
+	local badgeCorner = Instance.new("UICorner")
+	badgeCorner.CornerRadius = UDim.new(0, 8)
+	badgeCorner.Parent = badge
+
+	local badgeStroke = Instance.new("UIStroke")
+	badgeStroke.Thickness = 1.5
+	badgeStroke.Color = Color3.fromRGB(78, 50, 32)
+	badgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	badgeStroke.Parent = badge
+
+	local msg = Instance.new("TextLabel")
+	msg.Name = "Message"
+	msg.BackgroundTransparency = 1
+	msg.Position = UDim2.new(0, 14, 0, 26)
+	msg.Size = UDim2.new(1, -28, 1, -32)
+	msg.Font = Enum.Font.FredokaOne
+	msg.Text = ""
+	msg.TextColor3 = Color3.fromRGB(62, 38, 22)
+	msg.TextScaled = true
+	msg.TextWrapped = true
+	msg.TextXAlignment = Enum.TextXAlignment.Center
+	msg.TextYAlignment = Enum.TextYAlignment.Center
+	msg.ZIndex = 31
+	msg.Parent = box
+
+	local textLimit = Instance.new("UITextSizeConstraint")
+	textLimit.MinTextSize = 12
+	textLimit.MaxTextSize = 22
+	textLimit.Parent = msg
+
+	ui.Announcement = box
+	ui.AnnouncementText = msg
+end
+
+local function showAnnouncement(text: string)
+	if not ui.Announcement then
+		buildAnnouncementBanner()
+	end
+	local box = ui.Announcement
+	ui.AnnouncementText.Text = text
+	announcementToken += 1
+	local token = announcementToken
+	if announcementTween then
+		announcementTween:Cancel()
+		announcementTween = nil
+	end
+	local restPos = UDim2.fromScale(0.5, 0.18)
+	box.Visible = true
+	if GuiService.ReducedMotionEnabled then
+		box.Position = restPos
+		box.GroupTransparency = 0
+	else
+		box.Position = UDim2.fromScale(0.5, 0.08)
+		box.GroupTransparency = 1
+		announcementTween = UIAnim.Tween(box, 0.35, { Position = restPos, GroupTransparency = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	end
+	task.delay(ANNOUNCEMENT_TIME, function()
+		if announcementToken ~= token then
+			return
+		end
+		if GuiService.ReducedMotionEnabled then
+			box.GroupTransparency = 1
+			box.Visible = false
+			return
+		end
+		local out = UIAnim.Tween(box, 0.3, { Position = UDim2.fromScale(0.5, 0.08), GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		announcementTween = out
+		out.Completed:Once(function()
+			if announcementToken == token then
+				box.Visible = false
+				announcementTween = nil
+			end
+		end)
+	end)
+end
+
 local function onNotify(payload)
 	if type(payload) ~= "table" then
 		return
@@ -520,6 +643,10 @@ local function onNotify(payload)
 		HUDController:Toast(payload.Key)
 	elseif payload.Type == "ZoneCompleted" then
 		showBanner(payload.ZoneId, payload.Bonus or 0)
+	elseif payload.Type == "AdminAnnouncement" then
+		if type(payload.Text) == "string" and #payload.Text > 0 then
+			showAnnouncement(payload.Text)
+		end
 	end
 end
 
@@ -551,6 +678,7 @@ function HUDController:Init()
 	local pb = playerGui:FindFirstChild("PourButton")
 	ui.PourButton = if pb then pb:FindFirstChild("Button") else nil
 	buildGoalBar()
+	buildAnnouncementBanner()
 end
 
 function HUDController:Start()
