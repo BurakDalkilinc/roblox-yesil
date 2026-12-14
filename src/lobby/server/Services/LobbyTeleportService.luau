@@ -97,12 +97,13 @@ function LobbyTeleportService:SendGroup(host: Player, players: { Player }, slot:
 		end
 		serverId = active.ServerId
 	else
-		-- 2) Yeni reserved sunucu: önce host+slot kaydı, sonra ışınlama
-		serverId = HttpService:GenerateGUID(false)
+		-- 2) Yeni reserved sunucu: küçük harfli GUID üret, hem Sessions hem Pending'e yaz, sonra ışınla
+		serverId = SessionStore.NormalizeServerId(HttpService:GenerateGUID(false))
 		local okSet = SessionStore.SetSession(serverId, host.UserId, safeSlot, groupIds)
 		if not okSet then
 			return "TeleportFailed"
 		end
+		SessionStore.SetPending(host.UserId, safeSlot, serverId, groupIds)
 	end
 
 	-- 3) Işınlama

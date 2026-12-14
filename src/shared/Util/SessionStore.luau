@@ -17,6 +17,8 @@ local LobbyConfig = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 -- Teknik sabitler (denge değil)
 local SESSIONS_MAP = "DesertSessions_v1"
 local ACTIVE_MAP = "ActiveDeserts_v1"
+local PENDING_MAP = "PendingDeserts_v1"
+local PENDING_TTL = 120 -- sn; lobi -> çöl ışınlanma yedeği (PrivateServerId biçimi fark ederse)
 local CALL_ATTEMPTS = 3
 local LIST_PAGE_SIZE = 100
 local LIST_MAX_PAGES = 5
@@ -151,6 +153,12 @@ local function clampSlot(value): number
 end
 SessionStore.ClampSlot = clampSlot
 
+-- MemoryStore anahtarları harf duyarlıdır: GenerateGUID ile PrivateServerId arasındaki büyük/küçük harf ve {} farklarını temizle
+local function normalizeServerId(id: string): string
+	return string.lower(string.gsub(id, "[{}]", ""))
+end
+SessionStore.NormalizeServerId = normalizeServerId
+
 local function activeKey(hostUserId: number, slot: number): string
 	return tostring(hostUserId) .. "_" .. tostring(clampSlot(slot))
 end
@@ -226,6 +234,7 @@ end
 ------------------------------------------------------------------------
 
 function SessionStore.SetSession(serverId: string, hostUserId: number, slot: number, invited: { number })
+	local normId = normalizeServerId(serverId)
 	local safeSlot = clampSlot(slot)
 	local record = {
 		HostUserId = hostUserId,
@@ -234,15 +243,16 @@ function SessionStore.SetSession(serverId: string, hostUserId: number, slot: num
 		CreatedAt = os.time(),
 	}
 	return call(SESSIONS_MAP, function(map)
-		map:SetAsync(serverId, record, LobbyConfig.SessionTtl)
+		map:SetAsync(normId, record, LobbyConfig.SessionTtl)
 		return true
 	end)
 end
 
 -- Dönüş: ok, kayıt | nil (kayıt yok)
 function SessionStore.GetSession(serverId: string)
+	local normId = normalizeServerId(serverId)
 	local ok, value = call(SESSIONS_MAP, function(map)
-		return map:GetAsync(serverId)
+		return map:GetAsync(normId)
 	end)
 	if not ok then
 		return false, nil
@@ -252,17 +262,55 @@ end
 
 -- Çöl açıkken süresini yeniler (aynı kaydı yeniden yazar).
 function SessionStore.TouchSession(serverId: string, session)
+	local normId = normalizeServerId(serverId)
 	return call(SESSIONS_MAP, function(map)
-		map:SetAsync(serverId, session, LobbyConfig.SessionTtl)
+		map:SetAsync(normId, session, LobbyConfig.SessionTtl)
 		return true
 	end)
 end
 
 function SessionStore.RemoveSession(serverId: string)
+	local normId = normalizeServerId(serverId)
 	return call(SESSIONS_MAP, function(map)
-		map:RemoveAsync(serverId)
+		map:RemoveAsync(normId)
 		return true
 	end)
+end
+
+------------------------------------------------------------------------
+-- Pending (lobi -> çöl ışınlama yedeği: PrivateServerId farklı gelse bile host+slot kaybolmaz)
+------------------------------------------------------------------------
+
+function SessionStore.SetPending(hostUserId: number, slot: number, serverId: string, invited: { number })
+	local safeSlot = clampSlot(slot)
+	local record = {
+		HostUserId = hostUserId,
+		Slot = safeSlot,
+		ServerId = normalizeServerId(serverId),
+		Invited = cleanIdList(invited),
+		CreatedAt = os.time(),
+	}
+	return call(PENDING_MAP, function(map)
+		map:SetAsync(tostring(hostUserId), record, PENDING_TTL)
+		return true
+	end)
+end
+
+function SessionStore.ConsumePending(hostUserId: number)
+	local ok, value = call(PENDING_MAP, function(map)
+		local key = tostring(hostUserId)
+		local v = map:GetAsync(key)
+		if v ~= nil then
+			pcall(function()
+				map:RemoveAsync(key)
+			end)
+		end
+		return v
+	end)
+	if not ok then
+		return false, nil
+	end
+	return true, cleanSession(value)
 end
 
 ------------------------------------------------------------------------
@@ -270,12 +318,13 @@ end
 ------------------------------------------------------------------------
 
 function SessionStore.SetActive(hostUserId: number, slot: number, serverId: string, players: { number })
+	local normId = normalizeServerId(serverId)
 	local safeSlot = clampSlot(slot)
 	local list = cleanIdList(players)
 	local record = {
 		HostUserId = hostUserId,
 		Slot = safeSlot,
-		ServerId = serverId,
+		ServerId = normId,
 		Players = list,
 		Count = #list,
 		UpdatedAt = os.time(),
@@ -304,11 +353,12 @@ end
 
 -- Sadece kayıt hâlâ bu sunucuya aitse siler (aynı host/slot için daha yeni bir çöl açıldıysa ona dokunmaz).
 function SessionStore.RemoveActive(hostUserId: number, slot: number, serverId: string)
+	local normId = normalizeServerId(serverId)
 	local safeSlot = clampSlot(slot)
 	return call(ACTIVE_MAP, function(map)
 		local key = activeKey(hostUserId, safeSlot)
 		local current = cleanActive(map:GetAsync(key), hostUserId, safeSlot)
-		if current and current.ServerId == serverId then
+		if current and normalizeServerId(current.ServerId) == normId then
 			map:RemoveAsync(key)
 		end
 		return true

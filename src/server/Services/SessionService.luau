@@ -35,15 +35,30 @@ local isReserved = game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0
 local activeDirty = false
 local lastLobbyRequest: { [Player]: number } = {}
 
--- Host ve slot'u bulur. Dönüş: hostUserId, slot, kaynak ("session" | "first" | "first-missing" | "first-error"), record.
+-- Host ve slot'u bulur. Dönüş: hostUserId, slot, kaynak ("session" | "pending" | "first-slot" | "first" | "first-missing" | "first-error"), record.
 -- Test için ayrı fonksiyon: reserved, sunucu kimliği ve ilk oyuncu dışarıdan verilebilir.
-function SessionService:_ResolveHost(reserved: boolean, id: string, firstUserId: number)
+function SessionService:_ResolveHost(reserved: boolean, id: string, firstUserId: number, firstPlayer: Player?)
 	if not reserved then
 		return firstUserId, 1, "first", nil
 	end
 	local ok, record = SessionStore.GetSession(id)
 	if ok and record then
 		return record.HostUserId, SessionStore.ClampSlot(record.Slot), "session", record
+	end
+	-- Yedek 1: lobinin ışınlamadan hemen önce sunucudan yazdığı Pending kaydı (PrivateServerId biçimi fark etse bile güvenilir)
+	local okPending, pending = SessionStore.ConsumePending(firstUserId)
+	if okPending and pending then
+		return pending.HostUserId, SessionStore.ClampSlot(pending.Slot), "pending", pending
+	end
+	-- Yedek 2: MemoryStore tamamen kaçırdıysa, yalnızca host'un kendi yuva (1..3) seçimini TeleportData'dan oku
+	if firstPlayer then
+		local okJoin, joinData = pcall(function()
+			return firstPlayer:GetJoinData()
+		end)
+		local td = okJoin and type(joinData) == "table" and joinData.TeleportData
+		if type(td) == "table" and td.HostUserId == firstUserId and SessionStore.IsValidSlot(td.Slot) then
+			return firstUserId, SessionStore.ClampSlot(td.Slot), "first-slot", nil
+		end
 	end
 	return firstUserId, 1, if ok then "first-missing" else "first-error", nil
 end
@@ -90,16 +105,16 @@ local function onPlayerAdded(player)
 		return
 	end
 	resolving = true
-	local host, slot, source, record = SessionService:_ResolveHost(isReserved, serverId, player.UserId)
+	local host, slot, source, record = SessionService:_ResolveHost(isReserved, serverId, player.UserId, player)
 	hostUserId = host
 	desertSlot = SessionStore.ClampSlot(slot)
 	session = record
 	if isReserved then
-		print("[SessionService] reserved sunucu, host:", host, "slot:", desertSlot, "kaynak:", source)
-		if not record then
-			-- Kayıt yoktu: bu sunucunun host+slot'unu sabitle (sunucu yeniden açılırsa aynı dünya)
-			SessionStore.SetSession(serverId, host, desertSlot, currentUserIds())
-			session = { HostUserId = host, Slot = desertSlot, Invited = currentUserIds(), CreatedAt = os.time() }
+		print("[SessionService] reserved sunucu, host:", host, "slot:", desertSlot, "kaynak:", source, "serverId:", serverId)
+		if not record or source == "pending" then
+			-- Kayıt yoktu ya da Pending'den geldi: bu sunucunun gerçek PrivateServerId'sine sabitle
+			SessionStore.SetSession(serverId, host, desertSlot, if record then record.Invited else currentUserIds())
+			session = { HostUserId = host, Slot = desertSlot, Invited = if record then record.Invited else currentUserIds(), CreatedAt = os.time() }
 		end
 	end
 	workspace:SetAttribute("HostUserId", hostUserId)
